@@ -419,18 +419,12 @@ const BRIDGE_SCRIPT = `
 // margins so the horizontal swipe stays free for the tab pager.
 const READER_CSS = `
   html, body { height: 100%; overflow: hidden; }
-  /* Horizontal swiping belongs to the host's tab pager, so the reader never
-     scrolls by touch; pages move only from the tap zones. Hiding the overflow
-     still allows scripted scrolling and keeps scrollWidth reporting every
-     column. */
+  /* One page occupies the screen. The page itself may scroll when a single
+     block is taller than the viewport (a long poem, a big image). */
   #kel-flash {
     height: 100vh;
-    overflow-x: hidden;
-    overflow-y: hidden;
+    overflow: hidden;
   }
-  /* Columns overflow to the right; clipping them here would leave a single
-     page. Override the document column (max-width: 820px, centred) so one
-     column is exactly one screen wide. */
   #kel-root.tiptap {
     height: 100vh;
     width: 100vw;
@@ -438,11 +432,8 @@ const READER_CSS = `
     margin: 0;
     box-sizing: border-box;
     padding: 20px 22px 28px;
-    column-width: calc(100vw - 44px);
-    column-gap: 44px;
-    column-fill: auto;
+    overflow-y: auto;
   }
-  #kel-root > * { break-inside: avoid; }
   #kel-root img { max-width: 100%; height: auto; }
   #kel-reader-page {
     position: fixed;
@@ -456,8 +447,8 @@ const READER_CSS = `
     background: rgba(128, 128, 128, 0.14);
     pointer-events: none;
   }
-  /* Tap zones: the host's own horizontal pager swallows a swipe, so a page
-     turns on a tap in the side margins instead. */
+  /* Tap zones: the host's own horizontal pager owns the swipe gesture, so a
+     page turns on a tap in the side margins. */
   .kel-reader-zone {
     position: fixed;
     top: 0;
@@ -472,34 +463,88 @@ const READER_CSS = `
 const READER_SCRIPT = `
   (function () {
     var flash = document.getElementById('kel-flash');
-    if (!flash) return;
+    var root = document.getElementById('kel-root');
+    if (!flash || !root) return;
+
+    // Laying out the whole book as one column flow makes every page turn cost
+    // more as the reader advances. Instead, pack the top-level blocks into
+    // pages once and keep only the current page in the document, so a turn is a
+    // handful of DOM moves regardless of the book's size.
+    var PAD_TOP = 20;
+    var PAD_BOTTOM = 28;
 
     var label = document.createElement('div');
     label.id = 'kel-reader-page';
     document.body.appendChild(label);
 
-    // Track the page as an integer instead of reading scrollLeft: a scroll can
-    // be interrupted mid-flight, and rounding a half-scrolled offset lands
-    // between two columns.
+    var nodes = Array.prototype.slice.call(root.children);
+    if (nodes.length === 0) return;
+
+    var pages = [];
     var page = 0;
-    var pageWidth = 0;
-    var pageCount = 1;
+    var staging = null;
 
-    // Reading scrollWidth forces a layout of the whole column flow, so measure
-    // once per size change instead of on every tap.
-    function measure() {
-      pageWidth = flash.clientWidth || window.innerWidth;
-      pageCount = Math.max(1, Math.round(flash.scrollWidth / pageWidth));
+    function ensureStaging() {
+      if (!staging) {
+        staging = document.createElement('div');
+        staging.className = 'tiptap';
+        staging.setAttribute('aria-hidden', 'true');
+        staging.style.position = 'absolute';
+        staging.style.left = '-10000px';
+        staging.style.top = '0';
+        staging.style.visibility = 'hidden';
+        staging.style.maxWidth = 'none';
+        staging.style.boxSizing = 'border-box';
+        staging.style.padding = PAD_TOP + 'px 22px ' + PAD_BOTTOM + 'px';
+      }
+      if (!staging.isConnected) document.body.appendChild(staging);
+      staging.style.width = (flash.clientWidth || window.innerWidth) + 'px';
+      return staging;
     }
 
-    function paint() {
-      label.textContent = (page + 1) + ' / ' + pageCount;
+    function blockHeight(node) {
+      var style = window.getComputedStyle(node);
+      var top = parseFloat(style.marginTop) || 0;
+      var bottom = parseFloat(style.marginBottom) || 0;
+      return node.getBoundingClientRect().height + top + bottom;
     }
 
-    function goTo(next) {
-      page = Math.min(pageCount - 1, Math.max(0, next));
-      flash.scrollLeft = page * pageWidth;
-      paint();
+    function paginate() {
+      var box = ensureStaging();
+      // Moving the nodes into the hidden column measures them with the real
+      // typography; the reads below then share a single layout pass.
+      for (var i = 0; i < nodes.length; i++) box.appendChild(nodes[i]);
+
+      var budget = (flash.clientHeight || window.innerHeight) - PAD_TOP - PAD_BOTTOM;
+      if (budget < 160) budget = 160;
+
+      var list = [];
+      var current = [];
+      var used = 0;
+      for (var j = 0; j < nodes.length; j++) {
+        var height = blockHeight(nodes[j]);
+        if (current.length > 0 && used + height > budget) {
+          list.push(current);
+          current = [];
+          used = 0;
+        }
+        current.push(nodes[j]);
+        used += height;
+      }
+      if (current.length > 0) list.push(current);
+      pages = list.length > 0 ? list : [nodes.slice()];
+      // Keep the rest of the book out of the layout tree; only the current page
+      // and the few nodes being measured cost anything.
+      staging.remove();
+    }
+
+    function show(index) {
+      page = Math.min(pages.length - 1, Math.max(0, index));
+      while (root.firstChild) root.removeChild(root.firstChild);
+      var blocks = pages[page] || [];
+      for (var i = 0; i < blocks.length; i++) root.appendChild(blocks[i]);
+      root.scrollTop = 0;
+      label.textContent = (page + 1) + ' / ' + pages.length;
     }
 
     function bind(id, delta) {
@@ -513,10 +558,10 @@ const READER_SCRIPT = `
           event.stopPropagation();
         }
         var now = Date.now();
-        // The same tap can arrive as pointerup and again as click.
+        // One tap can arrive as pointerup and again as click.
         if (now - last < 120) return;
         last = now;
-        goTo(page + delta);
+        show(page + delta);
       }
       if (window.PointerEvent) {
         el.addEventListener('pointerup', turn);
@@ -530,17 +575,18 @@ const READER_SCRIPT = `
     bind('kel-reader-prev', -1);
     bind('kel-reader-next', 1);
 
-    function reset() {
-      measure();
-      goTo(page);
+    function relayout() {
+      var keep = page;
+      paginate();
+      show(Math.min(keep, pages.length - 1));
     }
 
-    // Fonts and images settle after first paint, which changes the flow width.
-    measure();
-    paint();
-    requestAnimationFrame(reset);
-    setTimeout(reset, 400);
-    window.addEventListener('resize', reset);
+    relayout();
+    window.addEventListener('resize', relayout);
+    // Late font/image metrics change how much fits on a page.
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(relayout);
+    }
   })();
 `;
 
