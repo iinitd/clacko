@@ -1,10 +1,11 @@
 import { createPluginContext } from "../content/plugin-context";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { View, StyleSheet, Linking, Pressable } from "react-native";
+import { View, StyleSheet, Linking, Pressable, Text } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { DocumentCommentBar } from "./DocumentCommentBar";
 import { DocumentToc } from "./DocumentToc";
+import { ContentsSheet } from "./ContentsSheet";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
 import { InstancePicker } from "../components/InstancePicker";
@@ -366,8 +367,8 @@ export function SharedHtmlRendererNative({
         <DocumentToc
           title={documentTitle}
           headings={headings}
-          open={tocOpen}
-          onToggle={() => setTocOpen(!tocOpen)}
+          open={false}
+          onToggle={() => setTocOpen(true)}
           onSelect={handleTocSelect}
         />
       ) : null}
@@ -396,17 +397,28 @@ export function SharedHtmlRendererNative({
           onJumpNext={jumpNextChanged}
           onJumpPrev={jumpPrevChanged}
         />
-        {tocOpen ? (
+        {headings.length > 0 ? (
           <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setTocOpen(false)}
+            style={styles.tocButton}
+            onPress={() => setTocOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel={t("chat.closeOutline")}
+            accessibilityLabel="Contents"
           >
-            <View style={styles.tocScrim} />
+            <Text style={styles.tocButtonText}>≡</Text>
           </Pressable>
         ) : null}
       </View>
+
+      <ContentsSheet
+        visible={tocOpen}
+        title={documentTitle ?? ""}
+        items={headings.map((heading) => ({ label: heading.text, level: heading.level }))}
+        onClose={() => setTocOpen(false)}
+        onSelect={(index) => {
+          setTocOpen(false);
+          handleTocSelect(index);
+        }}
+      />
 
       {hideInlineCommentBar ? null : (
         <DocumentCommentBar
@@ -425,6 +437,18 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.colors.background,
   },
+  tocButton: {
+    position: "absolute",
+    left: 12,
+    bottom: 10,
+    width: 34,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "rgba(128,128,128,0.16)",
+  },
+  tocButtonText: { fontSize: 17, color: THEME.colors.textSecondary },
   tocScrim: {
     position: "absolute",
     top: 0,

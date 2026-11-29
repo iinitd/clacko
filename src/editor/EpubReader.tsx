@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Asset } from "expo-asset";
 import {
@@ -25,6 +17,7 @@ import { useFilesStore } from "../stores/files-store";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { ContentsSheet } from "./ContentsSheet";
 import { bytesToBase64 } from "./resolve-doc-images";
 
 /**
@@ -481,32 +474,18 @@ export function EpubReader() {
         </Text>
       </View>
 
-      <Modal visible={tocOpen} transparent animationType="fade" onRequestClose={() => setTocOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setTocOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <Text style={styles.sheetTitle}>{contentsLabel}</Text>
-            <FlatList
-              data={toc}
-              keyExtractor={(item, index) => `${index}-${item.href}`}
-              renderItem={({ item }) => (
-                <Pressable
-                  style={[styles.tocRow, { paddingLeft: 18 + Math.min(item.level, 4) * 14 }]}
-                  onPress={() => {
-                    setTocOpen(false);
-                    webviewRef.current?.injectJavaScript(
-                      `window.kelGoTo(${JSON.stringify(item.href)}); true;`,
-                    );
-                  }}
-                >
-                  <Text style={styles.tocLabel} numberOfLines={2}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              )}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <ContentsSheet
+        visible={tocOpen}
+        title={contentsLabel}
+        items={toc.map((item) => ({ label: item.label, level: item.level + 1 }))}
+        onClose={() => setTocOpen(false)}
+        onSelect={(index) => {
+          const item = toc[index];
+          setTocOpen(false);
+          if (!item) return;
+          webviewRef.current?.injectJavaScript(`window.kelGoTo(${JSON.stringify(item.href)}); true;`);
+        }}
+      />
     </View>
   );
 }
@@ -539,28 +518,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(128,128,128,0.16)",
   },
   tocButtonText: { fontSize: 17, color: THEME.colors.textSecondary },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
-    justifyContent: "flex-end",
-  },
-  sheet: {
-    maxHeight: "70%",
-    backgroundColor: THEME.colors.background,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    paddingTop: 16,
-    paddingBottom: 24,
-  },
-  sheetTitle: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: THEME.colors.text,
-    paddingHorizontal: 18,
-    paddingBottom: 8,
-  },
-  tocRow: { paddingVertical: 11, paddingRight: 18 },
-  tocLabel: { fontSize: 15, color: THEME.colors.textSecondary },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   error: { fontSize: 14, color: THEME.colors.textMuted, textAlign: "center" },
 });
