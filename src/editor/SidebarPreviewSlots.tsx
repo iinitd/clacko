@@ -10,8 +10,8 @@ import { createPluginContext } from "../content/plugin-context";
 // All plugin-shaped data is read through the registry + the generic
 // `usePluginInstances` hook.
 
-import { useCallback, useLayoutEffect, useState } from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
+import { View, Text, StyleSheet, Pressable } from "react-native";
 import { listPreviewPlugins, type PreviewPlugin, type PreviewInstance } from "../plugins";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
 import { useContentStore } from "../content/content-store";
@@ -63,6 +63,39 @@ export function SidebarPreviewSlots({ onOpened }: Props) {
   );
 }
 
+function PreviewRow({
+  label,
+  active,
+  disabled,
+  onPress,
+  leading,
+}: {
+  label: string;
+  active: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  leading: ReactNode;
+}) {
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Pressable
+      style={[styles.row, active && styles.rowActive]}
+      onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      disabled={disabled}
+      accessibilityRole="button"
+    >
+      <View style={styles.inner}>
+        <View style={styles.iconBadge}>{leading}</View>
+        <Text style={[styles.label, pressed && styles.labelPressed]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 function PluginSlot({
   plugin,
   onOpened,
@@ -107,24 +140,19 @@ function PluginSlot({
     if (!first) return null;
     const isActive = activeContent.pluginId === plugin.id;
     return (
-      <PressableRow
-        style={[styles.row, isActive && styles.rowActive]}
-        onPress={() => open(first)}
+      <PreviewRow
+        label={first.label}
+        active={isActive}
         disabled={busyKey !== null}
-        haptic="light"
-        pressTint={false}
-      >
-        <View style={styles.inner}>
-          <View style={styles.iconBadge}>
-            {busyKey === first.key ? (
-              <RingSpinner size={14} />
-            ) : (
-              <Icon name="target" size={15} color={THEME.colors.primary} />
-            )}
-          </View>
-          <Text style={styles.label}>{first.label}</Text>
-        </View>
-      </PressableRow>
+        onPress={() => open(first)}
+        leading={
+          busyKey === first.key ? (
+            <RingSpinner size={14} />
+          ) : (
+            <Icon name="target" size={15} color={THEME.colors.primary} />
+          )
+        }
+      />
     );
   }
 
@@ -135,27 +163,20 @@ function PluginSlot({
         const isActive =
           activeContent.pluginId === plugin.id && activeContent.instanceKey === instance.key;
         return (
-          <PressableRow
+          <PreviewRow
             key={instance.key || "__root__"}
-            style={[styles.row, isActive && styles.rowActive]}
-            onPress={() => open(instance)}
+            label={instance.label}
+            active={isActive}
             disabled={busyKey !== null}
-            haptic="light"
-            pressTint={false}
-          >
-            <View style={styles.inner}>
-              <View style={styles.iconBadge}>
-                {busyKey === instance.key ? (
-                  <RingSpinner size={14} />
-                ) : (
-                  <Icon name="target" size={15} color={THEME.colors.primary} />
-                )}
-              </View>
-              <Text style={styles.label} numberOfLines={1}>
-                {instance.label}
-              </Text>
-            </View>
-          </PressableRow>
+            onPress={() => open(instance)}
+            leading={
+              busyKey === instance.key ? (
+                <RingSpinner size={14} />
+              ) : (
+                <Icon name="target" size={15} color={THEME.colors.primary} />
+              )
+            }
+          />
         );
       })}
     </View>
@@ -220,6 +241,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: THEME.colors.surface,
+  },
+  labelPressed: {
+    color: THEME.colors.textMuted,
   },
   label: {
     fontSize: 15,
