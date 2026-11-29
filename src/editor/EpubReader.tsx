@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Asset } from "expo-asset";
 import {
@@ -7,6 +15,7 @@ import {
   readAsStringAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { appCacheRoot } from "../storage/app-paths";
 import { useAnnotationStore } from "../stores/annotation-store";
 import { useConnectionStore } from "../stores/connection-store";
@@ -15,6 +24,7 @@ import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 import { bytesToBase64 } from "./resolve-doc-images";
 
 /**
@@ -72,6 +82,21 @@ const PAGE_HTML = `<!DOCTYPE html>
         chunks.push(base64);
       };
 
+      window.kelResume = null;
+
+      window.kelStart = function (cfi) {
+        window.kelResume = cfi || null;
+      };
+
+      window.kelGoTo = function (target) {
+        if (!rendition) return;
+        try {
+          rendition.display(target);
+        } catch (error) {
+          post({ type: "error", message: "goto: " + (error && error.message ? error.message : error) });
+        }
+      };
+
       window.kelBookDone = function () {
         try {
           var binary = atob(chunks.join(""));
@@ -80,12 +105,12 @@ const PAGE_HTML = `<!DOCTYPE html>
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           // Hand epub.js the buffer directly: a blob URL cannot be fetched from a
           // file:// page (null origin), which left the book "opening" forever.
-          start(bytes.buffer);
+          start(bytes.buffer, window.kelResume);
         } catch (error) {
         }
       };
 
-      function start(input) {
+      function start(input, resumeCfi) {
         try {
           var book = ePub(input);
           rendition = book.renderTo("viewer", {
@@ -95,7 +120,7 @@ const PAGE_HTML = `<!DOCTYPE html>
             spread: "none",
           });
 
-          rendition.display().then(function () {
+          (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
             window.kelApplyTheme(pendingDark);
           }).catch(function (error) {
@@ -108,7 +133,21 @@ const PAGE_HTML = `<!DOCTYPE html>
               type: "location",
               page: displayed.page || 1,
               total: displayed.total || 1,
+              cfi: (location && location.start && location.start.cfi) || null,
             });
+          });
+
+          book.loaded.navigation.then(function (navigation) {
+            var items = [];
+            (navigation.toc || []).forEach(function walk(item, level) {
+              items.push({ label: item.label || "", href: item.href || "", level: level || 0 });
+              (item.subitems || []).forEach(function (child) {
+                walk(child, (level || 0) + 1);
+              });
+            });
+            post({ type: "toc", items: items.slice(0, 400) });
+          }).catch(function () {
+            post({ type: "toc", items: [] });
           });
 
           // epub.js renders each spine item into its own iframe; the polling
@@ -192,6 +231,32 @@ const PAGE_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
+const POSITIONS_KEY = "clacko.epub.positions";
+
+async function readPosition(path: string): Promise<string | null> {
+  try {
+    const raw = await AsyncStorage.getItem(POSITIONS_KEY);
+    if (!raw) return null;
+    const positions = JSON.parse(raw) as Record<string, string>;
+    return positions[path] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writePosition(path: string, cfi: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(POSITIONS_KEY);
+    const positions = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    positions[path] = cfi;
+    // Keep the map from growing without bound as books come and go.
+    const entries = Object.entries(positions).slice(-200);
+    await AsyncStorage.setItem(POSITIONS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Losing a bookmark is not worth interrupting reading.
+  }
+}
+
 function cacheDirectory(path: string, size: number): string {
   return `${appCacheRoot()}/epub/${path.replace(/[^a-zA-Z0-9._-]/g, "_")}-${size}`;
 }
@@ -207,6 +272,9 @@ export function EpubReader() {
   const dark = useResolvedAppearance() === "dark";
   const webviewRef = useRef<WebView>(null);
   const bookRef = useRef<string | null>(null);
+  const resumeRef = useRef<string | null>(null);
+  const pathRef = useRef<string | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sentRef = useRef(false);
   const [uri, setUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -214,10 +282,19 @@ export function EpubReader() {
   const [total, setTotal] = useState(1);
   const [selection, setSelection] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [toc, setToc] = useState<Array<{ label: string; href: string; level: number }>>([]);
+  const [tocOpen, setTocOpen] = useState(false);
+
+  const { language } = useI18n();
+  const contentsLabel = language === "zh" ? "目录" : "Contents";
 
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
   const sendComment = useAnnotationStore((state) => state.sendComment);
   const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
+
+  useEffect(() => {
+    pathRef.current = path ?? null;
+  }, [path]);
 
   useEffect(() => {
     if (!path || !cwd || !client) return;
@@ -234,6 +311,7 @@ export function EpubReader() {
       const base64 = raw.startsWith("data:") ? raw.slice(raw.indexOf(",") + 1) : raw;
       if (cancelled) return;
       bookRef.current = base64;
+      resumeRef.current = await readPosition(path);
 
       const directory = cacheDirectory(path, file.size);
       await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
@@ -264,6 +342,9 @@ export function EpubReader() {
     const base64 = bookRef.current;
     if (!base64 || sentRef.current) return;
     sentRef.current = true;
+    webviewRef.current?.injectJavaScript(
+      `window.kelStart(${JSON.stringify(resumeRef.current ?? "")}); true;`,
+    );
     for (let start = 0; start < base64.length; start += CHUNK_SIZE) {
       const chunk = base64.slice(start, start + CHUNK_SIZE);
       webviewRef.current?.injectJavaScript(`window.kelChunk(${JSON.stringify(chunk)}); true;`);
@@ -312,6 +393,8 @@ export function EpubReader() {
         type?: string;
         page?: number;
         total?: number;
+        cfi?: string;
+        items?: Array<{ label: string; href: string; level: number }>;
         text?: string;
         message?: string;
       };
@@ -319,10 +402,20 @@ export function EpubReader() {
         sendBook();
         return;
       }
+      if (message.type === "toc") {
+        setToc(message.items ?? []);
+        return;
+      }
       if (message.type === "location") {
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
         setReady(true);
+        if (pathRef.current && message.cfi) {
+          const cfi = message.cfi;
+          const key = pathRef.current;
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = setTimeout(() => void writePosition(key, cfi), 800);
+        }
       } else if (message.type === "selection") {
         setSelection(message.text?.trim() ? message.text.trim() : null);
       } else if (message.type === "ready") {
@@ -375,11 +468,45 @@ export function EpubReader() {
         style={[styles.zone, styles.zoneRight]}
         onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
       />
+      <Pressable
+        style={styles.tocButton}
+        onPress={() => setTocOpen(true)}
+        accessibilityLabel={contentsLabel}
+      >
+        <Text style={styles.tocButtonText}>≡</Text>
+      </Pressable>
       <View pointerEvents="none" style={styles.pagePill}>
         <Text style={styles.pageText}>
           {page} / {total}
         </Text>
       </View>
+
+      <Modal visible={tocOpen} transparent animationType="fade" onRequestClose={() => setTocOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setTocOpen(false)}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>{contentsLabel}</Text>
+            <FlatList
+              data={toc}
+              keyExtractor={(item, index) => `${index}-${item.href}`}
+              renderItem={({ item }) => (
+                <Pressable
+                  style={[styles.tocRow, { paddingLeft: 18 + Math.min(item.level, 4) * 14 }]}
+                  onPress={() => {
+                    setTocOpen(false);
+                    webviewRef.current?.injectJavaScript(
+                      `window.kelGoTo(${JSON.stringify(item.href)}); true;`,
+                    );
+                  }}
+                >
+                  <Text style={styles.tocLabel} numberOfLines={2}>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              )}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -400,6 +527,40 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(128,128,128,0.16)",
   },
   pageText: { fontSize: 11, color: THEME.colors.textMuted },
+  tocButton: {
+    position: "absolute",
+    left: 12,
+    bottom: 6,
+    width: 34,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "rgba(128,128,128,0.16)",
+  },
+  tocButtonText: { fontSize: 17, color: THEME.colors.textSecondary },
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.35)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    maxHeight: "70%",
+    backgroundColor: THEME.colors.background,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingTop: 16,
+    paddingBottom: 24,
+  },
+  sheetTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: THEME.colors.text,
+    paddingHorizontal: 18,
+    paddingBottom: 8,
+  },
+  tocRow: { paddingVertical: 11, paddingRight: 18 },
+  tocLabel: { fontSize: 15, color: THEME.colors.textSecondary },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   error: { fontSize: 14, color: THEME.colors.textMuted, textAlign: "center" },
 });
