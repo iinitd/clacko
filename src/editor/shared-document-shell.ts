@@ -415,13 +415,13 @@ const BRIDGE_SCRIPT = `
 
 // Reading mode for ebooks: the text flows into columns one screen wide, and the
 // shell scrolls horizontally, so a swipe turns the page instead of scrolling a
-// long strip. Each column is a page; the script snaps to the nearest one after a
-// gesture so pages line up with the screen edges.
+// long strip. Each column is a page, turned from the tap zones in the side
+// margins so the horizontal swipe stays free for the tab pager.
 const READER_CSS = `
   html, body { height: 100%; overflow: hidden; }
   /* Horizontal swiping belongs to the host's tab pager, so the reader never
-     scrolls by touch; pages move only from the tap zones. `overflow: hidden`
-     still allows scripted scrolling and keeps `scrollWidth` reporting every
+     scrolls by touch; pages move only from the tap zones. Hiding the overflow
+     still allows scripted scrolling and keeps scrollWidth reporting every
      column. */
   #kel-flash {
     height: 100vh;
