@@ -59,9 +59,9 @@ export const THEME = {
     annotationBorder: dynamic("#eab308", "#facc15"),
     // The signature yellow for "this is the selection": the quoted passage
     // carried into the composer. Translucent in both appearances so it sits on
-    // the surface instead of covering it; dark mode carries a little more
-    // colour, because the same alpha reads weaker on a dark background. Never
-    // used for row fills — a large block of it reads as brown in dark mode.
+    // the surface instead of covering it: light needs enough colour to register
+    // on white, dark stays dimmer so it reads as a tint rather than a block.
+    // Never used for row fills — a large block of it reads as brown in dark.
     selectionFill: dynamic("rgba(250,204,21,0.18)", "rgba(250,204,21,0.10)"),
     success: dynamic("#22c55e", "#4ade80"),
     successSoft: dynamic("#ecfdf5", "#052e16"),
