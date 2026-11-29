@@ -1,15 +1,17 @@
 const { withAppDelegate, withInfoPlist } = require("expo/config-plugins");
 
-// A document opened from another app arrives as a security-scoped URL. The
-// grant lives on the URL instance the system hands to the app delegate; once the
-// URL crosses the JS bridge as a string, that grant is gone, so JS can never
-// read the file. Copy it into Documents/Inbox here and let the normal intake
-// take over.
+// A document opened from another app arrives as a security-scoped URL. The grant
+// lives on the URL instance the system hands to the app delegate; once the URL
+// crosses the JS bridge as a string, that grant is gone, so JS can never read
+// the file. Copy it into Documents/Inbox here and let the normal intake take
+// over.
 //
-// Every step is written to Documents/intake-log.txt because the app is often
-// launched straight from the document, before any JS runs.
+// File provider URLs behave differently from plain container paths: the grant
+// can succeed while a plain copy still reports the source as missing. Several
+// read strategies are tried in order and every attempt is written to
+// Documents/intake-log.txt.
 const MARKER = "clackoImportOpenedDocument";
-const INTAKE_VERSION = "2";
+const INTAKE_VERSION = "3";
 
 const SWIFT_HELPER = `
 // Added by the Clacko document-intake config plugin (v${INTAKE_VERSION}).
@@ -45,6 +47,29 @@ extension AppDelegate {
     return target
   }
 
+  // Copy, then fall back to reading the bytes: a copy can fail on a provider
+  // path that is still readable through Data.
+  private func clackoStage(_ source: URL, into inbox: URL) -> Bool {
+    let fileManager = FileManager.default
+    let target = clackoUniqueTarget(in: inbox, for: source)
+    do {
+      try fileManager.copyItem(at: source, to: target)
+      clackoIntakeLog("staged by copy \\(target.lastPathComponent)")
+      return true
+    } catch {
+      clackoIntakeLog("copy attempt failed \\(error.localizedDescription)")
+    }
+    do {
+      let data = try Data(contentsOf: source)
+      try data.write(to: target, options: .atomic)
+      clackoIntakeLog("staged by data \\(target.lastPathComponent) bytes=\\(data.count)")
+      return true
+    } catch {
+      clackoIntakeLog("data attempt failed \\(error.localizedDescription)")
+    }
+    return false
+  }
+
   func clackoImportOpenedDocument(_ url: URL, inPlace: Bool) {
     clackoIntakeLog("open \\(url.lastPathComponent) file=\\(url.isFileURL) inPlace=\\(inPlace)")
     guard url.isFileURL else { return }
@@ -66,27 +91,34 @@ extension AppDelegate {
     try? fileManager.createDirectory(at: inbox, withIntermediateDirectories: true)
 
     let scope = url.startAccessingSecurityScopedResource()
-    clackoIntakeLog("security scope \\(scope)")
+    clackoIntakeLog("security scope \\(scope) exists=\\(fileManager.fileExists(atPath: url.path)) path=\\(url.path)")
     defer { if scope { url.stopAccessingSecurityScopedResource() } }
 
-    let coordinator = NSFileCoordinator()
-    var coordinationError: NSError?
-    var copyFailure: String?
-    coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
-      do {
-        let target = clackoUniqueTarget(in: inbox, for: readableURL)
-        try fileManager.copyItem(at: readableURL, to: target)
-        clackoIntakeLog("staged \\(target.lastPathComponent)")
-      } catch {
-        copyFailure = error.localizedDescription
+    let resolved = url.resolvingSymlinksInPath()
+    if resolved.path != url.path {
+      clackoIntakeLog("resolved exists=\\(fileManager.fileExists(atPath: resolved.path)) path=\\(resolved.path)")
+    }
+
+    var staged = clackoStage(url, into: inbox)
+    if !staged, resolved.path != url.path {
+      staged = clackoStage(resolved, into: inbox)
+    }
+
+    if !staged {
+      let coordinator = NSFileCoordinator()
+      var coordinationError: NSError?
+      coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
+        if !staged {
+          clackoIntakeLog("coordinated exists=\\(fileManager.fileExists(atPath: readableURL.path))")
+          staged = clackoStage(readableURL, into: inbox)
+        }
+      }
+      if let error = coordinationError {
+        clackoIntakeLog("coordination failed \\(error.localizedDescription)")
       }
     }
-    if let error = coordinationError {
-      clackoIntakeLog("coordination failed \\(error.localizedDescription)")
-    }
-    if let failure = copyFailure {
-      clackoIntakeLog("copy failed \\(failure)")
-    }
+
+    clackoIntakeLog(staged ? "staged ok" : "staging failed")
   }
 }
 `;
