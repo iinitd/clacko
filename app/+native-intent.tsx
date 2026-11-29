@@ -1,4 +1,3 @@
-import { showToast } from "../src/components/Toast";
 import { receiveDocumentUrl } from "../src/storage/sweep-document-inbox";
 
 /**
@@ -14,10 +13,6 @@ export function redirectSystemPath({
   initial: boolean;
 }): string | null {
   if (/^(file|content|assets-library|ph):/i.test(path)) {
-    // TEMP diagnostic: proves whether the document URL reaches JS at all.
-    if (__DEV__) {
-      showToast(`收到文件 ${path.split("/").pop() ?? path}`);
-    }
     void receiveDocumentUrl(path);
     return null;
   }

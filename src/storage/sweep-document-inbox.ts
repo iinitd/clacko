@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import { appWorkspaceRoot } from "./app-paths";
 import { useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
-import { documentInboxUri, importDocumentInbox, importDocumentUrl } from "./document-inbox";
+import { documentInboxUri, importDocumentInbox } from "./document-inbox";
 
 let inFlight: Promise<void> | null = null;
 
@@ -65,21 +65,13 @@ export function sweepDocumentInbox(): Promise<void> {
 }
 
 /**
- * Handles a document URL that iOS passed to the app. Most opens arrive as a
- * copy in `Documents/Inbox`; an open-in-place URL points at the original file
- * instead, so it is copied in from there — or, when the sandbox blocks the
- * read, the native intake has already copied it by the time we look.
+ * A document opened from another app is already in the workspace by the time
+ * this runs: the app delegate copies it while the security-scoped grant is still
+ * valid, because that grant cannot survive the trip through JS. Nothing is left
+ * to read here, so just refresh the tree and sweep anything the system staged.
  */
 export async function receiveDocumentUrl(url: string): Promise<void> {
   await intakeLog(`url ${url}`);
-  try {
-    const imported = await importDocumentUrl(url);
-    if (imported > 0) {
-      announce(imported);
-      return;
-    }
-  } catch (error) {
-    await intakeLog(`copy failed ${error instanceof Error ? error.message : "unknown"}`);
-  }
+  refreshFiles();
   await sweepDocumentInbox();
 }

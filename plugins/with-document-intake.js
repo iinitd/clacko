@@ -9,7 +9,7 @@ const { withAppDelegate, withInfoPlist } = require("expo/config-plugins");
 // several strategies are tried in order. Every attempt is written to
 // Documents/intake-log.txt.
 const MARKER = "clackoImportOpenedDocument";
-const INTAKE_VERSION = "4";
+const INTAKE_VERSION = "5";
 
 const SWIFT_HELPER = `
 // Added by the Clacko document-intake config plugin (v${INTAKE_VERSION}).
@@ -22,6 +22,11 @@ extension AppDelegate {
     let logURL = documents.appendingPathComponent("intake-log.txt")
     let stamp = ISO8601DateFormatter().string(from: Date())
     guard let data = ("\\(stamp) [native] \\(message)\\n").data(using: .utf8) else { return }
+    // Keep the trail bounded: it is only useful while diagnosing an open.
+    if let size = (try? fileManager.attributesOfItem(atPath: logURL.path))?[.size] as? NSNumber, size.intValue > 131_072 {
+      try? data.write(to: logURL)
+      return
+    }
     if let handle = try? FileHandle(forWritingTo: logURL) {
       defer { try? handle.close() }
       handle.seekToEndOfFile()
@@ -45,11 +50,22 @@ extension AppDelegate {
     return target
   }
 
+  private func clackoSize(_ url: URL) -> Int? {
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+    return (attributes[.size] as? NSNumber)?.intValue
+  }
+
   // Copy, then fall back to writing the bytes: a provider path can refuse a copy
   // while still being readable. The destination is the workspace root, so no
   // staging directory has to exist first.
   private func clackoStage(_ source: URL, into documents: URL) -> Bool {
     let fileManager = FileManager.default
+    // Opening the same document again must not leave a second copy behind.
+    let existing = documents.appendingPathComponent(source.lastPathComponent)
+    if let sourceSize = clackoSize(source), let existingSize = clackoSize(existing), sourceSize == existingSize {
+      clackoIntakeLog("already in the workspace \\(source.lastPathComponent)")
+      return true
+    }
     let target = clackoUniqueTarget(in: documents, for: source)
     do {
       try fileManager.copyItem(at: source, to: target)
