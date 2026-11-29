@@ -109,7 +109,7 @@ export const THEME = {
     toolWarning: dynamic("#a16207", "#fbbf24"),
     toolWarningStrong: dynamic("#92400e", "#fcd34d"),
     toolWarningDeep: dynamic("#713f12", "#fde68a"),
-    toastBackground: dynamic("rgba(24,24,27,0.92)", "rgba(42,42,46,0.96)"),
+    toastBackground: dynamic("rgba(24,24,27,0.78)", "rgba(42,42,46,0.82)"),
     toastText: dynamic("#ffffff", "#f5f5f6"),
     surfaceTranslucent: dynamic("rgba(244,244,246,0.92)", "rgba(35,35,38,0.92)"),
     // Chat bubbles sit on the chat list's secondary background, so the
