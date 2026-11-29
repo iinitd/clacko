@@ -612,13 +612,31 @@ export function WorkspacePane({
                   <Text style={styles.empty}>{t("workspace.emptyWorkspaces")}</Text>
                 ) : null}
               </View>
-            ) : pinnedWorkspaces.length > 0 ? (
-              // A collapsed group keeps its pinned workspaces in reach: the
-              // collapse hides the rest of the list, not what was starred.
-              <View style={styles.sourceChildren}>
-                {pinnedWorkspaces.map((ws) => renderRow(source, contextKey, ws))}
-              </View>
-            ) : null}
+            ) : (
+              <>
+                {pinnedWorkspaces.length > 0 ? (
+                  // A collapsed group keeps its pinned workspaces in reach: the
+                  // collapse hides the rest of the list, not what was starred.
+                  <View style={styles.sourceChildren}>
+                    {pinnedWorkspaces.map((ws) => renderRow(source, contextKey, ws))}
+                  </View>
+                ) : null}
+                {!offline && workspaces.length > pinnedWorkspaces.length ? (
+                  // A collapsed group ends in a chevron so the fold reads as
+                  // "there is more here" instead of "this group is empty".
+                  <PressableRow
+                    style={styles.groupExpand}
+                    onPress={() => preferences.toggleWorkspaceSource(source.connectionId)}
+                    haptic="light"
+                    scale={false}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("workspace.expand", { name: source.label })}
+                  >
+                    <Icon name="chevron-down" size={16} color={THEME.colors.textMuted} />
+                  </PressableRow>
+                ) : null}
+              </>
+            )}
           </View>
         );
       })}
@@ -888,6 +906,10 @@ const styles = StyleSheet.create({
     marginTop: THEME.spacing.sm,
     marginBottom: THEME.spacing.sm,
     marginHorizontal: THEME.spacing.sm,
+  },
+  groupExpand: {
+    alignItems: "center",
+    paddingVertical: THEME.spacing.xs,
   },
   sourceChildren: {
     gap: 2,
