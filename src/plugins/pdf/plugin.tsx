@@ -25,13 +25,13 @@ function extname(path: string): string {
 
 // Typed as numbers: Metro turns the assets into ids.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const PDFJS_LIB = require("../../assets/pdfjs.pdfjs") as number;
+const PDFJS_LIB = require("../../../assets/pdfjs.pdfjs") as number;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const PDFJS_WORKER = require("../../assets/pdfworker.pdfjs") as number;
+const PDFJS_WORKER = require("../../../assets/pdfworker.pdfjs") as number;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const PDFJS_VIEWER = require("../../assets/pdfviewer.pdfjs") as number;
+const PDFJS_VIEWER = require("../../../assets/pdfviewer.pdfjs") as number;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const PDFJS_VIEWER_CSS = require("../../assets/pdfviewercss.pdfjs") as number;
+const PDFJS_VIEWER_CSS = require("../../../assets/pdfviewercss.pdfjs") as number;
 
 const CHUNK = 32768;
 
