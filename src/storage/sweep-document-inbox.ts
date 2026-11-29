@@ -11,6 +11,12 @@ import { documentInboxUri, importDocumentInbox } from "./document-inbox";
 
 let inFlight: Promise<void> | null = null;
 
+// TEMP: narrow down where the open stops; remove once it works.
+function intakeDebug(message: string): void {
+  console.log(`[intake] ${message}`);
+  showToast(`[intake] ${message}`);
+}
+
 function refreshFiles(): void {
   // Only the Local backend reads this file tree; a remote workspace would just
   // re-fetch an unrelated directory.
@@ -63,13 +69,18 @@ export function sweepDocumentInbox(): Promise<void> {
  * tree, then open the copy the user just asked for.
  */
 export async function handleOpenedDocument(url?: string): Promise<void> {
+  intakeDebug(`opened ${url ?? "(no url)"}`);
   refreshFiles();
   await sweepDocumentInbox();
   if (!url) return;
   const name = documentName(url);
   if (!name) return;
   const path = await resolveImportedPath(name);
-  if (!path) return;
+  if (!path) {
+    intakeDebug(`missing ${name}`);
+    return;
+  }
+  intakeDebug(`resolved ${path}`);
   await openWhenReady(path);
 }
 
@@ -113,12 +124,14 @@ async function openWhenReady(path: string): Promise<void> {
     if (connection.mode === "local" && connection.client && files.cwd) {
       try {
         const opened = await openWorkspaceDocument(files.cwd, path);
+        intakeDebug(opened ? `opened ${path}` : `not current ${path}`);
         if (opened) useEditorStore.getState().showDocumentView();
-      } catch {
-        // The file cannot be shown (a PDF, for example). Leave it in the tree.
+      } catch (error) {
+        intakeDebug(`error ${error instanceof Error ? error.message : "unknown"}`);
       }
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
+  intakeDebug(`timeout mode=${useConnectionStore.getState().mode} cwd=${useFilesStore.getState().cwd ?? "none"}`);
 }
