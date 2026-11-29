@@ -32,31 +32,16 @@ export function SidebarPreviewSlots({ onOpened }: Props) {
   // The registry is populated at import time; a plain snapshot is enough —
   // there is no live mutation after startup.
   const plugins = listPreviewPlugins().filter((p) => p.scope !== "file");
-  const [visiblePluginIds, setVisiblePluginIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const onVisibilityChange = useCallback((pluginId: string, visible: boolean) => {
-    setVisiblePluginIds((current) => {
-      if (current.has(pluginId) === visible) return current;
-      const next = new Set(current);
-      if (visible) next.add(pluginId);
-      else next.delete(pluginId);
-      return next;
-    });
-  }, []);
   if (plugins.length === 0) return null;
+  // The heading and the section's spacing are part of the sheet from the first
+  // frame. Waiting for discovery to report an instance made the first open look
+  // different from every later one, and hid the label the user needs to find the
+  // feature at all.
   return (
-    <View style={visiblePluginIds.size > 0 ? styles.section : undefined}>
-      {visiblePluginIds.size > 0 ? (
-        <Text style={styles.sectionTitle}>{t("previews.section")}</Text>
-      ) : null}
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{t("previews.section")}</Text>
       {plugins.map((plugin) => (
-        <PluginSlot
-          key={plugin.id}
-          plugin={plugin}
-          onOpened={onOpened}
-          onVisibilityChange={onVisibilityChange}
-        />
+        <PluginSlot key={plugin.id} plugin={plugin} onOpened={onOpened} />
       ))}
     </View>
   );
@@ -98,11 +83,9 @@ function PreviewRow({
 function PluginSlot({
   plugin,
   onOpened,
-  onVisibilityChange,
 }: {
   plugin: PreviewPlugin;
   onOpened?: () => void;
-  onVisibilityChange: (pluginId: string, visible: boolean) => void;
 }) {
   const instances = usePluginInstances(plugin.id);
   const activeContent = useContentStore((state) => state.active);
@@ -113,9 +96,6 @@ function PluginSlot({
   // the first open. Keyed by instance key so switching one instance does
   // not visually block another.
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    onVisibilityChange(plugin.id, instances.length > 0);
-  }, [instances.length, onVisibilityChange, plugin.id]);
   if (instances.length === 0 && !plugin.open) {
     // Plugin has no instances yet and no way to open — nothing to render.
     return null;
