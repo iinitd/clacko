@@ -32,7 +32,7 @@ import { bytesToBase64 } from "./resolve-doc-images";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const READER_LIBRARY = require("../../assets/reader.epubjs") as number;
 
-const CHUNK_SIZE = 131072;
+const CHUNK_SIZE = 32768;
 
 const PAGE_HTML = `<!DOCTYPE html>
 <html>
@@ -70,21 +70,30 @@ const PAGE_HTML = `<!DOCTYPE html>
       };
 
       window.kelBookDone = function () {
+        post({ type: "debug", message: "chunks " + chunks.length });
         try {
           var binary = atob(chunks.join(""));
           chunks = [];
+          post({ type: "debug", message: "decoded " + binary.length });
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-          var blob = new Blob([bytes], { type: "application/epub+zip" });
-          start(URL.createObjectURL(blob));
+          // Hand epub.js the buffer directly: a blob URL cannot be fetched from a
+          // file:// page (null origin), which left the book "opening" forever.
+          post({ type: "debug", message: "bytes " + bytes.length });
+          start(bytes.buffer);
         } catch (error) {
-          post({ type: "error", message: "blob: " + (error && error.message ? error.message : error) });
+          post({ type: "debug", message: "blob error " + (error && error.message ? error.message : error) });
         }
       };
 
-      function start(url) {
+      function start(input) {
+        post({ type: "debug", message: "start" });
+        setTimeout(function () {
+          post({ type: "debug", message: "watchdog rendition=" + Boolean(rendition) });
+        }, 4000);
         try {
-          var book = ePub(url);
+          var book = ePub(input);
+          post({ type: "debug", message: "book created" });
           rendition = book.renderTo("viewer", {
             width: "100%",
             height: "100%",
@@ -203,6 +212,7 @@ export function EpubReader() {
     setError(null);
     setReady(false);
 
+    console.log("[epub] reading", { path });
     void (async () => {
       const file = await client.readFile(cwd, path);
       const raw = await bytesToBase64(file.bytes);
@@ -219,6 +229,7 @@ export function EpubReader() {
       await writeAsStringAsync(`${directory}/reader.js`, await readAsStringAsync(asset.localUri));
       await writeAsStringAsync(`${directory}/index.html`, PAGE_HTML);
 
+      console.log("[epub] page written", { directory, size: file.size, base64: base64.length });
       if (!cancelled) setUri(fileUri(`${directory}/index.html`));
     })().catch((failure: unknown) => {
       if (cancelled) return;
@@ -235,11 +246,14 @@ export function EpubReader() {
     const base64 = bookRef.current;
     if (!base64 || sentRef.current) return;
     sentRef.current = true;
+    let chunks = 0;
     for (let start = 0; start < base64.length; start += CHUNK_SIZE) {
       const chunk = base64.slice(start, start + CHUNK_SIZE);
       webviewRef.current?.injectJavaScript(`window.kelChunk(${JSON.stringify(chunk)}); true;`);
+      chunks += 1;
     }
     webviewRef.current?.injectJavaScript("window.kelBookDone(); true;");
+    console.log("[epub] sent", { chunks, length: base64.length });
   }, []);
 
   useEffect(() => {
@@ -286,17 +300,24 @@ export function EpubReader() {
         text?: string;
         message?: string;
       };
+      if (message.type === "debug") {
+        console.log("[epub] page:", message.message);
+        return;
+      }
       if (message.type === "ready-for-book") {
+        console.log("[epub] page asked for the book");
         sendBook();
         return;
       }
       if (message.type === "location") {
+        console.log("[epub] location", message.page, message.total);
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
         setReady(true);
       } else if (message.type === "selection") {
         setSelection(message.text?.trim() ? message.text.trim() : null);
       } else if (message.type === "ready") {
+        console.log("[epub] rendered");
         setReady(true);
       } else if (message.type === "error") {
         console.log("[epub] page error", message.message);
@@ -333,6 +354,8 @@ export function EpubReader() {
         allowFileAccessFromFileURLs
         allowUniversalAccessFromFileURLs
         allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
+        onContentProcessDidTerminate={() => console.log("[epub] process terminated")}
+        onError={(event) => console.log("[epub] load error", event.nativeEvent.description)}
         onMessage={onMessage}
         javaScriptEnabled
       />
