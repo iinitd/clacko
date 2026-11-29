@@ -76,7 +76,6 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/with-document-intake",
       [
         "expo-image-picker",
         {

@@ -1,5 +1,5 @@
+import { File } from "expo-file-system";
 import {
-  copyAsync,
   getInfoAsync,
   moveAsync,
   readDirectoryAsync,
@@ -103,6 +103,9 @@ export async function importDocumentUrl(url: string): Promise<number> {
   const name = path.split("/").pop() || "document";
   const used = new Set(await readDirectoryAsync(root).catch(() => [] as string[]));
   const target = uniqueName(name, used);
-  await copyAsync({ from: url, to: `${root}/${target}` });
+  // The legacy copy API refuses any path outside its sandbox by prefix, which
+  // is exactly what a document handed over by another app looks like. The File
+  // API asks the system instead and starts the security scope for us.
+  await new File(url).copy(new File(`${root}/${target}`));
   return 1;
 }
