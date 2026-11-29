@@ -4,14 +4,16 @@ import { PressableRow } from "../components/PressableRow";
 import {
   ComposerField,
   toBackendAttachments,
+  useComposerName,
   useComposerPlaceholder,
   usePendingImages,
 } from "../components/ComposerField";
 import { useEditorStore } from "../stores/editor-store";
-import { useConnectionStore } from "../stores/connection-store";
+import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
 import type { BackendAttachment } from "../backend";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
 
 interface DocumentCommentBarProps {
@@ -54,10 +56,20 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
   // The draft lives in the editor store, not local state, so an AI revise that
   // reloads the document mid-typing can't wipe what the user has typed. Worst
   // case the highlighted reference clears; the text stays put.
+  const { t } = useI18n();
   const comment = useEditorStore((s) => s.commentDraft);
   const setComment = useEditorStore((s) => s.setCommentDraft);
   const pending = usePendingImages();
-  const placeholder = useComposerPlaceholder();
+  const composerName = useComposerName();
+  const basePlaceholder = useComposerPlaceholder();
+  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const localApiReady = useLocalApiReady();
+  // The document bar reports the same states as the chat composer: no model key,
+  // offline, connecting. Typing into a field that cannot send reads as a bug.
+  const canCompose = connectionStatus === "connected" && localApiReady;
+  const placeholder = localApiReady
+    ? basePlaceholder
+    : t("chat.notConfigured", { name: composerName });
   const backendKind = useConnectionStore((state) => state.client?.kind);
   const isStreaming = useSessionStore((state) => state.isStreaming);
   const canAttach = backendKind === "opencode" && !isStreaming;
@@ -144,7 +156,8 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
         onSend={() => void submit()}
         onKeyPress={handleKeyPress}
         placeholder={placeholder}
-        sendDisabled={sendDisabled}
+        editable={canCompose}
+        sendDisabled={sendDisabled || !canCompose}
         images={pending.images}
         onRemoveImage={pending.remove}
         onPickImage={canAttach ? pending.pick : undefined}
