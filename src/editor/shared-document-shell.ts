@@ -421,11 +421,8 @@ const READER_CSS = `
   html, body { height: 100%; overflow: hidden; }
   #kel-flash {
     height: 100vh;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x proximity;
+    overflow: hidden;
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior-x: contain;
   }
   #kel-root {
     height: 100vh;
@@ -450,13 +447,24 @@ const READER_CSS = `
     background: rgba(128, 128, 128, 0.14);
     pointer-events: none;
   }
+  /* Tap zones: the host's own horizontal pager swallows a swipe, so a page
+     turns on a tap in the side margins instead. */
+  .kel-reader-zone {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: 14%;
+    z-index: 4;
+  }
+  #kel-reader-prev { left: 0; }
+  #kel-reader-next { right: 0; }
 `;
 
 const READER_SCRIPT = `
   (function () {
     var flash = document.getElementById('kel-flash');
-    var root = document.getElementById('kel-root');
-    if (!flash || !root) return;
+    if (!flash) return;
+
     var label = document.createElement('div');
     label.id = 'kel-reader-page';
     document.body.appendChild(label);
@@ -465,27 +473,36 @@ const READER_SCRIPT = `
       return flash.clientWidth || window.innerWidth;
     }
 
-    function pages() {
-      return Math.max(1, Math.round(flash.scrollWidth / pageWidth()));
-    }
-
     function render() {
-      var total = pages();
-      var current = Math.min(total, Math.round(flash.scrollLeft / pageWidth()) + 1);
+      var width = pageWidth();
+      var total = Math.max(1, Math.round(flash.scrollWidth / width));
+      var current = Math.min(total, Math.floor(flash.scrollLeft / width) + 1);
       label.textContent = current + ' / ' + total;
     }
 
-    var timer = null;
-    flash.addEventListener('scroll', function () {
-      render();
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(function () {
-        var width = pageWidth();
-        var page = Math.round(flash.scrollLeft / width);
-        flash.scrollTo({ left: page * width, behavior: 'smooth' });
-      }, 150);
-    }, { passive: true });
+    function pageBy(delta) {
+      var width = pageWidth();
+      var max = Math.max(0, flash.scrollWidth - flash.clientWidth);
+      var left = Math.min(max, Math.max(0, flash.scrollLeft + delta * width));
+      flash.scrollTo({ left: left, behavior: 'smooth' });
+    }
 
+    function zone(id, delta) {
+      var el = document.createElement('div');
+      el.id = id;
+      el.className = 'kel-reader-zone';
+      el.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        pageBy(delta);
+      });
+      document.body.appendChild(el);
+    }
+
+    zone('kel-reader-prev', -1);
+    zone('kel-reader-next', 1);
+
+    flash.addEventListener('scroll', render, { passive: true });
     window.addEventListener('resize', render);
     render();
   })();
