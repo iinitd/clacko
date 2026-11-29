@@ -14,7 +14,6 @@ import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { listPreviewPlugins, type PreviewPlugin, type PreviewInstance } from "../plugins";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
-import { useContentStore } from "../content/content-store";
 import { useFilesStore } from "../stores/files-store";
 import { useSessionStore } from "../stores/session-store";
 import { useConnectionStore } from "../stores/connection-store";
@@ -56,13 +55,11 @@ export function SidebarPreviewSlots({ onOpened }: Props) {
 
 function PreviewRow({
   label,
-  active,
   disabled,
   onPress,
   leading,
 }: {
   label: string;
-  active: boolean;
   disabled: boolean;
   onPress: () => void;
   leading: ReactNode;
@@ -70,7 +67,7 @@ function PreviewRow({
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
-      style={[styles.row, active && styles.rowActive, pressed && styles.rowPressed]}
+      style={[styles.row, pressed && styles.rowPressed]}
       onPress={onPress}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
@@ -97,7 +94,6 @@ function PluginSlot({
   onVisibilityChange: (hasInstances: boolean) => void;
 }) {
   const instances = usePluginInstances(plugin.id);
-  const activeContent = useContentStore((state) => state.active);
   const cwd = useFilesStore((s) => s.cwd);
   const workspaceId = useSessionStore((s) => s.workspaceId);
   const client = useConnectionStore((s) => s.client);
@@ -129,11 +125,9 @@ function PluginSlot({
   if (instances.length <= 1) {
     const first = instances[0];
     if (!first) return null;
-    const isActive = activeContent.pluginId === plugin.id;
     return (
       <PreviewRow
         label={first.label}
-        active={isActive}
         disabled={busyKey !== null}
         onPress={() => open(first)}
         leading={
@@ -151,14 +145,11 @@ function PluginSlot({
     <View style={styles.group}>
       <Text style={styles.groupTitle}>{plugin.title}</Text>
       {instances.map((instance) => {
-        const isActive =
-          activeContent.pluginId === plugin.id && activeContent.instanceKey === instance.key;
         return (
           <PreviewRow
             key={instance.key || "__root__"}
             label={instance.label}
-            active={isActive}
-            disabled={busyKey !== null}
+                disabled={busyKey !== null}
             onPress={() => open(instance)}
             leading={
               busyKey === instance.key ? (
@@ -211,15 +202,6 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     backgroundColor: THEME.colors.surface,
-  },
-  rowActive: {
-    backgroundColor: THEME.colors.surface,
-    borderColor: THEME.colors.border,
-    shadowColor: THEME.colors.shadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 1,
   },
   inner: {
     flexDirection: "row",
