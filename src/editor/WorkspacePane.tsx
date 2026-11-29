@@ -68,6 +68,36 @@ function WorkspaceGridIcon({
 
 // Workspaces group sessions by cwd within each connection. The agent pane
 // owns individual session selection; backend workspace IDs remain routing data.
+function GroupExpandRow({
+  label,
+  accessibilityLabel,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const [pressed, setPressed] = useState(false);
+  // Feedback without a fill: the count and the chevron fade while pressed.
+  const color = pressed ? THEME.colors.textMuted : THEME.colors.textSecondary;
+  return (
+    <Pressable
+      style={styles.groupExpand}
+      onPress={() => {
+        hapticTap("light");
+        onPress();
+      }}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+    >
+      <Text style={[styles.groupExpandText, { color }]}>{label}</Text>
+      <Icon name="chevron-down" size={14} color={color} />
+    </Pressable>
+  );
+}
+
 export function WorkspacePane({
   bottomInset = 0,
   onSwitched,
@@ -624,22 +654,13 @@ export function WorkspacePane({
                 {!offline && workspaces.length > pinnedWorkspaces.length ? (
                   // A collapsed group ends in a chevron so the fold reads as
                   // "there is more here" instead of "this group is empty".
-                  <PressableRow
-                    style={styles.groupExpand}
-                    onPress={() => preferences.toggleWorkspaceSource(source.connectionId)}
-                    haptic="light"
-                    scale={false}
-                    pressTint={false}
-                    accessibilityRole="button"
+                  <GroupExpandRow
+                    label={t("workspace.moreHidden", {
+                      count: workspaces.length - pinnedWorkspaces.length,
+                    })}
                     accessibilityLabel={t("workspace.expand", { name: source.label })}
-                  >
-                    <Text style={styles.groupExpandText}>
-                      {t("workspace.moreHidden", {
-                        count: workspaces.length - pinnedWorkspaces.length,
-                      })}
-                    </Text>
-                    <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
-                  </PressableRow>
+                    onPress={() => preferences.toggleWorkspaceSource(source.connectionId)}
+                  />
                 ) : null}
               </>
             )}
@@ -922,7 +943,6 @@ const styles = StyleSheet.create({
   },
   groupExpandText: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
   },
   sourceChildren: {
     gap: 2,
