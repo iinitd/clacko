@@ -156,9 +156,9 @@ export async function listLocalDirectory(cwd: string, path: string): Promise<Bac
   const atWorkspaceRoot = uri.replace(/\/+$/, "") === localSandboxRoot();
   const names = (await readDirectoryAsync(uri)).filter((name) => {
     if (!atWorkspaceRoot) return true;
-    // `Inbox` is the iOS staging folder; `.intake.log` is the document
+    // `Inbox` is the iOS staging folder; `intake-log.txt` is the document
     // intake's diagnostic trail. Neither is user content.
-    return name !== "Inbox" && name !== ".intake.log";
+    return name !== "Inbox" && name !== "intake-log.txt";
   });
   const entries: BackendDirectoryEntry[] = await Promise.all(
     names.map(async (name) => {

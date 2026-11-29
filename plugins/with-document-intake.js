@@ -6,7 +6,7 @@ const { withAppDelegate } = require("expo/config-plugins");
 // another app arrives as a security-scoped URL outside the sandbox instead. JS
 // cannot read that URL, so copy it into the workspace from the app delegate.
 //
-// Anything this code does is written to `Documents/.intake.log`; the file is
+// Anything this code does is written to `Documents/intake-log.txt`; the file is
 // visible in the Files app, which is the only way to see what happened when the
 // app is opened straight from a document and no JS is running yet.
 const MARKER = "clackoImportOpenedDocument";
@@ -19,7 +19,7 @@ extension AppDelegate {
   func clackoIntakeLog(_ message: String) {
     let fileManager = FileManager.default
     guard let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-    let logURL = documents.appendingPathComponent(".intake.log")
+    let logURL = documents.appendingPathComponent("intake-log.txt")
     let stamp = ISO8601DateFormatter().string(from: Date())
     guard let data = ("\\(stamp) \\(message)\\n").data(using: .utf8) else { return }
     if let handle = try? FileHandle(forWritingTo: logURL) {

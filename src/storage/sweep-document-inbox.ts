@@ -11,7 +11,7 @@ let inFlight: Promise<void> | null = null;
 /** Shared with the native intake, visible in the Files app for diagnosis. */
 async function intakeLog(message: string): Promise<void> {
   try {
-    const uri = `${appWorkspaceRoot()}/.intake.log`;
+    const uri = `${appWorkspaceRoot()}/intake-log.txt`;
     const existing = await readAsStringAsync(uri).catch(() => "");
     await writeAsStringAsync(uri, `${existing}${new Date().toISOString()} [js] ${message}\n`);
   } catch {
