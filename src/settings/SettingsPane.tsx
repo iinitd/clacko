@@ -446,7 +446,9 @@ export function SettingsPane() {
         ) : undefined
       }
     >
-      <Text style={styles.rowHint}>{t("settings.promptEditor.systemHint")}</Text>
+      <Text style={[styles.rowHint, styles.sheetHint]}>
+        {t("settings.promptEditor.systemHint")}
+      </Text>
       <TextInput
         style={styles.sheetPromptInput}
         value={agentPrompt}
@@ -454,7 +456,6 @@ export function SettingsPane() {
         placeholder={DEFAULT_AGENT_PROMPT}
         placeholderTextColor={THEME.colors.textMuted}
         multiline
-        autoFocus
         autoCapitalize="sentences"
         autoCorrect={false}
         textAlignVertical="top"
@@ -483,7 +484,9 @@ export function SettingsPane() {
         ) : undefined
       }
     >
-      <Text style={styles.rowHint}>{t("settings.promptEditor.filesHint")}</Text>
+      <Text style={[styles.rowHint, styles.sheetHint]}>
+        {t("settings.promptEditor.filesHint")}
+      </Text>
       <TextInput
         style={styles.sheetPromptInput}
         value={commentPrompt}
@@ -494,7 +497,6 @@ export function SettingsPane() {
         placeholder={DEFAULT_COMMENT_PROMPT}
         placeholderTextColor={THEME.colors.textMuted}
         multiline
-        autoFocus
         autoCapitalize="sentences"
         autoCorrect={false}
         textAlignVertical="top"
@@ -651,6 +653,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     color: THEME.colors.textMuted,
+  },
+  // The sheet title sits directly above its description; this keeps them from
+  // reading as one block.
+  sheetHint: {
+    marginTop: THEME.spacing.md,
+    marginBottom: THEME.spacing.sm,
   },
   actionRow: {
     flexDirection: "row",
