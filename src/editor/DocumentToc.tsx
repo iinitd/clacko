@@ -77,7 +77,7 @@ export function DocumentToc({
                 key={h.index}
                 style={[
                   styles.tocRow,
-                  { paddingLeft: THEME.spacing.lg + (h.level - minLevel) * 16 },
+                  { paddingLeft: THEME.spacing.lg + 8 + (h.level - minLevel) * 16 },
                 ]}
                 activeOpacity={0.6}
                 onPress={() => {
@@ -174,7 +174,6 @@ const styles = StyleSheet.create({
   },
   tocTextTop: {
     color: THEME.colors.text,
-    fontWeight: "500",
   },
   tocTextNested: {
     fontSize: 14,
