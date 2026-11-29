@@ -196,12 +196,12 @@ const styles = StyleSheet.create({
     marginBottom: THEME.spacing.xs,
     marginHorizontal: THEME.spacing.md,
     borderRadius: 11,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: THEME.colors.surface,
     borderWidth: 1,
     borderColor: THEME.colors.border,
   },
   rowPressed: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: THEME.colors.background,
   },
   inner: {
     flexDirection: "row",
