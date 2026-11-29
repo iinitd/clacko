@@ -158,21 +158,6 @@ const PAGE_HTML = `<!DOCTYPE html>
           rendition.on("rendered", hookViews);
           rendition.on("relocated", hookViews);
         } catch (error) {
-              post({ type: "debug", message: "select error " + error });
-            }
-          });
-
-          // Fallback for selections that do not settle into epub.js' event.
-          rendition.on("rendered", function (section, view) {
-            var contents = view && view.contents;
-            if (!contents) return;
-            contents.window.document.addEventListener("selectionchange", function () {
-              var selection = contents.window.getSelection();
-              var text = selection ? String(selection).trim() : "";
-              if (text) post({ type: "selection", text: text.slice(0, 600) });
-            });
-          });
-        } catch (error) {
           post({ type: "error", message: "open: " + (error && error.message ? error.message : error) });
         }
       }
