@@ -618,6 +618,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const navSubpage = addConnectionOpen || Boolean(editingConnectionId);
   const [navPageWidth, setNavPageWidth] = useState(screenWidth);
   const navPagerRef = useRef<ScrollView | null>(null);
+  // True while the sheet is aligning its pager on open: a spurious scroll event
+  // during layout would otherwise report offset 0 and push the tab back.
+  const navAligningRef = useRef(false);
   useEffect(() => {
     if (!navOpen) return;
     // The tab can change while the sheet is closed (a workspace switch points it
@@ -625,9 +628,14 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     // to the current tab whenever the sheet opens so the indicator cannot lag
     // behind the page underneath it.
     navTabPosition.setValue(navTabIndex);
+    navAligningRef.current = true;
     navPagerRef.current?.scrollTo({ x: navTabIndex * navPageWidth, animated: false });
+    const alignment = setTimeout(() => {
+      navAligningRef.current = false;
+    }, 350);
     // Only re-align when the sheet width changes (rotation / iPad form sheet).
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => clearTimeout(alignment);
   }, [navPageWidth, navOpen]);
   const navTitle = editingConnectionId
     ? t("workspace.editConnection")
@@ -930,11 +938,13 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   style={styles.navPager}
                   contentContainerStyle={styles.navPagerContent}
                   onMomentumScrollEnd={(event) => {
+                    if (navAligningRef.current) return;
                     const width = navPageWidth || 1;
                     const index = Math.round(event.nativeEvent.contentOffset.x / width);
                     setNavTab(index <= 0 ? "workspace" : "files");
                   }}
                   onScrollEndDrag={(event) => {
+                    if (navAligningRef.current) return;
                     const width = navPageWidth || 1;
                     const index = Math.round(event.nativeEvent.contentOffset.x / width);
                     setNavTab(index <= 0 ? "workspace" : "files");
