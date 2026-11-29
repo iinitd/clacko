@@ -1,19 +1,35 @@
-import { readDirectoryAsync } from "expo-file-system/legacy";
+import { readAsStringAsync, readDirectoryAsync, writeAsStringAsync } from "expo-file-system/legacy";
 import { showToast } from "../components/Toast";
 import { t } from "../i18n";
+import { appWorkspaceRoot } from "./app-paths";
 import { useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
 import { documentInboxUri, importDocumentInbox, importDocumentUrl } from "./document-inbox";
 
 let inFlight: Promise<void> | null = null;
 
-function announce(count: number): void {
-  if (count === 0) return;
+/** Shared with the native intake, visible in the Files app for diagnosis. */
+async function intakeLog(message: string): Promise<void> {
+  try {
+    const uri = `${appWorkspaceRoot()}/.intake.log`;
+    const existing = await readAsStringAsync(uri).catch(() => "");
+    await writeAsStringAsync(uri, `${existing}${new Date().toISOString()} [js] ${message}\n`);
+  } catch {
+    // Diagnostics must never break an import.
+  }
+}
+
+function refreshFiles(): void {
   // Only the Local backend reads this file tree; a remote workspace would just
   // re-fetch an unrelated directory.
   if (useConnectionStore.getState().mode === "local") {
     void useFilesStore.getState().refreshVisibleDirectories();
   }
+}
+
+function announce(count: number): void {
+  if (count === 0) return;
+  refreshFiles();
   showToast(
     count === 1 ? t("files.importedOne") : t("files.importedMany", { count }),
   );
@@ -29,6 +45,9 @@ export function sweepDocumentInbox(): Promise<void> {
   inFlight = importDocumentInbox()
     .then(async (count) => {
       announce(count);
+      // The native intake copies some documents straight into the workspace,
+      // so refresh even when Inbox was empty.
+      if (count === 0) refreshFiles();
       if (count > 0) return;
       // Files that could not be moved stay in Inbox; say so instead of looking
       // like the open did nothing.
@@ -46,24 +65,18 @@ export function sweepDocumentInbox(): Promise<void> {
  * Handles a document URL that iOS passed to the app. Most opens arrive as a
  * copy in `Documents/Inbox`; an open-in-place URL points at the original file
  * instead, so it is copied in from there — or, when the sandbox blocks the
- * read, the native intake has already staged it in Inbox by the time we look.
+ * read, the native intake has already copied it by the time we look.
  */
 export async function receiveDocumentUrl(url: string): Promise<void> {
+  await intakeLog(`url ${url}`);
   try {
     const imported = await importDocumentUrl(url);
     if (imported > 0) {
       announce(imported);
       return;
     }
-  } catch {
-    // Fall through to the Inbox sweep: the file may have been staged natively.
+  } catch (error) {
+    await intakeLog(`copy failed ${error instanceof Error ? error.message : "unknown"}`);
   }
   await sweepDocumentInbox();
-  // The native copy runs on the same launch, so give it a moment before
-  // deciding the open produced nothing.
-  const pending = await readDirectoryAsync(documentInboxUri()).catch(() => [] as string[]);
-  if (pending.length === 0) {
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    await sweepDocumentInbox();
-  }
 }

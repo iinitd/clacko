@@ -154,9 +154,12 @@ export async function listLocalDirectory(cwd: string, path: string): Promise<Bac
   // They are moved into the workspace on launch, so the staging folder must not
   // show up as a user file.
   const atWorkspaceRoot = uri.replace(/\/+$/, "") === localSandboxRoot();
-  const names = (await readDirectoryAsync(uri)).filter(
-    (name) => !(atWorkspaceRoot && name === "Inbox"),
-  );
+  const names = (await readDirectoryAsync(uri)).filter((name) => {
+    if (!atWorkspaceRoot) return true;
+    // `Inbox` is the iOS staging folder; `.intake.log` is the document
+    // intake's diagnostic trail. Neither is user content.
+    return name !== "Inbox" && name !== ".intake.log";
+  });
   const entries: BackendDirectoryEntry[] = await Promise.all(
     names.map(async (name) => {
       const childUri = `${uri.replace(/\/+$/, "")}/${name}`;
