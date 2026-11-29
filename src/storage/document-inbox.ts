@@ -1,4 +1,5 @@
 import {
+  copyAsync,
   getInfoAsync,
   moveAsync,
   readDirectoryAsync,
@@ -75,4 +76,23 @@ export function importDocumentInbox(): Promise<number> {
     }
   })();
   return inFlight;
+}
+
+/**
+ * iOS can hand over an open-in-place document as a `file://` URL outside the
+ * app container instead of copying it into Inbox. Copy that file in directly;
+ * when the URL already points inside the workspace there is nothing to do,
+ * because the Inbox sweep covers it.
+ */
+export async function importDocumentUrl(url: string): Promise<number> {
+  if (!/^file:/i.test(url)) return 0;
+  const root = appWorkspaceRoot();
+  const path = decodeURIComponent(url.replace(/^file:\/\//i, "")).replace(/\/+$/, "");
+  if (!path || path === root || path.startsWith(`${root}/`)) return 0;
+
+  const name = path.split("/").pop() || "document";
+  const used = new Set(await readDirectoryAsync(root).catch(() => [] as string[]));
+  const target = uniqueName(name, used);
+  await copyAsync({ from: url, to: `${root}/${target}` });
+  return 1;
 }
