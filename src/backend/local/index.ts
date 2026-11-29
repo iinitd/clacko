@@ -44,6 +44,7 @@ import {
   readLocalFile,
   resolveLocalRelativeCwd,
 } from "./files";
+import { readLocalInstructions } from "./instructions";
 import { readLocalMemory } from "./memory";
 import { appDataRoot } from "../../storage/app-paths";
 import { usePreferencesStore } from "../../stores/preferences-store";
@@ -684,10 +685,20 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         : localTools;
       // Memory lives outside the workspace; read it each turn so notes saved by
       // the remember tool apply immediately.
-      const memory = await readLocalMemory(normalizeLocalCwd(session.agent.cwd)).catch(() => "");
-      const systemPrompt = memory
-        ? `${session.systemPrompt}\n\n# Memory\n${memory}`
-        : session.systemPrompt;
+      const workspaceCwd = normalizeLocalCwd(session.agent.cwd);
+      // Instructions sit above memory: they are the project's own rules, while
+      // memory is what the agent learned while working here.
+      const [memory, instructions] = await Promise.all([
+        readLocalMemory(workspaceCwd).catch(() => ""),
+        readLocalInstructions(workspaceCwd).catch(() => ""),
+      ]);
+      const systemPrompt = [
+        session.systemPrompt,
+        instructions ? `# Project instructions\n\n${instructions}` : "",
+        memory ? `# Memory\n${memory}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       const reasoningPref = usePreferencesStore.getState().modelReasoning[modelId];
       const thinking = reasoningPref
         ? (reasoningPref.enabled
