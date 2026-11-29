@@ -23,29 +23,104 @@
             "CFBundleTypeName": "Markdown Document",
             "CFBundleTypeRole": "Editor",
             "LSHandlerRank": "Alternate",
-            "LSItemContentTypes": ["net.daringfireball.markdown"]
+            "LSItemContentTypes": [
+              "net.daringfireball.markdown"
+            ]
           },
           {
             "CFBundleTypeName": "Plain Text",
             "CFBundleTypeRole": "Editor",
             "LSHandlerRank": "Alternate",
-            "LSItemContentTypes": ["public.plain-text"]
+            "LSItemContentTypes": [
+              "public.plain-text"
+            ]
           },
           {
             "CFBundleTypeName": "HTML Document",
             "CFBundleTypeRole": "Editor",
             "LSHandlerRank": "Alternate",
-            "LSItemContentTypes": ["public.html"]
+            "LSItemContentTypes": [
+              "public.html"
+            ]
+          },
+          {
+            "CFBundleTypeName": "Image",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.image"
+            ]
+          },
+          {
+            "CFBundleTypeName": "PDF Document",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "com.adobe.pdf"
+            ]
+          },
+          {
+            "CFBundleTypeName": "EPUB Book",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "org.idpf.epub-container"
+            ]
+          },
+          {
+            "CFBundleTypeName": "Kindle Book",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "com.amazon.mobi",
+              "com.amazon.azw3"
+            ]
           }
         ],
         "UTImportedTypeDeclarations": [
           {
             "UTTypeIdentifier": "net.daringfireball.markdown",
             "UTTypeDescription": "Markdown Document",
-            "UTTypeConformsTo": ["public.plain-text"],
+            "UTTypeConformsTo": [
+              "public.plain-text"
+            ],
             "UTTypeTagSpecification": {
-              "public.filename-extension": ["md", "markdown", "mdown", "mkd"],
-              "public.mime-type": ["text/markdown", "text/x-markdown"]
+              "public.filename-extension": [
+                "md",
+                "markdown",
+                "mdown",
+                "mkd"
+              ],
+              "public.mime-type": [
+                "text/markdown",
+                "text/x-markdown"
+              ]
+            }
+          },
+          {
+            "UTTypeIdentifier": "com.amazon.mobi",
+            "UTTypeDescription": "Mobipocket Book",
+            "UTTypeConformsTo": [
+              "public.data"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "mobi",
+                "prc"
+              ]
+            }
+          },
+          {
+            "UTTypeIdentifier": "com.amazon.azw3",
+            "UTTypeDescription": "Kindle Book",
+            "UTTypeConformsTo": [
+              "public.data"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "azw",
+                "azw3"
+              ]
             }
           }
         ]
