@@ -56,7 +56,9 @@ export const ChatInput = memo(function ChatInput({
   // Only the OpenCode backend accepts attachments. A turn in flight no longer
   // blocks picking one: the image waits in the queue with its message and goes
   // out when the run ends.
-  const canAttach = backendKind === "opencode" && canCompose;
+  // OpenCode accepts attachments natively; the local harness forwards images to
+  // the model as content parts and names other files for the file tools.
+  const canAttach = (backendKind === "opencode" || backendKind === "local") && canCompose;
 
   async function handleSend() {
     const trimmed = text.trim();

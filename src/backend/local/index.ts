@@ -1,6 +1,6 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
-import { stepCountIs, streamText, type ModelMessage } from "ai";
+import { stepCountIs, streamText, type ModelMessage, type UserContent } from "ai";
 import {
   getInfoAsync,
   makeDirectoryAsync,
@@ -89,6 +89,34 @@ const DEFAULT_MODEL = "gpt-4.1-mini";
 // The full history stays in the session for the UI.
 const MODEL_CONTEXT_MAX_MESSAGES = 80;
 const MODEL_CONTEXT_MAX_CHARS = 220_000;
+
+// Images are the only attachment a model can read directly; anything else is
+// named in the text so the agent can open it with the file tools.
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BASE64 = 6_000_000;
+
+function userContent(
+  text: string,
+  attachments?: BackendAttachment[],
+): UserContent {
+  if (!attachments?.length) return text;
+  const images = attachments
+    .filter((item) => item.mime.startsWith("image/") && item.base64.length <= MAX_IMAGE_BASE64)
+    .slice(0, MAX_IMAGES);
+  const others = attachments.filter((item) => !images.includes(item));
+  const note = others.length > 0
+    ? `${text}\n\n(Attached files the agent can open with the file tools: ${others.map((item) => item.name).join(", ")})`
+    : text;
+  if (images.length === 0) return note;
+  return [
+    { type: "text" as const, text: note },
+    ...images.map((image) => ({
+      type: "image" as const,
+      image: `data:${image.mime};base64,${image.base64}`,
+      mediaType: image.mime,
+    })),
+  ];
+}
 
 function recentMessages(messages: ModelMessage[]): ModelMessage[] {
   const size = (message: ModelMessage) =>
@@ -616,7 +644,11 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     return session;
   };
 
-  const runTurn = async (session: LocalSession, userText: string) => {
+  const runTurn = async (
+    session: LocalSession,
+    userText: string,
+    attachments?: BackendAttachment[],
+  ) => {
     session.agent.status = "running";
     session.agent.updatedAt = now();
     if (session.agent.title === "New session") {
@@ -626,7 +658,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     publishAgent(session);
     emitEvent(session, { type: "turn_started" });
 
-    session.messages.push({ role: "user", content: userText });
+    session.messages.push({ role: "user", content: userContent(userText, attachments) });
     const controller = new AbortController();
     session.controller = controller;
 
@@ -984,15 +1016,12 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       if (session.agent.status === "running") {
         throw new Error("This session is already running.");
       }
-      const messageText = sendOptions?.attachments?.length
-        ? `${text}\n\n(${sendOptions.attachments.length} attachment(s) are not supported by the local harness yet.)`
-        : text;
       emit(session, {
         type: "user_message",
-        text: messageText,
+        text,
         messageId: sendOptions?.messageId,
       });
-      void runTurn(session, messageText);
+      void runTurn(session, text, sendOptions?.attachments);
     },
 
     async fetchAgentTimeline(agentId, timelineOptions?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline> {
