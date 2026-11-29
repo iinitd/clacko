@@ -620,6 +620,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const navPagerRef = useRef<ScrollView | null>(null);
   useEffect(() => {
     if (!navOpen) return;
+    // The tab can change while the sheet is closed (a workspace switch points it
+    // at Files), and a spring started on a hidden view never runs. Snap the pill
+    // to the current tab whenever the sheet opens so the indicator cannot lag
+    // behind the page underneath it.
+    navTabPosition.setValue(navTabIndex);
     navPagerRef.current?.scrollTo({ x: navTabIndex * navPageWidth, animated: false });
     // Only re-align when the sheet width changes (rotation / iPad form sheet).
     // eslint-disable-next-line react-hooks/exhaustive-deps
