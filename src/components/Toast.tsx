@@ -56,7 +56,9 @@ export function ToastHost() {
   return (
     <Animated.View pointerEvents="none" style={[styles.host, { opacity }]}>
       <View style={styles.pill}>
-        <Text style={styles.text}>{message}</Text>
+        <Text style={styles.text} numberOfLines={2}>
+          {message}
+        </Text>
       </View>
     </Animated.View>
   );
