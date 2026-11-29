@@ -35,7 +35,7 @@ import { usePluginInstances } from "../plugins/use-plugin-instances";
 import { useResolvedAppearance } from "../styles/use-appearance";
 
 function isEbookPath(path: string): boolean {
-  return /\.(epub|ibooks|mobi|azw3?|prc)$/i.test(path);
+  return /\.(mobi|azw3?|prc)$/i.test(path);
 }
 
 function injectCommand(webview: WebView | null, command: string, payload: Record<string, unknown> = {}) {

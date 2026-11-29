@@ -94,16 +94,22 @@ export async function openWorkspaceDocument(
     useFilesStore.getState().cwd === cwd && useConnectionStore.getState().client === client);
   const isCurrent = () => useSessionStore.getState()._restoreGeneration === generation && contextIsCurrent();
 
-  if (isEpubPath(path) || isMobiPath(path)) {
+  if (isEpubPath(path)) {
+    if (!client) throw new Error("Not connected to backend");
+    useEditorStore.getState().openDocument(path, basename(path), "", false);
+    useContentStore.getState().openFile(path, "epub");
+    usePreferencesStore.getState().setLastDocument(cwd, path);
+    return true;
+  }
+
+  if (isMobiPath(path)) {
     if (!client) throw new Error("Not connected to backend");
     const file = await client.readFile(cwd, path);
     if (!isCurrent()) return false;
     if (file.size > 24 * 1024 * 1024) {
       throw new Error("This ebook is larger than the 24 MB preview limit.");
     }
-    const markdown = isEpubPath(path)
-      ? await (await import("@mdgate/epub")).toMarkdown(file.bytes)
-      : await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
+    const markdown = await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
     if (!isCurrent()) return false;
     const html = ebookMarkdownToHtml(path, markdown);
     useEditorStore.getState().openDocument(path, basename(path), html, false);

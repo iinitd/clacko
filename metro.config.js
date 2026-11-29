@@ -4,6 +4,10 @@ const path = require("path");
 const projectRoot = __dirname;
 const config = getDefaultConfig(projectRoot);
 
+// The EPUB reader ships epub.js as an asset and inlines it into the WebView
+// document, so reading works offline.
+config.resolver.assetExts.push("epubjs");
+
 // Custom resolver to handle @getpaseo/* subpath exports that Metro can't resolve.
 // The published packages use "exports" maps with subpath patterns like
 // "@getpaseo/relay/e2ee" that Metro's default resolver doesn't support.
