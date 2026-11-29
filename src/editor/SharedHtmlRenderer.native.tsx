@@ -16,7 +16,7 @@ import { useFilesStore } from "../stores/files-store";
 import { useConnectionStore } from "../stores/connection-store";
 import { useContentStore } from "../content/content-store";
 import { usePreferencesStore } from "../stores/preferences-store";
-import { THEME } from "../styles/theme";
+import { SELECTION_TINT, THEME } from "../styles/theme";
 import { t } from "../i18n";
 import { showToast } from "../components/Toast";
 import {
@@ -373,7 +373,7 @@ export function SharedHtmlRendererNative({
           key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
           style={styles.webview}
           originWhitelist={["*"]}
-          {...({ tintColor: THEME.colors.selectionTint } as { tintColor: import("react-native").ColorValue })}
+          {...({ tintColor: SELECTION_TINT[appearance] } as { tintColor: import("react-native").ColorValue })}
         source={{ html }}
           onMessage={handleMessage}
           javaScriptEnabled

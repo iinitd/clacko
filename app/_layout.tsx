@@ -11,7 +11,8 @@ import { flushFilesPreview } from "../src/stores/files-store";
 import { flushPersistedState } from "../src/stores/persist-storage";
 import { flushTranscriptCache } from "../src/stores/transcript-cache-store";
 import { sweepDocumentInbox } from "../src/storage/sweep-document-inbox";
-import { THEME } from "../src/styles/theme";
+import { SELECTION_TINT, THEME } from "../src/styles/theme";
+import { setSelectionTint } from "../modules/clacko-appearance";
 
 /**
  * Inject page-level CSS (web only) that pins the document to the viewport width
@@ -219,6 +220,9 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
+    // Text selection, carets and controls are drawn by UIKit and follow the
+    // window tint, not any React style.
+    setSelectionTint(SELECTION_TINT.light, SELECTION_TINT.dark);
     const applyAppearance = (preference: "system" | "light" | "dark") => {
       try {
         Appearance.setColorScheme(preference === "system" ? "unspecified" : preference);

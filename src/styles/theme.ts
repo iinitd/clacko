@@ -26,6 +26,17 @@ const rule = (alpha: number): string => `rgba(128,128,128,${alpha})`;
  */
 export const STATUS_DOT_RING = { light: "#ffffff", dark: "#17171a" } as const;
 
+/**
+ * The WKWebView selection tint: text highlight, caret and drag handles.
+ *
+ * This travels to the native view as a prop, not as a style, and the view only
+ * adopts a new value when the prop itself changes. A DynamicColorIOS token keeps
+ * the same identity across an appearance switch, so the web view kept the old
+ * tint and fell back to the system grey once its content reloaded. Passing the
+ * literal for the resolved appearance makes the prop actually change.
+ */
+export const SELECTION_TINT = { light: "#EAB308", dark: "#FACC15" } as const;
+
 export const THEME = {
   colors: {
     primary: dynamic("#18181b", "#f5f5f6"),
@@ -46,12 +57,11 @@ export const THEME = {
     onAccent: dynamic("#ffffff", "#121214"),
     annotation: dynamic("#fef08a", "#713f12"),
     annotationBorder: dynamic("#eab308", "#facc15"),
-    // iOS selection tint: highlight, caret and drag handles follow this.
-    selectionTint: dynamic("#EAB308", "#FACC15"),
-    // A quoted passage carried into the composer. Dark mode uses the same
-    // translucent yellow the document paints over its page, so the chip and the
-    // highlight behind it read as one colour family.
-    quoteChip: dynamic("#fef08a", "rgba(250,204,21,0.48)"),
+    // The signature yellow for "this is the selection": the quoted passage
+    // carried into the composer, and the active row in the session sheet. Dark
+    // mode uses the page's translucent yellow, which reads as the same tint
+    // instead of a solid brown block.
+    selectionFill: dynamic("#fef08a", "rgba(250,204,21,0.48)"),
     success: dynamic("#22c55e", "#4ade80"),
     successSoft: dynamic("#ecfdf5", "#052e16"),
     successBorder: dynamic("#86efac", "#166534"),

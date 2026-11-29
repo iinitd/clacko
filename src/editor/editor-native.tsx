@@ -14,7 +14,7 @@ import { useAnnotationStore } from "../stores/annotation-store";
 import { useSessionStore } from "../stores/session-store";
 import { useFilesStore } from "../stores/files-store";
 import { usePreferencesStore } from "../stores/preferences-store";
-import { THEME } from "../styles/theme";
+import { SELECTION_TINT, THEME } from "../styles/theme";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { t } from "../i18n";
 import { openWorkspaceDocument } from "./open-document";
@@ -632,7 +632,7 @@ export function EditorNative({
         ref={webviewRef}
         style={styles.webview}
         originWhitelist={["*"]}
-        {...({ tintColor: THEME.colors.selectionTint } as { tintColor: import("react-native").ColorValue })}
+        {...({ tintColor: SELECTION_TINT[appearance] } as { tintColor: import("react-native").ColorValue })}
         source={{ html }}
         injectedJavaScript={BRIDGE_SCRIPT}
         onMessage={handleMessage}
