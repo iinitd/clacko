@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Asset } from "expo-asset";
 import {
-  getInfoAsync,
   makeDirectoryAsync,
   readAsStringAsync,
   writeAsStringAsync,
@@ -20,17 +19,20 @@ import { bytesToBase64 } from "./resolve-doc-images";
 
 /**
  * EPUB reading uses epub.js inside a WebView: it renders the book's own XHTML
- * and CSS, paginates per spine item (so a chapter is the unit of layout, not the
- * whole book) and keeps a CFI location.
+ * and CSS, paginates per spine item (so a chapter, not the whole book, is the
+ * unit of layout) and keeps a CFI location.
  *
- * The page is a real file on disk next to the book, which lets WKWebView fetch
- * the EPUB from the same directory instead of receiving it as a base64 blob —
- * that keeps a large book out of the JS bridge and out of the inline HTML.
+ * The page and epub.js are files on disk, but the book itself is handed over in
+ * chunks after load: a file:// page cannot XHR another file, and inlining a
+ * whole book into the HTML string is what killed the web view before. The chunks
+ * are stitched into a Blob URL, which epub.js can open normally.
  */
 
 // Typed as a number: Metro turns the asset into an id.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const READER_LIBRARY = require("../../assets/reader.epubjs") as number;
+
+const CHUNK_SIZE = 131072;
 
 const PAGE_HTML = `<!DOCTYPE html>
 <html>
@@ -53,6 +55,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 
       var rendition = null;
       var pendingDark = false;
+      var chunks = [];
 
       window.addEventListener("error", function (event) {
         post({ type: "error", message: "script: " + (event && event.message ? event.message : "unknown") });
@@ -62,10 +65,72 @@ const PAGE_HTML = `<!DOCTYPE html>
         post({ type: "error", message: "rejected: " + (reason && reason.message ? reason.message : String(reason)) });
       });
 
+      window.kelChunk = function (base64) {
+        chunks.push(base64);
+      };
+
+      window.kelBookDone = function () {
+        try {
+          var binary = atob(chunks.join(""));
+          chunks = [];
+          var bytes = new Uint8Array(binary.length);
+          for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          var blob = new Blob([bytes], { type: "application/epub+zip" });
+          start(URL.createObjectURL(blob));
+        } catch (error) {
+          post({ type: "error", message: "blob: " + (error && error.message ? error.message : error) });
+        }
+      };
+
+      function start(url) {
+        try {
+          var book = ePub(url);
+          rendition = book.renderTo("viewer", {
+            width: "100%",
+            height: "100%",
+            flow: "paginated",
+            spread: "none",
+          });
+
+          rendition.display().then(function () {
+            post({ type: "ready" });
+            window.kelApplyTheme(pendingDark);
+          }).catch(function (error) {
+            post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
+          });
+
+          rendition.on("relocated", function (location) {
+            var displayed = (location && location.start && location.start.displayed) || {};
+            post({
+              type: "location",
+              page: displayed.page || 1,
+              total: displayed.total || 1,
+            });
+          });
+
+          // Each spine item renders into its own iframe, so the selection has to
+          // be watched per view.
+          rendition.on("rendered", function (section, view) {
+            var contents = view && view.contents;
+            if (!contents) return;
+            var timer = null;
+            contents.window.document.addEventListener("selectionchange", function () {
+              if (timer) clearTimeout(timer);
+              timer = setTimeout(function () {
+                var selection = contents.window.getSelection();
+                var text = selection ? String(selection).trim() : "";
+                if (text) post({ type: "selection", text: text.slice(0, 600) });
+              }, 60);
+            });
+          });
+        } catch (error) {
+          post({ type: "error", message: "open: " + (error && error.message ? error.message : error) });
+        }
+      }
+
       window.kelApplyTheme = function (dark) {
         pendingDark = dark;
         document.body.style.background = dark ? "#17171a" : "#fafafa";
-        // epub.js only has a manager once the first display has resolved.
         if (!rendition || !rendition.manager) return;
         try {
           rendition.themes.override("color", dark ? "#e4e4e7" : "#18181b", true);
@@ -96,48 +161,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         });
       };
 
-      try {
-        var book = ePub("book.epub");
-        rendition = book.renderTo("viewer", {
-          width: "100%",
-          height: "100%",
-          flow: "paginated",
-          spread: "none",
-        });
-        rendition.display().then(function () {
-          post({ type: "ready" });
-          window.kelApplyTheme(pendingDark);
-        }).catch(function (error) {
-          post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
-        });
-
-        rendition.on("relocated", function (location) {
-          var displayed = (location && location.start && location.start.displayed) || {};
-          post({
-            type: "location",
-            page: displayed.page || 1,
-            total: displayed.total || 1,
-          });
-        });
-
-        // Each spine item renders into its own iframe, so the selection has to
-        // be watched per view.
-        rendition.on("rendered", function (section, view) {
-          var contents = view && view.contents;
-          if (!contents) return;
-          var timer = null;
-          contents.window.document.addEventListener("selectionchange", function () {
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(function () {
-              var selection = contents.window.getSelection();
-              var text = selection ? String(selection).trim() : "";
-              if (text) post({ type: "selection", text: text.slice(0, 600) });
-            }, 60);
-          });
-        });
-      } catch (error) {
-        post({ type: "error", message: String(error && error.message ? error.message : error) });
-      }
+      post({ type: "ready-for-book" });
     })();
   </script>
 </body>
@@ -153,12 +177,12 @@ function fileUri(path: string): string {
 
 export function EpubReader() {
   const path = useContentStore((state) => state.active.path);
-  // Reactive: the reader mounts before the local session has restored, and must
-  // try again once the client and workspace exist instead of showing an error.
   const cwd = useFilesStore((state) => state.cwd);
   const client = useConnectionStore((state) => state.client);
   const dark = useResolvedAppearance() === "dark";
   const webviewRef = useRef<WebView>(null);
+  const bookRef = useRef<string | null>(null);
+  const sentRef = useRef(false);
   const [uri, setUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -173,39 +197,29 @@ export function EpubReader() {
   useEffect(() => {
     if (!path || !cwd || !client) return;
     let cancelled = false;
+    bookRef.current = null;
+    sentRef.current = false;
     setUri(null);
     setError(null);
     setReady(false);
 
     void (async () => {
-
       const file = await client.readFile(cwd, path);
+      const raw = await bytesToBase64(file.bytes);
+      const base64 = raw.startsWith("data:") ? raw.slice(raw.indexOf(",") + 1) : raw;
+      if (cancelled) return;
+      bookRef.current = base64;
+
       const directory = cacheDirectory(path, file.size);
-      const bookFile = `${directory}/book.epub`;
-      const pageFile = `${directory}/index.html`;
-      const libraryFile = `${directory}/reader.js`;
-
       await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
-
-      // The book is the expensive part, so it is written once. The page and the
-      // library always follow the current code: a cached page from an older
-      // build would silently keep running old logic.
-      const existing = await getInfoAsync(bookFile).catch(() => ({ exists: false } as const));
-      if (!existing.exists) {
-        const base64 = await bytesToBase64(file.bytes);
-        await writeAsStringAsync(bookFile, base64, { encoding: "base64" });
-      }
 
       const asset = Asset.fromModule(READER_LIBRARY);
       if (!asset.localUri) await asset.downloadAsync();
       if (!asset.localUri) throw new Error("The reader library is unavailable.");
-      await writeAsStringAsync(libraryFile, await readAsStringAsync(asset.localUri));
-      await writeAsStringAsync(pageFile, PAGE_HTML);
+      await writeAsStringAsync(`${directory}/reader.js`, await readAsStringAsync(asset.localUri));
+      await writeAsStringAsync(`${directory}/index.html`, PAGE_HTML);
 
-      const pageInfo = await getInfoAsync(pageFile).catch(() => ({ exists: false } as const));
-      const libraryInfo = await getInfoAsync(libraryFile).catch(() => ({ exists: false } as const));
-      console.log("[epub] files", { page: pageInfo.exists, library: libraryInfo.exists });
-      if (!cancelled) setUri(fileUri(pageFile));
+      if (!cancelled) setUri(fileUri(`${directory}/index.html`));
     })().catch((failure: unknown) => {
       if (cancelled) return;
       console.log("[epub] failed", failure instanceof Error ? failure.message : String(failure));
@@ -217,7 +231,17 @@ export function EpubReader() {
     };
   }, [path, cwd, client]);
 
-  // Theme changes apply in place; reloading would re-parse the book.
+  const sendBook = useCallback(() => {
+    const base64 = bookRef.current;
+    if (!base64 || sentRef.current) return;
+    sentRef.current = true;
+    for (let start = 0; start < base64.length; start += CHUNK_SIZE) {
+      const chunk = base64.slice(start, start + CHUNK_SIZE);
+      webviewRef.current?.injectJavaScript(`window.kelChunk(${JSON.stringify(chunk)}); true;`);
+    }
+    webviewRef.current?.injectJavaScript("window.kelBookDone(); true;");
+  }, []);
+
   useEffect(() => {
     if (!ready) return;
     webviewRef.current?.injectJavaScript(`window.kelApplyTheme(${dark}); true;`);
@@ -262,20 +286,26 @@ export function EpubReader() {
         text?: string;
         message?: string;
       };
+      if (message.type === "ready-for-book") {
+        sendBook();
+        return;
+      }
       if (message.type === "location") {
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
+        setReady(true);
       } else if (message.type === "selection") {
         setSelection(message.text?.trim() ? message.text.trim() : null);
       } else if (message.type === "ready") {
         setReady(true);
       } else if (message.type === "error") {
+        console.log("[epub] page error", message.message);
         setError(message.message ?? "Could not open this book.");
       }
     } catch {
       // A malformed message must not break reading.
     }
-  }, []);
+  }, [sendBook]);
 
   if (error) {
     return (
@@ -303,11 +333,6 @@ export function EpubReader() {
         allowFileAccessFromFileURLs
         allowUniversalAccessFromFileURLs
         allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
-        onLoadStart={() => console.log("[epub] load start")}
-        onLoadEnd={() => console.log("[epub] load end")}
-        onError={(event) =>
-          console.log("[epub] load error", event.nativeEvent.description, event.nativeEvent.code)
-        }
         onMessage={onMessage}
         javaScriptEnabled
       />
