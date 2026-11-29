@@ -982,14 +982,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                         </View>
                       ) : null}
                       <View style={styles.filesBody}>
-                        <View style={styles.filesPreviewSlots}>
-                          <SidebarPreviewSlots
-                            onOpened={() => {
-                              closeWorkspaces();
-                              showDocument();
-                            }}
-                          />
-                        </View>
                         {filesCwd ? (
                           <DirectoryColumn
                             cwd={filesCwd}
@@ -1001,6 +993,18 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                             onEntryLongPress={fileActions.openMenu}
                             dialogs={fileActions.dialogs}
                             onNavigate={setFilesFolder}
+                            headerExtra={
+                              filesFolder ? undefined : (
+                                <View style={styles.filesPreviewSlots}>
+                                  <SidebarPreviewSlots
+                                    onOpened={() => {
+                                      closeWorkspaces();
+                                      showDocument();
+                                    }}
+                                  />
+                                </View>
+                              )
+                            }
                             onOpenFile={async (path) => {
                               await openWorkspaceDocument(filesCwd, path);
                               closeWorkspaces();

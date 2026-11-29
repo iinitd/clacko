@@ -43,6 +43,7 @@ export function DirectoryColumn({
   dialogs,
   onNavigate,
   onOpenFile,
+  headerExtra,
 }: {
   cwd: string;
   path: string;
@@ -58,6 +59,8 @@ export function DirectoryColumn({
   refreshToken?: number;
   onNavigate: (path: string) => void;
   onOpenFile: (path: string) => Promise<void> | void;
+  /** Rendered between the folder header and the listing — the previews sit here. */
+  headerExtra?: ReactNode;
 }) {
   const { t } = useI18n();
   const client = useConnectionStore((state) => state.client);
@@ -141,6 +144,7 @@ export function DirectoryColumn({
           {loading ? <RingSpinner size={14} tone="muted" /> : null}
         </View>
       </PressableRow>
+      {headerExtra}
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : (
