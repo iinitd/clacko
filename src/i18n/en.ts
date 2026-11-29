@@ -236,7 +236,6 @@ export const en = {
   "chat.messageImageNotSent": "Message and image not sent",
   "chat.tryAgain": "Try again.",
   "chat.queued": "Queued",
-  "chat.next": "Next",
   "chat.editQueued": "Edit queued message",
   "chat.saveQueued": "Save queued message",
   "chat.cancelQueued": "Cancel editing queued message",

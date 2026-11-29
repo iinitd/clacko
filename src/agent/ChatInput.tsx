@@ -143,7 +143,6 @@ export const ChatInput = memo(function ChatInput({
                           : "")}
                     </Text>
                   )}
-                  <Text style={styles.queueMeta}>{index === 0 ? t("chat.next") : `#${index + 1}`}</Text>
                 </View>
                 <View style={styles.queueActions}>
                   {editing ? (
@@ -289,10 +288,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: THEME.colors.textSecondary,
-  },
-  queueMeta: {
-    fontSize: 11,
-    color: THEME.colors.textMuted,
   },
   queueEditInput: {
     minHeight: 40,

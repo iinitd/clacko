@@ -238,7 +238,6 @@ export const zh: Record<MessageKey, string> = {
   "chat.messageImageNotSent": "消息和图片未发送",
   "chat.tryAgain": "请重试。",
   "chat.queued": "排队中",
-  "chat.next": "下一条",
   "chat.editQueued": "编辑排队消息",
   "chat.saveQueued": "保存排队消息",
   "chat.cancelQueued": "取消编辑排队消息",
