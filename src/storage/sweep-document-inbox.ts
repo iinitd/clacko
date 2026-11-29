@@ -58,7 +58,7 @@ export function sweepDocumentInbox(): Promise<void> {
  * valid, because that grant cannot survive the trip through JS. Nothing is left
  * to read here, so just refresh the tree and sweep anything the system staged.
  */
-export async function receiveDocumentUrl(): Promise<void> {
+export async function handleOpenedDocument(): Promise<void> {
   refreshFiles();
   await sweepDocumentInbox();
 }
