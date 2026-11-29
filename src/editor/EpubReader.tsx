@@ -131,12 +131,17 @@ const PAGE_HTML = `<!DOCTYPE html>
 
           book.loaded.navigation.then(function (navigation) {
             var items = [];
-            (navigation.toc || []).forEach(function walk(item, level) {
-              items.push({ label: item.label || "", href: item.href || "", level: level || 0 });
-              (item.subitems || []).forEach(function (child) {
-                walk(child, (level || 0) + 1);
+            function walk(entries, depth) {
+              (entries || []).forEach(function (entry) {
+                items.push({
+                  label: entry.label || "",
+                  href: entry.href || "",
+                  level: depth,
+                });
+                walk(entry.subitems, depth + 1);
               });
-            });
+            }
+            walk(navigation.toc, 0);
             post({ type: "toc", items: items.slice(0, 400) });
           }).catch(function () {
             post({ type: "toc", items: [] });
