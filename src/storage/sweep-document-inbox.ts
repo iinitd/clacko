@@ -10,18 +10,10 @@ import { t } from "../i18n";
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
-import { useIntakeTraceStore } from "../stores/intake-trace-store";
 import { appWorkspaceRoot } from "./app-paths";
 import { documentInboxUri, importDocumentInbox } from "./document-inbox";
 
 let inFlight: Promise<void> | null = null;
-
-// TEMP: narrow down where the open stops; remove once it works.
-function intakeDebug(message: string): void {
-  if (!__DEV__) return;
-  console.log(`[intake] ${message}`);
-  useIntakeTraceStore.getState().push(message);
-}
 
 /**
  * The workspace cwd is the app's own Documents directory only for the built-in
@@ -109,14 +101,11 @@ function consumePendingOpen(): void {
   const cwd = useFilesStore.getState().cwd;
   clearPending();
   if (!cwd) return;
-  intakeDebug(`opening ${path} in ${cwd}`);
   void openWorkspaceDocument(cwd, path)
     .then((opened) => {
-      intakeDebug(opened ? `opened ${path}` : `not current ${path}`);
       if (opened) useEditorStore.getState().showDocumentView();
     })
     .catch((error: unknown) => {
-      intakeDebug(`error ${error instanceof Error ? error.message : "unknown"}`);
     });
 }
 
@@ -131,7 +120,6 @@ function queueOpen(path: string): void {
   ];
   pendingExpiry = setTimeout(() => {
     if (!pendingPath) return;
-    intakeDebug(`timeout cwd=${useFilesStore.getState().cwd ?? "none"}`);
     clearPending();
   }, 30_000);
 }
@@ -176,15 +164,10 @@ export async function openLastImportedDocument(): Promise<void> {
   const name = await readAsStringAsync(marker).catch(() => null);
   if (!name || !name.trim()) return;
   await deleteAsync(marker, { idempotent: true }).catch(() => {});
-  intakeDebug(`import ${name.trim()}`);
   refreshFiles();
   const path = await resolveImportedPath(name.trim());
   if (!path) {
-    intakeDebug(`missing ${name.trim()}`);
     return;
   }
-  intakeDebug(
-    `resolved ${path} ready=${workspaceReady()} cwd=${useFilesStore.getState().cwd ?? "none"}`,
-  );
   queueOpen(path);
 }

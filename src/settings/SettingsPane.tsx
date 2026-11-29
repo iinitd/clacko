@@ -25,7 +25,6 @@ import { exportConfig, importConfig } from "./config-transfer";
 import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
-import { useIntakeTraceStore } from "../stores/intake-trace-store";
 import { useI18n } from "../i18n";
 
 // Import replaces every connection and preference in one tap, and the exported
@@ -36,21 +35,6 @@ const CONFIG_TRANSFER_VISIBLE: boolean = false;
  * App-level settings: connections, prompts, about. Config transfer stays behind
  * `CONFIG_TRANSFER_VISIBLE` until importing is safe to hand to anyone.
  */
-function IntakeTrace() {
-  const lines = useIntakeTraceStore((state) => state.lines);
-  if (lines.length === 0) return null;
-  return (
-    <View style={styles.trace}>
-      <Text style={styles.traceTitle}>intake</Text>
-      {lines.map((line, index) => (
-        <Text key={`${index}-${line}`} style={styles.traceLine}>
-          {line}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
 export function SettingsPane() {
   const { t, preference: languagePreference } = useI18n();
   const setLanguage = usePreferencesStore((state) => state.setLanguage);
@@ -399,8 +383,6 @@ export function SettingsPane() {
         </PressableRow>
       </View>
 
-      {__DEV__ ? <IntakeTrace /> : null}
-
       <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
 
       <Modal visible={CONFIG_TRANSFER_VISIBLE && importVisible} transparent animationType="fade" onRequestClose={() => setImportVisible(false)}>
@@ -680,23 +662,6 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     marginLeft: 42,
     backgroundColor: THEME.colors.border,
-  },
-  trace: {
-    marginTop: 24,
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: THEME.colors.backgroundSecondary,
-    gap: 2,
-  },
-  traceTitle: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: THEME.colors.textMuted,
-    marginBottom: 2,
-  },
-  traceLine: {
-    fontSize: 11,
-    color: THEME.colors.textSecondary,
   },
   footer: {
     marginTop: THEME.spacing.xl,
