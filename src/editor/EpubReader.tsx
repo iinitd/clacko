@@ -153,6 +153,10 @@ function fileUri(path: string): string {
 
 export function EpubReader() {
   const path = useContentStore((state) => state.active.path);
+  // Reactive: the reader mounts before the local session has restored, and must
+  // try again once the client and workspace exist instead of showing an error.
+  const cwd = useFilesStore((state) => state.cwd);
+  const client = useConnectionStore((state) => state.client);
   const dark = useResolvedAppearance() === "dark";
   const webviewRef = useRef<WebView>(null);
   const [uri, setUri] = useState<string | null>(null);
@@ -167,16 +171,13 @@ export function EpubReader() {
   const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
 
   useEffect(() => {
-    if (!path) return;
+    if (!path || !cwd || !client) return;
     let cancelled = false;
     setUri(null);
     setError(null);
     setReady(false);
 
     void (async () => {
-      const client = useConnectionStore.getState().client;
-      const cwd = useFilesStore.getState().cwd;
-      if (!client || !cwd) throw new Error("Open a workspace first.");
 
       const file = await client.readFile(cwd, path);
       const directory = cacheDirectory(path, file.size);
@@ -184,28 +185,37 @@ export function EpubReader() {
       const pageFile = `${directory}/index.html`;
       const libraryFile = `${directory}/reader.js`;
 
+      await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
+
+      // The book is the expensive part, so it is written once. The page and the
+      // library always follow the current code: a cached page from an older
+      // build would silently keep running old logic.
       const existing = await getInfoAsync(bookFile).catch(() => ({ exists: false } as const));
       if (!existing.exists) {
-        await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
         const base64 = await bytesToBase64(file.bytes);
         await writeAsStringAsync(bookFile, base64, { encoding: "base64" });
-        await writeAsStringAsync(pageFile, PAGE_HTML);
-        const asset = Asset.fromModule(READER_LIBRARY);
-        if (!asset.localUri) await asset.downloadAsync();
-        if (!asset.localUri) throw new Error("The reader library is unavailable.");
-        await writeAsStringAsync(libraryFile, await readAsStringAsync(asset.localUri));
       }
 
+      const asset = Asset.fromModule(READER_LIBRARY);
+      if (!asset.localUri) await asset.downloadAsync();
+      if (!asset.localUri) throw new Error("The reader library is unavailable.");
+      await writeAsStringAsync(libraryFile, await readAsStringAsync(asset.localUri));
+      await writeAsStringAsync(pageFile, PAGE_HTML);
+
+      const pageInfo = await getInfoAsync(pageFile).catch(() => ({ exists: false } as const));
+      const libraryInfo = await getInfoAsync(libraryFile).catch(() => ({ exists: false } as const));
+      console.log("[epub] files", { page: pageInfo.exists, library: libraryInfo.exists });
       if (!cancelled) setUri(fileUri(pageFile));
     })().catch((failure: unknown) => {
       if (cancelled) return;
+      console.log("[epub] failed", failure instanceof Error ? failure.message : String(failure));
       setError(failure instanceof Error ? failure.message : "Could not open this book.");
     });
 
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, cwd, client]);
 
   // Theme changes apply in place; reloading would re-parse the book.
   useEffect(() => {
@@ -293,6 +303,11 @@ export function EpubReader() {
         allowFileAccessFromFileURLs
         allowUniversalAccessFromFileURLs
         allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
+        onLoadStart={() => console.log("[epub] load start")}
+        onLoadEnd={() => console.log("[epub] load end")}
+        onError={(event) =>
+          console.log("[epub] load error", event.nativeEvent.description, event.nativeEvent.code)
+        }
         onMessage={onMessage}
         javaScriptEnabled
       />
