@@ -31,6 +31,8 @@ import { bytesToBase64 } from "./resolve-doc-images";
 // Typed as a number: Metro turns the asset into an id.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const READER_LIBRARY = require("../../assets/reader.epubjs") as number;
+// epub.js expects JSZip as a global in the browser build; it is not bundled.
+const READER_JSZIP = require("../../assets/jszip.epubjs") as number;
 
 const CHUNK_SIZE = 32768;
 
@@ -46,6 +48,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 </head>
 <body>
   <div id="viewer"></div>
+  <script src="./jszip.js"></script>
   <script src="./reader.js"></script>
   <script>
     (function () {
@@ -223,10 +226,15 @@ export function EpubReader() {
       const directory = cacheDirectory(path, file.size);
       await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
 
-      const asset = Asset.fromModule(READER_LIBRARY);
-      if (!asset.localUri) await asset.downloadAsync();
-      if (!asset.localUri) throw new Error("The reader library is unavailable.");
-      await writeAsStringAsync(`${directory}/reader.js`, await readAsStringAsync(asset.localUri));
+      const library = Asset.fromModule(READER_LIBRARY);
+      if (!library.localUri) await library.downloadAsync();
+      if (!library.localUri) throw new Error("The reader library is unavailable.");
+      await writeAsStringAsync(`${directory}/reader.js`, await readAsStringAsync(library.localUri));
+
+      const jszip = Asset.fromModule(READER_JSZIP);
+      if (!jszip.localUri) await jszip.downloadAsync();
+      if (!jszip.localUri) throw new Error("The archive library is unavailable.");
+      await writeAsStringAsync(`${directory}/jszip.js`, await readAsStringAsync(jszip.localUri));
       await writeAsStringAsync(`${directory}/index.html`, PAGE_HTML);
 
       console.log("[epub] page written", { directory, size: file.size, base64: base64.length });
