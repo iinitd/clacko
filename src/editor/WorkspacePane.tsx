@@ -629,6 +629,7 @@ export function WorkspacePane({
                     onPress={() => preferences.toggleWorkspaceSource(source.connectionId)}
                     haptic="light"
                     scale={false}
+                    pressTint={false}
                     accessibilityRole="button"
                     accessibilityLabel={t("workspace.expand", { name: source.label })}
                   >

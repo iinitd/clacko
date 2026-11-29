@@ -112,6 +112,7 @@ function PluginSlot({
         onPress={() => open(first)}
         disabled={busyKey !== null}
         haptic="light"
+        pressTint={false}
       >
         <View style={styles.inner}>
           <View style={styles.iconBadge}>
@@ -140,6 +141,7 @@ function PluginSlot({
             onPress={() => open(instance)}
             disabled={busyKey !== null}
             haptic="light"
+            pressTint={false}
           >
             <View style={styles.inner}>
               <View style={styles.iconBadge}>
