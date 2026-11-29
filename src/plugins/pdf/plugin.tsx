@@ -29,8 +29,6 @@ const PDFJS_LIB = require("../../../assets/pdfjs.pdfjs") as number;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const PDFJS_WORKER = require("../../../assets/pdfworker.pdfjs") as number;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const PDFJS_VIEWER = require("../../../assets/pdfviewer.pdfjs") as number;
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const PDFJS_VIEWER_CSS = require("../../../assets/pdfviewercss.pdfjs") as number;
 
 const CHUNK = 32768;
@@ -43,22 +41,83 @@ const PAGE = `<!DOCTYPE html>
   <link rel="stylesheet" href="./pdf_viewer.css" />
   <style>
     html, body { margin: 0; padding: 0; height: 100%; background: #17171a; }
-    #viewer { position: absolute; inset: 0; overflow-y: auto; }
-    .pdfViewer .page { margin: 8px auto; border: 0; }
+    #scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    #page { position: relative; margin: 8px auto; background: #ffffff; }
+    #canvas { display: block; }
+    /* The bundled sheet dims the layer, since it is only there to be selected. */
+    .textLayer { opacity: 1; -webkit-user-select: text; user-select: text; }
   </style>
   <script src="./pdf.js"></script>
-  <script src="./pdf_viewer.js"></script>
+  <script src="./pdf.worker.js"></script>
 </head>
 <body>
-  <div id="viewer" class="pdfViewer"></div>
+  <div id="scroll">
+    <div id="page"><canvas id="canvas"></canvas><div id="textLayer" class="textLayer"></div></div>
+  </div>
   <script>
     (function () {
       function post(payload) { window.ReactNativeWebView.postMessage(JSON.stringify(payload)); }
       var chunks = [];
-      var pageCount = 0;
-      var viewer = null;
-      var bus = new pdfjsViewer.EventBus();
+      var doc = null;
+      var total = 0;
+      var current = 0;
+      var busy = false;
+      // Preloading the worker keeps file:// working: there the browser refuses
+      // to start a Worker, and pdf.js falls back to this document's copy.
       pdfjsLib.GlobalWorkerOptions.workerSrc = "./pdf.worker.js";
+
+      // One page at a time, scaled to the width of the window. The bundled
+      // PDFViewer component expects the full viewer stylesheet, which this
+      // build does not ship, so the page is laid out here instead.
+      function show(number) {
+        return doc.getPage(number).then(function (page) {
+          var base = page.getViewport({ scale: 1 });
+          var width = document.getElementById("scroll").clientWidth || 320;
+          var scale = width / base.width;
+          var viewport = page.getViewport({ scale: scale });
+          var ratio = Math.min(window.devicePixelRatio || 1, 2);
+
+          var canvas = document.getElementById("canvas");
+          var context = canvas.getContext("2d");
+          canvas.width = Math.floor(viewport.width * ratio);
+          canvas.height = Math.floor(viewport.height * ratio);
+          canvas.style.width = Math.floor(viewport.width) + "px";
+          canvas.style.height = Math.floor(viewport.height) + "px";
+
+          var pageDiv = document.getElementById("page");
+          pageDiv.style.width = Math.floor(viewport.width) + "px";
+          pageDiv.style.height = Math.floor(viewport.height) + "px";
+
+          return page
+            .render({
+              canvasContext: context,
+              viewport: viewport,
+              transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
+            })
+            .promise.then(function () {
+              var layer = document.getElementById("textLayer");
+              layer.innerHTML = "";
+              layer.style.width = Math.floor(viewport.width) + "px";
+              layer.style.height = Math.floor(viewport.height) + "px";
+              // The text layer sizes its spans from this custom property.
+              layer.style.setProperty("--scale-factor", String(scale));
+              return page.getTextContent().then(function (textContent) {
+                return pdfjsLib
+                  .renderTextLayer({
+                    textContentSource: textContent,
+                    textContent: textContent,
+                    container: layer,
+                    viewport: viewport,
+                    textDivs: [],
+                  })
+                  .promise.then(function () {
+                    current = number;
+                    post({ type: "location", page: current, total: total });
+                  });
+              });
+            });
+        });
+      }
 
       window.kelChunk = function (base64) { chunks.push(base64); };
 
@@ -69,33 +128,34 @@ const PAGE = `<!DOCTYPE html>
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise
-            .then(function (doc) {
-              pageCount = doc.numPages;
-              viewer = new pdfjsViewer.PDFViewer({
-                container: document.getElementById("viewer"),
-                eventBus: bus,
-              });
-              viewer.setDocument(doc);
-              bus.on("pagesinit", function () {
-                viewer.currentScaleValue = "page-width";
-                post({ type: "ready", pages: pageCount });
-              });
-              bus.on("pagechanging", function (event) {
-                post({ type: "location", page: event.pageNumber, total: pageCount });
-              });
+            .then(function (document) {
+              doc = document;
+              total = doc.numPages;
+              post({ type: "ready", pages: total });
+              busy = true;
+              return show(1).then(function () { busy = false; });
             })
             .catch(function (error) {
+              busy = false;
               post({ type: "error", message: String(error && error.message ? error.message : error) });
             });
         } catch (error) {
+          busy = false;
           post({ type: "error", message: String(error && error.message ? error.message : error) });
         }
       };
 
       window.kelTurn = function (delta) {
-        if (!viewer) return;
-        if (delta > 0) viewer.nextPage();
-        else viewer.previousPage();
+        if (!doc || busy) return;
+        var next = current + delta;
+        if (next < 1 || next > total) return;
+        busy = true;
+        document.getElementById("scroll").scrollTop = 0;
+        show(next)
+          .catch(function (error) {
+            post({ type: "error", message: String(error && error.message ? error.message : error) });
+          })
+          .then(function () { busy = false; });
       };
 
       // PDF.js paints its text layer into the page DOM, so the selection is
@@ -165,16 +225,14 @@ function PdfRenderer() {
 
       const directory = `${appCacheRoot()}/pdf/${cacheKey(path, file.size)}`;
       await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
-      const [library, worker, viewerLib, viewerCss] = await Promise.all([
+      const [library, worker, viewerCss] = await Promise.all([
         assetText(PDFJS_LIB),
         assetText(PDFJS_WORKER),
-        assetText(PDFJS_VIEWER),
         assetText(PDFJS_VIEWER_CSS),
       ]);
       await Promise.all([
         writeAsStringAsync(`${directory}/pdf.js`, library),
         writeAsStringAsync(`${directory}/pdf.worker.js`, worker),
-        writeAsStringAsync(`${directory}/pdf_viewer.js`, viewerLib),
         writeAsStringAsync(`${directory}/pdf_viewer.css`, viewerCss),
         writeAsStringAsync(`${directory}/index.html`, PAGE),
       ]);
