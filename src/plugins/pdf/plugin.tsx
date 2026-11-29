@@ -38,33 +38,39 @@ const PAGE = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <link rel="stylesheet" href="./pdf_viewer.css" />
+  <style>__PDF_CSS__</style>
   <style>
     html, body { margin: 0; padding: 0; height: 100%; background: #17171a; }
     #scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
     #page { position: relative; margin: 8px auto; background: #ffffff; }
     #canvas { display: block; }
+    #status { position: fixed; left: 8px; top: 8px; color: #ff6b6b; font: 12px -apple-system, sans-serif; z-index: 9; }
     /* The bundled sheet dims the layer, since it is only there to be selected. */
     .textLayer { opacity: 1; -webkit-user-select: text; user-select: text; }
   </style>
-  <script src="./pdf.js"></script>
-  <script src="./pdf.worker.js"></script>
+  <script>__PDF_LIB__</script>
+  <script>__PDF_WORKER__</script>
 </head>
 <body>
+  <div id="status"></div>
   <div id="scroll">
     <div id="page"><canvas id="canvas"></canvas><div id="textLayer" class="textLayer"></div></div>
   </div>
   <script>
     (function () {
       function post(payload) { window.ReactNativeWebView.postMessage(JSON.stringify(payload)); }
+      function status(text) { document.getElementById("status").textContent = text; }
+      window.onerror = function (message) { status(String(message)); post({ type: "diag", message: "onerror " + String(message) }); };
+      status("html ready");
       var chunks = [];
       var doc = null;
       var total = 0;
       var current = 0;
       var busy = false;
-      // Preloading the worker keeps file:// working: there the browser refuses
-      // to start a Worker, and pdf.js falls back to this document's copy.
-      pdfjsLib.GlobalWorkerOptions.workerSrc = "./pdf.worker.js";
+      // The worker script is already in this document, so pdf.js runs on the
+      // main thread instead of asking the browser for a Worker. WKWebView
+      // refuses to start one for file:// pages.
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.js";
 
       // One page at a time, scaled to the width of the window. The bundled
       // PDFViewer component expects the full viewer stylesheet, which this
@@ -112,6 +118,7 @@ const PAGE = `<!DOCTYPE html>
                   })
                   .promise.then(function () {
                     current = number;
+                    status("");
                     post({ type: "location", page: current, total: total });
                   });
               });
@@ -127,10 +134,16 @@ const PAGE = `<!DOCTYPE html>
           chunks = [];
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          status("opening " + bytes.length + " bytes");
+          setTimeout(function () {
+            if (!current) status("still loading after 8s");
+          }, 8000);
+          post({ type: "diag", message: "pdfjs " + pdfjsLib.version + " bytes " + bytes.length });
           pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise
             .then(function (document) {
               doc = document;
               total = doc.numPages;
+              status("pages " + total);
               post({ type: "ready", pages: total });
               busy = true;
               return show(1).then(function () { busy = false; });
@@ -230,12 +243,14 @@ function PdfRenderer() {
         assetText(PDFJS_WORKER),
         assetText(PDFJS_VIEWER_CSS),
       ]);
-      await Promise.all([
-        writeAsStringAsync(`${directory}/pdf.js`, library),
-        writeAsStringAsync(`${directory}/pdf.worker.js`, worker),
-        writeAsStringAsync(`${directory}/pdf_viewer.css`, viewerCss),
-        writeAsStringAsync(`${directory}/index.html`, PAGE),
-      ]);
+      // Splitting and joining keeps any "$&" inside the library intact.
+      const html = PAGE.split("__PDF_CSS__")
+        .join(viewerCss)
+        .split("__PDF_LIB__")
+        .join(library)
+        .split("__PDF_WORKER__")
+        .join(worker);
+      await writeAsStringAsync(`${directory}/index.html`, html);
       if (!cancelled) setUri(`file://${directory}/index.html`);
     })().catch((failure: unknown) => {
       if (cancelled) return;
@@ -304,6 +319,7 @@ function PdfRenderer() {
         text?: string;
         message?: string;
       };
+      console.log("[pdf] message", message.type, message.message ?? "", message.pages ?? message.total ?? "");
       if (message.type === "boot") {
         sendBook();
         return;
@@ -356,6 +372,14 @@ function PdfRenderer() {
         allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
         javaScriptEnabled
         onMessage={onMessage}
+        onError={(event) => {
+          console.log("[pdf] webview error", JSON.stringify(event.nativeEvent));
+          setError("The PDF page could not be loaded.");
+        }}
+        onHttpError={(event) => {
+          console.log("[pdf] webview http error", JSON.stringify(event.nativeEvent));
+        }}
+        onLoadEnd={() => console.log("[pdf] webview loaded", uri)}
       />
       <Pressable
         style={[styles.zone, styles.zoneLeft]}
