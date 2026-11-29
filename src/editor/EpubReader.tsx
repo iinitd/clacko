@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Asset } from "expo-asset";
@@ -16,8 +16,7 @@ import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
-import { useI18n } from "../i18n";
-import { ContentsSheet } from "./ContentsSheet";
+import { DocumentToc } from "./DocumentToc";
 import { bytesToBase64 } from "./resolve-doc-images";
 
 /**
@@ -277,9 +276,31 @@ export function EpubReader() {
   const [ready, setReady] = useState(false);
   const [toc, setToc] = useState<Array<{ label: string; href: string; level: number }>>([]);
   const [tocOpen, setTocOpen] = useState(false);
+  const title = useEditorStore((state) => state.documentTitle);
 
-  const { language } = useI18n();
-  const contentsLabel = language === "zh" ? "目录" : "Contents";
+  // DocumentToc works on flat headings with an index; the book's navigation is
+  // already flat after the page flattens it.
+  const headings = useMemo(
+    () =>
+      toc.map((item, index) => ({
+        index,
+        text: item.label,
+        level: item.level + 1,
+      })),
+    [toc],
+  );
+
+  const handleChapterSelect = useCallback(
+    (index: number) => {
+      setTocOpen(false);
+      const item = toc[index];
+      if (!item) return;
+      webviewRef.current?.injectJavaScript(
+        `window.kelGoTo(${JSON.stringify(item.href)}); true;`,
+      );
+    },
+    [toc],
+  );
 
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
   const sendComment = useAnnotationStore((state) => state.sendComment);
@@ -438,6 +459,13 @@ export function EpubReader() {
 
   return (
     <View style={styles.container}>
+      <DocumentToc
+        title={title ?? ""}
+        headings={headings}
+        open={tocOpen}
+        onToggle={() => setTocOpen(!tocOpen)}
+        onSelect={handleChapterSelect}
+      />
       <WebView
         ref={webviewRef}
         style={styles.webview}
@@ -461,31 +489,12 @@ export function EpubReader() {
         style={[styles.zone, styles.zoneRight]}
         onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
       />
-      <Pressable
-        style={styles.tocButton}
-        onPress={() => setTocOpen(true)}
-        accessibilityLabel={contentsLabel}
-      >
-        <Text style={styles.tocButtonText}>≡</Text>
-      </Pressable>
       <View pointerEvents="none" style={styles.pagePill}>
         <Text style={styles.pageText}>
           {page} / {total}
         </Text>
       </View>
 
-      <ContentsSheet
-        visible={tocOpen}
-        title={contentsLabel}
-        items={toc.map((item) => ({ label: item.label, level: item.level + 1 }))}
-        onClose={() => setTocOpen(false)}
-        onSelect={(index) => {
-          const item = toc[index];
-          setTocOpen(false);
-          if (!item) return;
-          webviewRef.current?.injectJavaScript(`window.kelGoTo(${JSON.stringify(item.href)}); true;`);
-        }}
-      />
     </View>
   );
 }
@@ -506,18 +515,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(128,128,128,0.16)",
   },
   pageText: { fontSize: 11, color: THEME.colors.textMuted },
-  tocButton: {
-    position: "absolute",
-    left: 12,
-    bottom: 6,
-    width: 34,
-    height: 30,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: "rgba(128,128,128,0.16)",
-  },
-  tocButtonText: { fontSize: 17, color: THEME.colors.textSecondary },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   error: { fontSize: 14, color: THEME.colors.textMuted, textAlign: "center" },
 });

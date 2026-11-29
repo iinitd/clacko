@@ -5,7 +5,6 @@ import * as Clipboard from "expo-clipboard";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { DocumentCommentBar } from "./DocumentCommentBar";
 import { DocumentToc } from "./DocumentToc";
-import { ContentsSheet } from "./ContentsSheet";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
 import { InstancePicker } from "../components/InstancePicker";
@@ -367,8 +366,8 @@ export function SharedHtmlRendererNative({
         <DocumentToc
           title={documentTitle}
           headings={headings}
-          open={false}
-          onToggle={() => setTocOpen(true)}
+          open={tocOpen}
+          onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
         />
       ) : null}
@@ -397,28 +396,17 @@ export function SharedHtmlRendererNative({
           onJumpNext={jumpNextChanged}
           onJumpPrev={jumpPrevChanged}
         />
-        {headings.length > 0 ? (
+        {tocOpen ? (
           <Pressable
-            style={styles.tocButton}
-            onPress={() => setTocOpen(true)}
+            style={StyleSheet.absoluteFill}
+            onPress={() => setTocOpen(false)}
             accessibilityRole="button"
-            accessibilityLabel="Contents"
+            accessibilityLabel={t("chat.closeOutline")}
           >
-            <Text style={styles.tocButtonText}>≡</Text>
+            <View style={styles.tocScrim} />
           </Pressable>
         ) : null}
       </View>
-
-      <ContentsSheet
-        visible={tocOpen}
-        title={documentTitle ?? ""}
-        items={headings.map((heading) => ({ label: heading.text, level: heading.level }))}
-        onClose={() => setTocOpen(false)}
-        onSelect={(index) => {
-          setTocOpen(false);
-          handleTocSelect(index);
-        }}
-      />
 
       {hideInlineCommentBar ? null : (
         <DocumentCommentBar
@@ -437,18 +425,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.colors.background,
   },
-  tocButton: {
-    position: "absolute",
-    left: 12,
-    bottom: 10,
-    width: 34,
-    height: 30,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: "rgba(128,128,128,0.16)",
-  },
-  tocButtonText: { fontSize: 17, color: THEME.colors.textSecondary },
   tocScrim: {
     position: "absolute",
     top: 0,
