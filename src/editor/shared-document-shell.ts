@@ -478,42 +478,56 @@ const READER_SCRIPT = `
     label.id = 'kel-reader-page';
     document.body.appendChild(label);
 
-    function pageWidth() {
+    // Track the page as an integer instead of reading scrollLeft: a smooth
+    // scroll can be interrupted mid-flight, and rounding a half-scrolled offset
+    // lands between two columns.
+    var page = 0;
+
+    function width() {
       return flash.clientWidth || window.innerWidth;
     }
 
-    function render() {
-      var width = pageWidth();
-      var total = Math.max(1, Math.round(flash.scrollWidth / width));
-      var current = Math.min(total, Math.floor(flash.scrollLeft / width) + 1);
-      label.textContent = current + ' / ' + total;
+    function total() {
+      return Math.max(1, Math.round(flash.scrollWidth / width()));
     }
 
-    function pageBy(delta) {
-      var width = pageWidth();
-      var max = Math.max(0, flash.scrollWidth - flash.clientWidth);
-      var left = Math.min(max, Math.max(0, flash.scrollLeft + delta * width));
-      flash.scrollTo({ left: left, behavior: 'smooth' });
+    function paint() {
+      label.textContent = (page + 1) + ' / ' + total();
+    }
+
+    function goTo(next) {
+      page = Math.min(total() - 1, Math.max(0, next));
+      flash.scrollLeft = page * width();
+      paint();
     }
 
     function zone(id, delta) {
       var el = document.createElement('div');
       el.id = id;
       el.className = 'kel-reader-zone';
-      el.addEventListener('click', function (event) {
-        event.preventDefault();
-        event.stopPropagation();
-        pageBy(delta);
-      });
+      var last = 0;
+      function turn(event) {
+        if (event) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        var now = Date.now();
+        if (now - last < 250) return;
+        last = now;
+        goTo(page + delta);
+      }
+      el.addEventListener('touchend', turn, { passive: false });
+      el.addEventListener('click', turn);
       document.body.appendChild(el);
     }
 
     zone('kel-reader-prev', -1);
     zone('kel-reader-next', 1);
 
-    flash.addEventListener('scroll', render, { passive: true });
-    window.addEventListener('resize', render);
-    render();
+    window.addEventListener('resize', function () {
+      goTo(page);
+    });
+    paint();
   })();
 `;
 
