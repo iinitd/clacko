@@ -92,6 +92,7 @@ function consumePendingOpen(): void {
   const cwd = useFilesStore.getState().cwd;
   clearPending();
   if (!cwd) return;
+  intakeDebug(`opening ${path} in ${cwd}`);
   void openWorkspaceDocument(cwd, path)
     .then((opened) => {
       intakeDebug(opened ? `opened ${path}` : `not current ${path}`);
@@ -167,6 +168,8 @@ export async function handleOpenedDocument(url?: string): Promise<void> {
     intakeDebug(`missing ${name}`);
     return;
   }
-  intakeDebug(`resolved ${path}`);
+  intakeDebug(
+    `resolved ${path} ready=${workspaceReady()} mode=${useConnectionStore.getState().mode} cwd=${useFilesStore.getState().cwd ?? "none"}`,
+  );
   queueOpen(path);
 }
