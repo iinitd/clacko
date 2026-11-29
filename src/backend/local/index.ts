@@ -84,7 +84,6 @@ interface PersistedLocalSession {
   seq: number;
 }
 
-const DEFAULT_MODEL = "gpt-4.1-mini";
 // The transcript may be very long; only a recent slice is sent to the model.
 // The full history stays in the session for the UI.
 const MODEL_CONTEXT_MAX_MESSAGES = 80;
@@ -654,28 +653,40 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
   const apiEnabled = providers.some((provider) => Boolean(provider.apiKey.trim()));
   const providerFor = (providerId: string | null | undefined) =>
     providers.find((entry) => entry.id === providerId) ?? providers[0];
+  // The list the provider returns is the only source of truth: whatever it puts
+  // first is the default, and nothing is invented when the list is empty.
   const defaultModelFor = (providerId: string | null | undefined) => {
     const provider = providerFor(providerId);
     const cached = provider ? providerModelCache.get(provider.id)?.models : undefined;
-    return cached?.find((entry) => entry.isDefault)?.id
-      ?? cached?.[0]?.id
-      ?? DEFAULT_MODEL;
+    return cached?.find((entry) => entry.isDefault)?.id ?? cached?.[0]?.id ?? "";
+  };
+
+  /**
+   * Keeps a stored session on a model its provider still lists. Only runs when
+   * a list has been fetched, so it never overwrites a choice made offline.
+   */
+  const normalizeSessionModel = (session: LocalSession): void => {
+    const provider = providerFor(session.agent.provider);
+    const models = provider ? providerModelCache.get(provider.id)?.models : undefined;
+    if (!models || models.length === 0) return;
+    if (models.some((entry) => entry.id === session.agent.model)) return;
+    const next = models.find((entry) => entry.isDefault)?.id ?? models[0]!.id;
+    if (next !== session.agent.model) {
+      session.agent.model = next;
+      console.log("[local] model replaced", { agentId: session.agent.id, model: next });
+    }
   };
 
   const loadModels = async (provider: typeof providers[number]): Promise<AgentModelDefinition[]> => {
-    const configured = DEFAULT_MODEL;
     const cache = providerModelCache.get(provider.id);
     if (cache && Date.now() - cache.at < 60_000) return cache.models;
-    if (!provider.apiKey.trim()) {
-      return [{ id: configured, label: configured, provider: provider.id, isDefault: true }];
-    }
+    // Without a key there is nothing to ask, and the picker shows no models
+    // rather than a made-up one.
+    if (!provider.apiKey.trim()) return [];
 
-    const fallback: AgentModelDefinition[] = [{
-      id: configured,
-      label: configured,
-      provider: provider.id,
-      isDefault: true,
-    }];
+    // If the endpoint cannot be reached now, a previously fetched list is still
+    // better than nothing; otherwise the answer is an empty list.
+    const fallback = cache?.models ?? [];
     const candidates = provider.profile.modelUrls(provider.baseUrl);
     for (const url of candidates) {
       try {
@@ -694,7 +705,6 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         }
         const ids = [...byId.keys()].sort((a, b) => a.localeCompare(b));
         if (ids.length === 0) continue;
-        const hasConfigured = ids.includes(configured);
         const models: AgentModelDefinition[] = ids.map((id) => {
           const route = readModelRoute(byId.get(id)!);
           const reasoning = readReasoning(byId.get(id)!);
@@ -708,7 +718,9 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
             id,
             label: id,
             provider: provider.id,
-            isDefault: id === configured || (!hasConfigured && id === ids[0]),
+            // The first entry of the list is the default; there is no hidden
+            // preferred model behind it.
+            isDefault: id === ids[0],
             ...route,
             ...(reasoningApplies && reasoning ? { reasoning } : {}),
           };
@@ -794,7 +806,13 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       if (!provider || !provider.apiKey.trim()) {
         throw new Error("Add a model API key in the local connection settings.");
       }
-      const modelId = session.agent.model ?? defaultModelFor(session.agent.provider);
+      // An empty string means the model list has not produced one yet; treat it
+      // as missing so the first listed model is used.
+      normalizeSessionModel(session);
+      const modelId = session.agent.model || defaultModelFor(session.agent.provider);
+      if (!modelId) {
+        throw new Error("No model is available for this provider. Check its API key and model list in Settings.");
+      }
       const cachedModel = providerModelCache.get(provider.id)?.models
         .find((entry) => entry.id === modelId);
       // The catalog declares each model's native protocol (`recommended_api`
@@ -1066,6 +1084,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     },
 
     async fetchAgents(_options?: FetchAgentsOptions): Promise<BackendAgentsResult> {
+      for (const session of sessions.values()) normalizeSessionModel(session);
       const entries: BackendAgentEntry[] = [...sessions.values()]
         .filter((session) => !session.agent.archivedAt)
         .sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt))
@@ -1075,7 +1094,9 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
 
     async fetchAgent(agentId) {
       const session = sessions.get(agentId);
-      return session ? { agent: session.agent } : null;
+      if (!session) return null;
+      normalizeSessionModel(session);
+      return { agent: session.agent };
     },
 
     async createAgent(createOptions: CreateAgentOptions) {
@@ -1085,9 +1106,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       const preferred = providers.find((entry) => entry.apiKey.trim()) ?? providers[0];
       const provider = providerFor(createOptions.provider) ?? preferred;
       const models = apiEnabled && provider ? await loadModels(provider) : [];
-      const defaultModel = models.find((entry) => entry.isDefault)?.id
-        ?? models[0]?.id
-        ?? DEFAULT_MODEL;
+      const defaultModel = models.find((entry) => entry.isDefault)?.id ?? models[0]?.id ?? "";
       const agent = createSession(
         workspaceCwd,
         createOptions.model ?? defaultModel,
@@ -1123,7 +1142,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
 
     async setAgentModel(agentId, model) {
       const session = requireSession(agentId);
-      const next = model ?? defaultModelFor(session.agent.provider);
+      const next = model || defaultModelFor(session.agent.provider);
       const [providerId] = next.includes("/") ? next.split("/", 1) : [];
       if (providerId && providers.some((entry) => entry.id === providerId)) {
         session.agent.provider = providerId;
@@ -1141,7 +1160,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         session.agent.provider = routing.provider;
       }
       if (routing.model !== undefined) {
-        session.agent.model = routing.model ?? defaultModelFor(session.agent.provider);
+        session.agent.model = routing.model || defaultModelFor(session.agent.provider);
       }
       session.agent.updatedAt = now();
       publishAgent(session);
