@@ -118,14 +118,36 @@ function userContent(
   ];
 }
 
-function recentMessages(messages: ModelMessage[]): ModelMessage[] {
+/**
+ * The window sent to the model. When it starts trimming, the first user turn is
+ * reported back so the caller can restate the brief: dropping it silently made
+ * long sessions behave as if the original task had never been given.
+ */
+function recentMessages(messages: ModelMessage[]): {
+  messages: ModelMessage[];
+  omitted: number;
+  opening: string | null;
+} {
   const size = (message: ModelMessage) =>
     typeof message.content === "string"
       ? message.content.length
       : JSON.stringify(message.content).length;
+  const all = messages;
+  const opening = (() => {
+    const first = all.find((message) => message.role === "user");
+    if (!first) return null;
+    const text = typeof first.content === "string"
+      ? first.content
+      : first.content
+          .filter((part): part is { type: "text"; text: string } => part.type === "text")
+          .map((part) => part.text)
+          .join(" ");
+    return text.trim().slice(0, 2_000) || null;
+  })();
+
   if (messages.length <= MODEL_CONTEXT_MAX_MESSAGES) {
     const total = messages.reduce((sum, message) => sum + size(message), 0);
-    if (total <= MODEL_CONTEXT_MAX_CHARS) return messages;
+    if (total <= MODEL_CONTEXT_MAX_CHARS) return { messages, omitted: 0, opening };
   }
   let chars = 0;
   let start = messages.length;
@@ -138,7 +160,7 @@ function recentMessages(messages: ModelMessage[]): ModelMessage[] {
   // Start on a user turn so a tool call and its result stay together.
   while (start < messages.length && messages[start]?.role !== "user") start += 1;
   if (start >= messages.length) start = Math.max(0, messages.length - 1);
-  return messages.slice(start);
+  return { messages: messages.slice(start), omitted: start, opening };
 }
 
 type ModelProtocol = "chat-completions" | "responses" | "messages";
@@ -724,10 +746,17 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         readLocalMemory(workspaceCwd).catch(() => ""),
         readLocalInstructions(workspaceCwd).catch(() => ""),
       ]);
+      const window = recentMessages(session.messages);
+      const omittedNote = window.omitted > 0
+        ? `# Conversation so far\n\nEarlier turns were omitted to stay inside the context window${
+            window.opening ? `. The conversation began with:\n\n${window.opening}` : ""
+          }`
+        : "";
       const systemPrompt = [
         session.systemPrompt,
         instructions ? `# Project instructions\n\n${instructions}` : "",
         memory ? `# Memory\n${memory}` : "",
+        omittedNote,
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -748,7 +777,12 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         model,
         ...(providerOptions ? { providerOptions } : {}),
         system: systemPrompt,
-        messages: recentMessages(session.messages),
+        messages: window.messages,
+        // Without a ceiling a model can ramble until the provider cuts it off
+        // mid-sentence. Chat-completions endpoints (DeepSeek among them) cap
+        // max_tokens at 8k, so only the Messages path gets room above its
+        // thinking budget.
+        maxOutputTokens: anthropic && thinking ? 16_000 : 8_192,
         tools,
         stopWhen: stepCountIs(MAX_STEPS),
         abortSignal: controller.signal,
