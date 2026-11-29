@@ -33,7 +33,7 @@ export const larkWorkingCopyPlugin: PreviewPlugin = {
   title: "Lark Working Copy",
   // Scope is "workspace": a single workspace can contain several working
   // copies and the switcher chip will enumerate them.
-  scope: "workspace",
+  scope: "working-copy",
   // Lark working copies are backed by XML the TipTap HTML round-trip would
   // discard, so the editor shell suppresses the edit toggle for them.
   capabilities: { editable: false },

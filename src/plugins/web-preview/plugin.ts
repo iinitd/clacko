@@ -1,6 +1,6 @@
 // Web preview plugin.
 //
-// A "web preview" is a project root containing `<root>/preview/index.html`.
+// A "web preview" is a workspace root containing `<root>/preview/index.html`.
 // Each discovered root becomes a PreviewInstance that the user can switch
 // between from the preview surface. The plugin owns discovery and dispatch;
 // the renderer stays a thin UI around the shared web-preview-store.
@@ -37,7 +37,7 @@ export const webPreviewPlugin: PreviewPlugin = {
   kind: "preview",
   id: "web-preview",
   title: "Web Preview",
-  scope: "project",
+  scope: "root",
 
   // The entry point is the Files sidebar's "Web Preview" row and the auto-
   // open flow in writer/session, so there is no match score to return.

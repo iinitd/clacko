@@ -35,6 +35,23 @@ import {
 import { isNative } from "../constants/platform";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"]);
+const EPUB_EXTS = new Set([".epub", ".ibooks"]);
+const MOBI_EXTS = new Set([".mobi", ".azw", ".azw3", ".prc"]);
+
+function isEpubPath(path: string): boolean {
+  return EPUB_EXTS.has(extname(path));
+}
+
+function isMobiPath(path: string): boolean {
+  return MOBI_EXTS.has(extname(path));
+}
+
+function ebookMarkdownToHtml(path: string, markdown: string): string {
+  const preview = markdown.length > 400_000
+    ? `${markdown.slice(0, 400_000)}\n\n… truncated for preview`
+    : markdown;
+  return fileContentToHtml(`${path}.md`, preview);
+}
 
 function basename(path: string): string {
   const parts = path.split("/").filter(Boolean);
@@ -60,7 +77,7 @@ function escapeHtml(value: string): string {
 
 function imageFileToHtml(path: string, dataUrl: string): string {
   const name = basename(path);
-  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;"><img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(name)}" style="max-width:100%;height:auto;border-radius:12px;" /><div style="font-size:13px;color:#64748b;word-break:break-all;text-align:center;">${escapeHtml(name)}</div></div>`;
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;"><img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(name)}" style="max-width:100%;height:auto;border-radius:12px;" /><div style="font-size:13px;color:var(--kel-caption,#64748b);word-break:break-all;text-align:center;">${escapeHtml(name)}</div></div>`;
 }
 
 // Load a workspace file into the editor and remember it as the last-opened
@@ -76,6 +93,24 @@ export async function openWorkspaceDocument(
   const contextIsCurrent = options?.isCurrent ?? (() =>
     useFilesStore.getState().cwd === cwd && useConnectionStore.getState().client === client);
   const isCurrent = () => useSessionStore.getState()._restoreGeneration === generation && contextIsCurrent();
+
+  if (isEpubPath(path) || isMobiPath(path)) {
+    if (!client) throw new Error("Not connected to backend");
+    const file = await client.readFile(cwd, path);
+    if (!isCurrent()) return false;
+    if (file.size > 24 * 1024 * 1024) {
+      throw new Error("This ebook is larger than the 24 MB preview limit.");
+    }
+    const markdown = isEpubPath(path)
+      ? await (await import("@mdgate/epub")).toMarkdown(file.bytes)
+      : await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
+    if (!isCurrent()) return false;
+    const html = ebookMarkdownToHtml(path, markdown);
+    useEditorStore.getState().openDocument(path, basename(path), html, false);
+    useContentStore.getState().openFile(path, "markdown");
+    usePreferencesStore.getState().setLastDocument(cwd, path);
+    return true;
+  }
 
   if (isImagePath(path)) {
     if (!client) throw new Error("Not connected to backend");

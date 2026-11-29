@@ -1,6 +1,11 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Platform } from "react-native";
 import { create } from "zustand";
 import type { WriterBackend } from "../backend";
+import { listLocalDirectory, normalizeLocalCwd } from "../backend/local/files";
+import { appWorkspaceRoot } from "../storage/app-paths";
 import { useConnectionStore } from "./connection-store";
+import { usePreferencesStore } from "./preferences-store";
 
 // A lazily-expanded tree of the workspace's files. Directories are fetched on
 // demand via client.listDirectory(cwd, relativePath) the first time they're
@@ -22,6 +27,11 @@ interface FilesStore {
   root: FileNode[];
   rootLoading: boolean;
   error: string | null;
+  // Last loaded tree, shown while the connection is still restoring. It is
+  // read-only until the live root arrives.
+  previewCwd: string | null;
+  previewRoot: FileNode[];
+  previewConnectionId: string | null;
 
   loadRoot: (cwd: string) => Promise<void>;
   toggleDirectory: (path: string) => Promise<void>;
@@ -131,6 +141,9 @@ export const useFilesStore = create<FilesStore>()((set, get) => ({
   root: [],
   rootLoading: false,
   error: null,
+  previewCwd: null,
+  previewRoot: [],
+  previewConnectionId: null,
 
   loadRoot: async (cwd: string) => {
     const generation = ++filesGeneration;
@@ -144,6 +157,9 @@ export const useFilesStore = create<FilesStore>()((set, get) => ({
       // was in flight. Never let the older response replace the new tree.
       if (!isCurrent()) return;
       set({ root: nodes, rootLoading: false });
+      // Await the first root snapshot: the next launch should have something to
+      // show even if the app is killed right after opening.
+      await saveFilesPreview(cwd, nodes);
     } catch (err) {
       if (!isCurrent()) return;
       set({
@@ -322,3 +338,150 @@ export async function readWorkspaceTextFile(
   const result = await client.readFile(cwd, path);
   return new TextDecoder("utf-8").decode(result.bytes);
 }
+
+
+/** Cached direct children for a folder, used by the mobile Files sheet. */
+export function previewDirectoryEntries(
+  cwd: string,
+  path: string,
+): Array<{ name: string; path: string; kind: "file" | "directory" }> | null {
+  const { previewCwd, previewRoot } = useFilesStore.getState();
+  if (!previewCwd || previewCwd !== cwd) return null;
+  const nodes = path ? findNode(previewRoot, path)?.children : previewRoot;
+  if (!nodes) return null;
+  return nodes.map((node) => ({ name: node.name, path: node.path, kind: node.kind }));
+}
+
+// --- Startup preview ---------------------------------------------------------
+
+const FILES_CACHE_KEY = "clacko-files-cache";
+const FILES_CACHE_MAX_CHARS = 400_000;
+let previewTimer: ReturnType<typeof setTimeout> | null = null;
+
+function previewNodes(nodes: FileNode[]): FileNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    loading: false,
+    children: node.children ? previewNodes(node.children) : undefined,
+  }));
+}
+
+async function saveFilesPreview(cwd: string, root: FileNode[]): Promise<void> {
+  if (!cwd || root.length === 0) return;
+  // Only the top level is needed to make the sidebar non-empty on launch.
+  // Storing expanded children made large workspaces exceed the size cap and
+  // silently skip the cache entirely.
+  const payload = {
+    connectionId: useConnectionStore.getState().activeConnectionId,
+    cwd,
+    root: previewNodes(root.map(({ children: _children, ...node }) => node)),
+  };
+  const raw = JSON.stringify(payload);
+  if (raw.length > FILES_CACHE_MAX_CHARS) return;
+  try {
+    await AsyncStorage.setItem(FILES_CACHE_KEY, raw);
+  } catch {
+    // The preview is an optimization; a failed write is harmless.
+  }
+}
+
+function schedulePreviewSave(cwd: string, root: FileNode[]): void {
+  if (previewTimer) clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => {
+    previewTimer = null;
+    void saveFilesPreview(cwd, root);
+  }, 1_000);
+}
+
+/** Flush the file-tree preview, e.g. when the app goes to the background. */
+export async function flushFilesPreview(): Promise<void> {
+  if (previewTimer) {
+    clearTimeout(previewTimer);
+    previewTimer = null;
+  }
+  const { cwd, root } = useFilesStore.getState();
+  await saveFilesPreview(cwd ?? "", root);
+}
+
+useFilesStore.subscribe((state, previous) => {
+  if (state.root !== previous.root && state.cwd && !state.rootLoading) {
+    schedulePreviewSave(state.cwd, state.root);
+  }
+});
+
+void (async () => {
+  try {
+    const raw = await AsyncStorage.getItem(FILES_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as {
+      connectionId?: string | null;
+      cwd?: unknown;
+      root?: unknown;
+    };
+    if (
+      typeof parsed.cwd !== "string" ||
+      !Array.isArray(parsed.root)
+    ) return;
+    useFilesStore.setState({
+      previewCwd: parsed.cwd,
+      previewRoot: previewNodes(parsed.root as FileNode[]),
+      previewConnectionId: typeof parsed.connectionId === "string" ? parsed.connectionId : null,
+    });
+  } catch {
+    // A corrupt preview is ignored; the live tree will load normally.
+  }
+})();
+
+
+// The local harness can list its own files without waiting for a connection.
+// Seed the preview from the remembered workspace when the AsyncStorage snapshot
+// is missing, which is the first launch after this feature ships.
+function hasLocalConnection(): boolean {
+  const state = useConnectionStore.getState();
+  return state.savedConnections.some((entry) => entry.mode === "local") ||
+    state.connections.some((entry) => entry.mode === "local");
+}
+
+async function seedLocalPreview(): Promise<void> {
+  if (Platform.OS === "web") return;
+  if (useFilesStore.getState().previewRoot.length > 0) return;
+  if (!hasLocalConnection()) return;
+  const lastCwd = usePreferencesStore.getState().lastCwd;
+  const candidates = lastCwd.startsWith("file://")
+    ? [lastCwd, appWorkspaceRoot()]
+    : [appWorkspaceRoot()];
+  for (const candidate of candidates) {
+    try {
+      const cwd = normalizeLocalCwd(candidate);
+      const directory = await listLocalDirectory(cwd, "");
+      const nodes: FileNode[] = sortNodes(directory.entries.map((entry) => ({
+        name: entry.name,
+        path: entry.path,
+        kind: entry.kind,
+        size: entry.size,
+        ...(entry.kind === "directory"
+          ? { expanded: false, loaded: false, loading: false, children: [] }
+          : {}),
+      })));
+      if (nodes.length === 0) continue;
+      useFilesStore.setState({ previewCwd: cwd, previewRoot: nodes, previewConnectionId: null });
+      return;
+    } catch {
+      // Try the workspace root before giving up.
+    }
+  }
+}
+
+void seedLocalPreview();
+let lastSeededCwd = usePreferencesStore.getState().lastCwd;
+usePreferencesStore.subscribe((state) => {
+  if (state.lastCwd === lastSeededCwd) return;
+  lastSeededCwd = state.lastCwd;
+  void seedLocalPreview();
+});
+
+
+useConnectionStore.subscribe((state) => {
+  if (state.savedConnections.length === 0 && state.connections.length === 0) return;
+  void seedLocalPreview();
+});

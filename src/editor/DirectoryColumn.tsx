@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { PressableRow } from "../components/PressableRow";
+import { RingSpinner } from "../components/RingSpinner";
 import { useConnectionStore } from "../stores/connection-store";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 interface Entry {
   name: string;
@@ -11,40 +13,73 @@ interface Entry {
   kind: "file" | "directory";
 }
 
-function sortEntries(entries: Entry[]): Entry[] {
+function sortEntries<T extends { name: string; kind: "file" | "directory" }>(
+  entries: T[],
+): T[] {
   return [...entries].sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
     const aHidden = a.name.startsWith(".");
     const bHidden = b.name.startsWith(".");
     if (aHidden !== bHidden) return aHidden ? 1 : -1;
-    return a.name.localeCompare(b.name);
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   });
 }
 
 /**
- * The right-hand column of the two-pane file browser: the direct children of
- * one folder. Folders navigate deeper inside the column, files open and dismiss
- * the sheet. It reads through the backend rather than the file-tree store so it
- * can show any folder without expanding the tree on the left.
+ * Single-column file browser: the direct children of one folder. Folders
+ * navigate deeper inside the column, the header's back arrow returns to the
+ * parent (including from a top-level folder back to the workspace root), and
+ * files open and dismiss the sheet. It reads through the backend rather than
+ * the file-tree store so it can show any folder without expanding a tree.
  */
 export function DirectoryColumn({
   cwd,
   path,
+  activePath,
+  refreshToken = 0,
+  cachedEntries,
+  canManage = false,
+  onEntryLongPress,
+  dialogs,
   onNavigate,
   onOpenFile,
 }: {
   cwd: string;
   path: string;
+  /** Cached listing shown while the connection is still restoring. */
+  cachedEntries?: Entry[] | null;
+  canManage?: boolean;
+  onEntryLongPress?: (entry: Entry) => void;
+  dialogs?: ReactNode;
+  // Workspace-relative path of the open document; its row is highlighted so
+  // the current file is easy to spot inside the folder.
+  activePath?: string | null;
+  /** Increment to re-read the current folder after an import. */
+  refreshToken?: number;
   onNavigate: (path: string) => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string) => Promise<void> | void;
 }) {
+  const { t } = useI18n();
   const client = useConnectionStore((state) => state.client);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const [entries, setEntries] = useState<Entry[]>(() => cachedEntries ? sortEntries(cachedEntries) : []);
+  const [localRefresh, setLocalRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A file open reads and renders the document; ignore repeat taps while that
+  // is still in flight instead of stacking the same expensive work.
+  const [openingPath, setOpeningPath] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!client || !cwd) return;
+    if (client && connectionStatus === "connected") return;
+    // While connecting, show the cached folder contents if we have them.
+    setEntries(cachedEntries ? sortEntries(cachedEntries) : []);
+    setLoading(false);
+    setError(null);
+  }, [client, connectionStatus, cwd, path, cachedEntries]);
+
+  useEffect(() => {
+    if (!client || !cwd || connectionStatus !== "connected") return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -52,15 +87,7 @@ export function DirectoryColumn({
       .listDirectory(cwd, path)
       .then((directory) => {
         if (cancelled) return;
-        setEntries(
-          sortEntries(
-            directory.entries.map((entry) => ({
-              name: entry.name,
-              path: entry.path,
-              kind: entry.kind,
-            })),
-          ),
-        );
+        setEntries(sortEntries(directory.entries));
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -72,63 +99,104 @@ export function DirectoryColumn({
     return () => {
       cancelled = true;
     };
-  }, [client, cwd, path]);
+  }, [client, connectionStatus, cwd, path, refreshToken, localRefresh]);
 
-  const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-  const title = path.split("/").filter(Boolean).pop() || path || "Files";
+  // `""` is the workspace root, so a top-level folder still has a parent even
+  // though the parent path itself is the empty string.
+  const atRoot = path.length === 0;
+  const parent = atRoot ? "" : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  const workspaceName = cwd.split("/").filter(Boolean).pop() || "Files";
+  const title = atRoot ? workspaceName : path.split("/").filter(Boolean).pop() || path;
+
+  async function openFile(entry: Entry) {
+    if (openingPath) return;
+    setOpeningPath(entry.path);
+    setError(null);
+    try {
+      await onOpenFile(entry.path);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open this file.");
+    } finally {
+      setOpeningPath(null);
+    }
+  }
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <PressableRow
-          style={[styles.back, !parent && styles.backHidden]}
-          onPress={() => onNavigate(parent)}
-          disabled={!parent}
-          haptic="light"
-          accessibilityLabel="Up one folder"
-        >
-          <Icon name="chevron-right" size={15} color={THEME.colors.textSecondary} />
-        </PressableRow>
-        <Text style={styles.title} numberOfLines={1}>
-          {title}
-        </Text>
-        {loading ? <ActivityIndicator size="small" color={THEME.colors.textMuted} /> : null}
-      </View>
+      <PressableRow
+        style={styles.header}
+        onPress={() => onNavigate(parent)}
+        disabled={atRoot}
+        haptic="light"
+        scale={false}
+        accessibilityLabel={atRoot ? title : t("files.upOneFolder")}
+      >
+        <View style={styles.headerInner}>
+          <View style={[styles.back, atRoot && styles.backHidden]}>
+            <Icon name="chevron-right" size={15} color={THEME.colors.textSecondary} />
+          </View>
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
+          </Text>
+          {loading ? <RingSpinner size={14} color={THEME.colors.textMuted} /> : null}
+        </View>
+      </PressableRow>
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-          {entries.map((entry) => (
-            <PressableRow
-              key={entry.path}
-              style={styles.row}
-              onPress={() =>
-                entry.kind === "directory" ? onNavigate(entry.path) : onOpenFile(entry.path)
-              }
-              haptic="selection"
-            >
-              {/* PressableRow wraps children in an animated view, so the row
-                  layout has to live on an inner view to stay horizontal. */}
-              <View style={styles.rowInner}>
-                <Icon
-                  name={entry.kind === "directory" ? "folder" : "file"}
-                  size={16}
-                  color={THEME.colors.textSecondary}
-                />
-                <Text style={styles.name} numberOfLines={1}>
-                  {entry.name}
-                </Text>
-                {entry.kind === "directory" ? (
-                  <Icon name="chevron-right" size={14} color={THEME.colors.textMuted} />
-                ) : null}
-              </View>
-            </PressableRow>
-          ))}
-          {!loading && entries.length === 0 && !error ? (
-            <Text style={styles.empty}>Empty folder</Text>
-          ) : null}
-        </ScrollView>
+        <FlatList
+          key={path}
+          style={styles.scroll}
+          contentContainerStyle={styles.list}
+          data={entries}
+          keyExtractor={(entry) => entry.path}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={20}
+          maxToRenderPerBatch={20}
+          windowSize={5}
+          renderItem={({ item: entry }) => {
+            const active = entry.kind === "file" && activePath === entry.path;
+            const opening = entry.kind === "file" && openingPath === entry.path;
+            return (
+              <PressableRow
+                style={[styles.row, active && styles.rowActive]}
+                onPress={() =>
+                  entry.kind === "directory" ? onNavigate(entry.path) : void openFile(entry)
+                }
+                disabled={entry.kind === "file" && openingPath !== null}
+                onLongPress={onEntryLongPress ? () => onEntryLongPress(entry) : undefined}
+                pressDelay={180}
+                delayLongPress={350}
+                haptic="selection"
+              >
+                {/* PressableRow wraps children in an animated view, so the row
+                    layout has to live on an inner view to stay horizontal. */}
+                <View style={styles.rowInner}>
+                  {opening ? (
+                    <RingSpinner size={14} color={THEME.colors.textMuted} />
+                  ) : (
+                    <Icon
+                      name={entry.kind === "directory" ? "folder" : "file"}
+                      size={16}
+                      color={active ? THEME.colors.primary : THEME.colors.textSecondary}
+                    />
+                  )}
+                  <Text style={[styles.name, active && styles.nameActive]} numberOfLines={1}>
+                    {entry.name}
+                  </Text>
+                  {entry.kind === "directory" ? (
+                    <Icon name="chevron-right" size={14} color={THEME.colors.textMuted} />
+                  ) : null}
+                </View>
+              </PressableRow>
+            );
+          }}
+          ListEmptyComponent={
+            !loading ? <Text style={styles.empty}>{t("files.emptyFolderShort")}</Text> : null
+          }
+        />
       )}
+      {dialogs}
     </View>
   );
 }
@@ -138,17 +206,20 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     backgroundColor: THEME.colors.background,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: "#e6e6ea",
   },
   header: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.colors.borderSoft,
+  },
+  // The whole header row is the touch target for going up one folder; the
+  // arrow is only the visual affordance.
+  headerInner: {
     flexDirection: "row",
     alignItems: "center",
     gap: THEME.spacing.xs,
+    minHeight: 44,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: THEME.spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
   },
   back: {
     width: 26,
@@ -175,6 +246,15 @@ const styles = StyleSheet.create({
   },
   row: {
     paddingHorizontal: THEME.spacing.sm,
+    borderRadius: 8,
+    marginHorizontal: THEME.spacing.xs,
+  },
+  rowActive: {
+    backgroundColor: THEME.colors.surface,
+  },
+  nameActive: {
+    fontWeight: "600",
+    color: THEME.colors.text,
   },
   rowInner: {
     flexDirection: "row",

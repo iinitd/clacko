@@ -8,7 +8,7 @@ import { normalizeWorkspaceCwd } from "./workspace-session-key";
 import { useSessionStore } from "./session-store";
 
 // A single cached view of every provider the daemon knows about, together with
-// each provider's models. Project opening and the in-session switcher share it.
+// each provider's models. Workspace opening and the in-session switcher share it.
 //
 // We use `getProvidersSnapshot`, which returns ALL providers (not just the
 // currently-usable one) along with their models in a single round trip. Each
@@ -96,6 +96,14 @@ export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
         options?.cwd ? { cwd: options.cwd } : undefined,
       );
       if (!isCurrent()) return;
+      console.log("[models] providers loaded", {
+        kind: client.kind,
+        entries: snapshot.entries.map((entry) => ({
+          provider: entry.provider,
+          status: entry.status,
+          models: entry.models.length,
+        })),
+      });
       const entries: ProviderEntry[] = snapshot.entries.map((e) => ({
         provider: e.provider,
         label: e.label ?? e.provider,
@@ -109,6 +117,10 @@ export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
       set({ entries, loading: false, loadedAt: Date.now(), loadedCwd: requestedCwd, loadedProvider: requestedProvider });
     } catch (err) {
       if (!isCurrent()) return;
+      console.log("[models] providers failed", {
+        kind: client.kind,
+        message: err instanceof Error ? err.message : String(err),
+      });
       set({
         loading: false,
         error: err instanceof Error ? err.message : "Failed to load providers",

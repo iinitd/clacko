@@ -1,26 +1,28 @@
 import { createPluginContext } from "../../src/content/plugin-context";
 import { hapticTap } from "../../src/components/PressableRow";
-import { ToastHost } from "../../src/components/Toast";
+import { showToast, ToastHost } from "../../src/components/Toast";
+import { importFilesToWorkspace } from "../../src/editor/import-file";
 import { SettingsPane } from "../../src/settings/SettingsPane";
 import { ConnectionForm } from "../../src/settings/ConnectionForm";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   View,
   Text,
-  ActivityIndicator,
   Pressable,
   Modal,
   StyleSheet,
   Animated,
   Easing,
   Platform,
-  Keyboard,
   PanResponder,
   ScrollView,
   useWindowDimensions,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { THEME } from "../../src/styles/theme";
+import { STATUS_DOT_RING, THEME } from "../../src/styles/theme";
+import { useResolvedAppearance } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ChatInput } from "../../src/agent/ChatInput";
 import { Icon } from "../../src/components/Icon";
@@ -29,12 +31,16 @@ import { ContentPreview } from "../../src/content/ContentPreview";
 import { DocumentCommentBar } from "../../src/editor/DocumentCommentBar";
 import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
+import { useLocalFileActions } from "../../src/editor/use-local-file-actions";
 import { useConnectionStore } from "../../src/stores/connection-store";
 import { useSessionStore } from "../../src/stores/session-store";
+import { useAgentActivityStore } from "../../src/stores/agent-activity-store";
 import { useWriterOpeningStore } from "../../src/stores/writer-opening-store";
+import { restoreCachedDocument } from "../../src/stores/document-cache-store";
+import { useI18n } from "../../src/i18n";
 import { normalizeWorkspaceCwd } from "../../src/stores/workspace-session-key";
 import { useEditorStore } from "../../src/stores/editor-store";
-import { useFilesStore } from "../../src/stores/files-store";
+import { previewDirectoryEntries, useFilesStore } from "../../src/stores/files-store";
 import { usePreferencesStore } from "../../src/stores/preferences-store";
 import { useKeyboardInset } from "../../src/hooks/use-keyboard-inset";
 import { useRouter } from "expo-router";
@@ -44,9 +50,18 @@ import { useWatchWebPreview } from "../../src/web-preview/use-watch-web-preview"
 import { getPlugin, listPreviewPlugins } from "../../src/plugins";
 import { discoverPluginInstances } from "../../src/plugins/plugin-instance-cache";
 import { measureStartupTrace, noteStartupTrace } from "../../src/utils/startup-trace";
+import { dismissKeyboard } from "../../src/utils/dismiss-keyboard";
 
 const COMPACT_BREAKPOINT = 576;
 const PHONE_PORTRAIT_MAX_SHORT_SIDE = 700;
+
+// Main Files/Chat segments: fixed width so the selection pill can slide with
+// the pager instead of snapping when the page settles.
+const TAB_TRACK_WIDTH = 220;
+const TAB_PADDING = 2;
+const TAB_GAP = 2;
+const TAB_WIDTH = (TAB_TRACK_WIDTH - TAB_PADDING * 2 - TAB_GAP) / 2;
+const TAB_TRAVEL = TAB_WIDTH + TAB_GAP;
 
 // A phone in portrait should keep the mobile shell even when its reported
 // viewport is wider than the desktop breakpoint (foldables, desktop-site mode,
@@ -82,7 +97,7 @@ export default function WriterSessionScreen() {
   const agentId = useSessionStore((state) => state.agentId);
   const agentStatus = useSessionStore((state) => state.agentStatus);
   const cwd = useSessionStore((state) => state.cwd);
-  const projectCwd = normalizeWorkspaceCwd(cwd ?? "");
+  const workspaceCwd = normalizeWorkspaceCwd(cwd ?? "");
   const workspaceId = useSessionStore((state) => state.workspaceId);
   const restoreGeneration = useSessionStore((state) => state._restoreGeneration);
   const preferencesHydrated = usePreferencesStore((state) => state.hasHydrated);
@@ -140,7 +155,7 @@ export default function WriterSessionScreen() {
     }
     return () => resetFiles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, projectCwd]);
+  }, [client, workspaceCwd]);
 
   // Once the root listing and persisted preferences arrive, restore the last
   // file for this workspace first. Only then fall back through plugin preview
@@ -154,11 +169,14 @@ export default function WriterSessionScreen() {
     useContentStore.getState().reset();
     useWebPreviewStore.getState().reset();
     useEditorStore.getState().resetDocument();
-  }, [client, projectCwd]);
+    // Put the last document back while the connection is still restoring; the
+    // normal auto-open below replaces it with the live file.
+    restoreCachedDocument();
+  }, [client, workspaceCwd]);
   useEffect(() => {
     if (!cwd || !client || !preferencesHydrated) return;
-    if (normalizeWorkspaceCwd(filesCwd ?? "") !== projectCwd || rootLoading) return;
-    const attemptKey = projectCwd;
+    if (normalizeWorkspaceCwd(filesCwd ?? "") !== workspaceCwd || rootLoading) return;
+    const attemptKey = workspaceCwd;
     if (autoOpenAttemptRef.current === attemptKey) return;
     autoOpenAttemptRef.current = attemptKey;
     let cancelled = false;
@@ -168,7 +186,7 @@ export default function WriterSessionScreen() {
       return (
         !cancelled &&
         useConnectionStore.getState().client === client &&
-        normalizeWorkspaceCwd(state.cwd ?? "") === projectCwd &&
+        normalizeWorkspaceCwd(state.cwd ?? "") === workspaceCwd &&
         state._restoreGeneration === restoreGeneration
       );
     };
@@ -277,7 +295,7 @@ export default function WriterSessionScreen() {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectCwd, client, filesCwd, root, rootLoading, preferencesHydrated, restoreGeneration]);
+  }, [workspaceCwd, client, filesCwd, root, rootLoading, preferencesHydrated, restoreGeneration]);
 
   const { width: screenWidth } = useWindowDimensions();
   const isCompact = screenWidth < COMPACT_BREAKPOINT || isPhonePortraitWeb();
@@ -306,13 +324,13 @@ export default function WriterSessionScreen() {
 // conversation become two full-width pages in a pager: the header tabs and a
 // horizontal swipe move between them, and both stay mounted.
 //
-// Files and Projects present as native page sheets over the current page, which
-// keeps horizontal gestures dedicated to paging. Settings lives in the projects
-// sheet footer.
+// Files and Workspace share one left navigation page sheet. The two pages can be
+// tapped or swiped horizontally; Settings stays a separate right-side sheet.
 //
 // Each page owns its composer: the document keeps the comment dock, the
 // conversation keeps its own input.
 function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset: number }) {
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   // The editor publishes its live selection + send handlers here so the dock
@@ -320,20 +338,69 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const commentBridge = useEditorStore((s) => s.commentBridge);
   const tocOpen = useEditorStore((s) => s.tocOpen);
   const activePluginId = useContentStore((state) => state.active.pluginId);
+  // A session finishing in another workspace leaves an unread completion mark;
+  // the workspaces icon carries a dot so that is visible without opening the
+  // workspace sheet first.
+  const completedSessions = useAgentActivityStore((s) => s.completedAt);
+  const runningSessions = useAgentActivityStore((s) => s.running);
+  const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
+  // A session that started running again is showing its breathing icon; its
+  // older completion mark must not also leave the header dot on.
+  const hasCompletedSession = Object.keys(completedSessions).some(
+    (key) => !runningSessions[key],
+  );
 
-  // Files and Projects both present as native page sheets: the document stays
-  // visible, scaled back behind the card, and iOS owns the slide, the rounded
-  // corners and the swipe-to-dismiss.
-  const [filesOpen, setFilesOpen] = useState(false);
-  const [projectsOpen, setProjectsOpen] = useState(false);
-  // The projects sheet is a small navigator: three top tabs, with the folder
-  // browser as a sub-screen of the projects tab.
-  const [projectsTab, setProjectsTab] = useState<"projects" | "settings">("projects");
-  const [addProjectOpen, setAddProjectOpen] = useState(false);
+  // One left navigation sheet: Workspace and Files, with horizontal swiping
+  // between the two pages. Settings opens from the right.
+  const [navOpen, setNavOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [navTab, setNavTab] = useState<"workspace" | "files">("workspace");
+  const navTabIndex = navTab === "workspace" ? 0 : 1;
+  const navTabPosition = useRef(new Animated.Value(0)).current;
+  const [navTabWidth, setNavTabWidth] = useState(0);
+  const navTabTravel = navTabWidth > 0 ? navTabWidth + 2 : 0;
+  const navPillX = navTabPosition.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, navTabTravel],
+  });
+  useEffect(() => {
+    Animated.spring(navTabPosition, {
+      toValue: navTabIndex,
+      useNativeDriver: true,
+      damping: 22,
+      stiffness: 220,
+      mass: 0.7,
+    }).start();
+  }, [navTabIndex, navTabPosition]);
   const [addConnectionOpen, setAddConnectionOpen] = useState(false);
-  // Folder currently expanded into the right-hand column of the files sheet.
-  const [filesFolder, setFilesFolder] = useState<string | null>(null);
-  const filesCwd = useFilesStore((state) => state.cwd);
+  const [editingConnectionId, setEditingConnectionId] = useState<string | null>(null);
+  const savedConnections = useConnectionStore((state) => state.savedConnections);
+  const editingConnection = editingConnectionId
+    ? savedConnections.find((entry) => entry.id === editingConnectionId) ?? null
+    : null;
+  // Current folder path in the single-column files browser.
+  const [filesFolder, setFilesFolder] = useState("");
+  const liveFilesCwd = useFilesStore((state) => state.cwd);
+  const liveFilesRoot = useFilesStore((state) => state.root);
+  const previewCwd = useFilesStore((state) => state.previewCwd);
+  const previewRoot = useFilesStore((state) => state.previewRoot);
+  const showingFilesPreview = previewRoot.length > 0 &&
+    liveFilesRoot.length === 0 &&
+    (!liveFilesCwd || previewCwd === liveFilesCwd);
+  const filesCwd = showingFilesPreview ? previewCwd : liveFilesCwd;
+  const cachedFiles = useMemo(
+    () => showingFilesPreview && filesCwd
+      ? previewDirectoryEntries(filesCwd, filesFolder)
+      : null,
+    [showingFilesPreview, filesCwd, filesFolder, previewRoot],
+  );
+  const openDocumentPath = useEditorStore((state) => state.documentPath);
+  const localBackend = useConnectionStore((state) => state.client?.kind === "local");
+  const [filesRefreshToken, setFilesRefreshToken] = useState(0);
+  const fileActions = useLocalFileActions({
+    cwd: filesCwd,
+    onChanged: () => setFilesRefreshToken((token) => token + 1),
+  });
 
   // Two full-width pages — document and conversation — live side by side in a
   // pager. The header tabs and a horizontal swipe both slide between them, and
@@ -343,20 +410,67 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const [chatSwitcherOpen, setChatSwitcherOpen] = useState(false);
   const chatSwitcherControl = useRef<(() => void) | null>(null);
   const pageX = useRef(new Animated.Value(0)).current;
+  const tabPillX = pageX.interpolate({
+    inputRange: [-screenWidth, 0],
+    outputRange: [TAB_TRAVEL, 0],
+    extrapolate: "clamp",
+  });
   const pageRef = useRef(page);
   pageRef.current = page;
 
   const openFiles = useCallback(() => {
-    Keyboard.dismiss();
-    setFilesFolder(null);
-    setFilesOpen(true);
+    dismissKeyboard();
+    // While reconnecting the cached tree only covers folders that were expanded
+    // last time, so start at its root instead of an uncached subfolder.
+    setFilesFolder(
+      showingFilesPreview || !liveFilesCwd
+        ? ""
+        : openDocumentPath && openDocumentPath.includes("/")
+          ? openDocumentPath.slice(0, openDocumentPath.lastIndexOf("/"))
+          : "",
+    );
+    setNavTab("files");
+    setNavOpen(true);
+  }, [openDocumentPath, liveFilesCwd, showingFilesPreview]);
+  const closeFiles = useCallback(() => {
+    setNavOpen(false);
   }, []);
-  const closeFiles = useCallback(() => setFilesOpen(false), []);
-  const openProjects = useCallback(() => {
-    Keyboard.dismiss();
-    setProjectsOpen(true);
+  const importFiles = useCallback(async () => {
+    if (!liveFilesCwd) return;
+    try {
+      const result = await importFilesToWorkspace(liveFilesCwd, filesFolder);
+      if (result.canceled) return;
+      setFilesRefreshToken((token) => token + 1);
+      showToast(
+        result.imported === 1
+          ? t("files.importedOne")
+          : t("files.importedMany", { count: result.imported }),
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("files.couldNotImport"));
+    }
+  }, [liveFilesCwd, filesFolder]);
+  // Android hardware back (and any host close request) walks up the folder
+  // stack before closing the sheet.
+  const handleFilesBack = useCallback(() => {
+    // iOS swipe-dismissal reports through onRequestClose; that is a close, not
+    // an Android back press. Only Android walks one folder up first.
+    if (Platform.OS === "ios" || navTab !== "files" || !filesFolder) {
+      setNavOpen(false);
+      return;
+    }
+    setFilesFolder(
+      filesFolder.includes("/") ? filesFolder.slice(0, filesFolder.lastIndexOf("/")) : "",
+    );
+  }, [filesFolder, navTab]);
+  const openWorkspaces = useCallback(() => {
+    dismissKeyboard();
+    setNavOpen(true);
   }, []);
-  const closeProjects = useCallback(() => setProjectsOpen(false), []);
+  const closeWorkspaces = useCallback(() => {
+    dismissKeyboard();
+    setNavOpen(false);
+  }, []);
 
   const goToPage = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(1, next));
@@ -370,22 +484,27 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   }, [pageX, screenWidth]);
 
   const openAgent = useCallback(() => {
-    Keyboard.dismiss();
+    dismissKeyboard();
     goToPage(1);
   }, [goToPage]);
   const closeAgent = useCallback(() => {
-    Keyboard.dismiss();
+    dismissKeyboard();
     goToPage(0);
   }, [goToPage]);
   const showDocument = useCallback(() => {
-    Keyboard.dismiss();
+    dismissKeyboard();
     goToPage(0);
   }, [goToPage]);
+  // A workspace switch only closes the sheet. The reader keeps the tab they
+  // were on; only opening a concrete file moves them back to the file page.
+  const handleWorkspaceSwitched = useCallback(() => {
+    closeWorkspaces();
+  }, [closeWorkspaces]);
 
-  const filesOpenRef = useRef(filesOpen);
-  filesOpenRef.current = filesOpen;
-  const projectsOpenRef = useRef(projectsOpen);
-  projectsOpenRef.current = projectsOpen;
+  const navOpenRef = useRef(navOpen);
+  navOpenRef.current = navOpen;
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
   const screenWidthRef = useRef(screenWidth);
   screenWidthRef.current = screenWidth;
   const dragPageStartRef = useRef(0);
@@ -398,7 +517,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const touchStartedAtRef = useRef(0);
 
   const shouldClaimPageSwipe = (_evt: unknown, g: { dx: number; dy: number }) => {
-    if (filesOpenRef.current || projectsOpenRef.current) return false;
+    if (navOpenRef.current || settingsOpenRef.current) return false;
     if (Date.now() - touchStartedAtRef.current > 350) return false;
     return Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5;
   };
@@ -456,8 +575,25 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const activePlugin = getPlugin(activePluginId);
   const activeScope = activePlugin?.kind === "preview" ? activePlugin.scope : null;
   const showBubble = activeScope === "file";
-  const showPreviewChat = activeScope === "project" || activeScope === "workspace";
+  const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
+  const navSubpage = addConnectionOpen || Boolean(editingConnectionId);
+  const [navPageWidth, setNavPageWidth] = useState(screenWidth);
+  const navPagerRef = useRef<ScrollView | null>(null);
+  useEffect(() => {
+    if (!navOpen) return;
+    navPagerRef.current?.scrollTo({ x: navTabIndex * navPageWidth, animated: false });
+    // Only re-align when the sheet width changes (rotation / iPad form sheet).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navPageWidth, navOpen]);
+  const navTitle = editingConnectionId
+    ? t("workspace.editConnection")
+    : addConnectionOpen
+      ? t("workspace.addConnection")
+      : navTab === "workspace"
+        ? t("common.workspace")
+        : t("common.files");
+
 
   return (
     <View
@@ -472,43 +608,57 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       <View style={styles.mobileTabBar}>
         <PressableRow
           style={styles.mobileTabAction}
-          onPress={openFiles}
+          onPress={openWorkspaces}
           haptic="light"
-          accessibilityLabel="Open files"
+          accessibilityLabel={
+            hasCompletedSession ? t("chat.openWorkspacesFinished") : t("chat.openWorkspaces")
+          }
         >
-          <Icon name="folder" size={20} color={THEME.colors.textSecondary} />
+          <View style={styles.workspacesGlyph}>
+            <Icon name="grid" size={19} color={THEME.colors.textSecondary} />
+            {hasCompletedSession ? (
+              <View style={[styles.workspacesDot, { borderColor: dotRing }]} />
+            ) : null}
+          </View>
         </PressableRow>
         <View style={styles.mobileTabCenter}>
           <View style={styles.mobileTabSegments}>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.mobileTabPill, { transform: [{ translateX: tabPillX }] }]}
+            />
             <PressableRow
-              style={[styles.mobileTab, page === 0 && styles.mobileTabActive]}
+              style={styles.mobileTab}
               onPress={() => goToPage(0)}
               haptic="light"
-              accessibilityLabel="Show files"
+              accessibilityLabel={t("chat.showDocument")}
             >
               <Text style={[styles.mobileTabLabel, page === 0 && styles.mobileTabLabelActive]}>
-                Files
+                {t("content.file")}
               </Text>
             </PressableRow>
             <PressableRow
-              style={[styles.mobileTab, page === 1 && styles.mobileTabActive]}
+              style={styles.mobileTab}
               onPress={() => goToPage(1)}
               haptic="light"
-              accessibilityLabel="Show chat"
+              accessibilityLabel={t("chat.showChat")}
             >
               <Text style={[styles.mobileTabLabel, page === 1 && styles.mobileTabLabelActive]}>
-                Chat
+                {t("chat.chat")}
               </Text>
             </PressableRow>
           </View>
         </View>
         <PressableRow
           style={styles.mobileTabAction}
-          onPress={openProjects}
+          onPress={() => {
+            dismissKeyboard();
+            setSettingsOpen(true);
+          }}
           haptic="light"
-          accessibilityLabel="Open projects"
+          accessibilityLabel={t("common.settings")}
         >
-          <Icon name="grid" size={19} color={THEME.colors.textSecondary} />
+          <Icon name="rows" size={19} color={THEME.colors.textSecondary} />
         </PressableRow>
       </View>
 
@@ -546,7 +696,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   style={StyleSheet.absoluteFill}
                   onPress={() => useEditorStore.getState().setTocOpen(false)}
                   accessibilityRole="button"
-                  accessibilityLabel="Close outline"
+                  accessibilityLabel={t("chat.closeOutline")}
                 >
                   <View style={styles.dockScrim} />
                 </Pressable>
@@ -579,7 +729,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 style={StyleSheet.absoluteFill}
                 onPress={() => chatSwitcherControl.current?.()}
                 accessibilityRole="button"
-                accessibilityLabel="Close session list"
+                accessibilityLabel={t("chat.closeSessionList")}
               >
                 <View style={styles.dockScrim} />
               </Pressable>
@@ -588,192 +738,251 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         </View>
       </Animated.View>
 
-      {/* Files as a native page sheet, matching the projects panel. */}
+      {/* One left navigation sheet: Workspace and Files. */}
       <Modal
-        visible={filesOpen}
+        visible={navOpen}
         animationType="slide"
         presentationStyle="pageSheet"
-        // A sheet must always be dismissable, even if its content failed to
-        // render: without this iOS presents it as non-interactive.
         allowSwipeDismissal
-        onRequestClose={closeFiles}
-        onDismiss={closeFiles}
+        onRequestClose={handleFilesBack}
+        onDismiss={() => {
+          setAddConnectionOpen(false);
+          setEditingConnectionId(null);
+          setNavOpen(false);
+        }}
+      >
+        {navOpen ? (
+          <View style={[styles.pageSheet, { paddingBottom: insets.bottom }]}>
+            <View style={[styles.pageSheetHeader, navSubpage ? null : styles.pageSheetHeaderFlush]}>
+              {navSubpage ? (
+                <PressableRow
+                  style={styles.pageSheetClose}
+                  onPress={() => {
+                    if (editingConnectionId) {
+                      setEditingConnectionId(null);
+                      return;
+                    }
+                    setAddConnectionOpen(false);
+                  }}
+                  haptic="light"
+                  accessibilityLabel={t("workspace.backToWorkspaces")}
+                >
+                  <Icon name="chevron-left" size={20} color={THEME.colors.text} />
+                </PressableRow>
+              ) : (
+                <View style={styles.pageSheetClose} />
+              )}
+              <Text style={styles.sheetTitle} numberOfLines={1}>{navTitle}</Text>
+              <PressableRow
+                style={styles.pageSheetClose}
+                onPress={closeWorkspaces}
+                haptic="light"
+                accessibilityLabel={t("chat.closeWorkspace")}
+              >
+                <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+              </PressableRow>
+            </View>
+
+            {!navSubpage ? (
+              <View style={styles.sheetTabRow}>
+                <View
+                  style={styles.sheetTabs}
+                  onLayout={(event) => {
+                    const width = event.nativeEvent.layout.width;
+                    const tabWidth = Math.max(0, (width - 4 - 2) / 2);
+                    setNavTabWidth((current) => current === tabWidth ? current : tabWidth);
+                  }}
+                >
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.sheetTabPill,
+                      {
+                        width: navTabWidth,
+                        opacity: navTabWidth > 0 ? 1 : 0,
+                        transform: [{ translateX: navPillX }],
+                      },
+                    ]}
+                  />
+                  {(["workspace", "files"] as const).map((tab) => (
+                    <PressableRow
+                      key={tab}
+                      style={styles.sheetTab}
+                      onPress={() => {
+                        hapticTap("light");
+                        setNavTab(tab);
+                        navPagerRef.current?.scrollTo({
+                          x: (tab === "workspace" ? 0 : 1) * navPageWidth,
+                          animated: true,
+                        });
+                      }}
+                      haptic="none"
+                      scale={false}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: navTab === tab }}
+                    >
+                      <Text style={[styles.sheetTabLabel, navTab === tab && styles.sheetTabLabelActive]}>
+                        {tab === "workspace" ? t("common.workspace") : t("common.files")}
+                      </Text>
+                    </PressableRow>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            <View
+              style={styles.navBody}
+              onLayout={(event) => {
+                const width = Math.round(event.nativeEvent.layout.width);
+                setNavPageWidth((current) => current === width ? current : width);
+              }}
+            >
+              {navSubpage ? (
+                editingConnection ? (
+                  <ScrollView
+                    style={styles.sheetScroll}
+                    contentContainerStyle={styles.connectionFormContent}
+                    keyboardShouldPersistTaps="handled"
+                    automaticallyAdjustKeyboardInsets
+                  >
+                    <ConnectionForm
+                      editing={editingConnection}
+                      onSaved={() => setEditingConnectionId(null)}
+                    />
+                  </ScrollView>
+                ) : addConnectionOpen ? (
+                  <ScrollView
+                    style={styles.sheetScroll}
+                    contentContainerStyle={styles.connectionFormContent}
+                    keyboardShouldPersistTaps="handled"
+                    automaticallyAdjustKeyboardInsets
+                  >
+                    <ConnectionForm
+                      onConnected={() => {
+                        setAddConnectionOpen(false);
+                        closeWorkspaces();
+                      }}
+                    />
+                  </ScrollView>
+                ) : null
+              ) : (
+                <ScrollView
+                  ref={navPagerRef}
+                  horizontal
+                  pagingEnabled
+                  decelerationRate="fast"
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.navPager}
+                  contentContainerStyle={styles.navPagerContent}
+                  onMomentumScrollEnd={(event) => {
+                    const width = navPageWidth || 1;
+                    const index = Math.round(event.nativeEvent.contentOffset.x / width);
+                    setNavTab(index <= 0 ? "workspace" : "files");
+                  }}
+                  onScrollEndDrag={(event) => {
+                    const width = navPageWidth || 1;
+                    const index = Math.round(event.nativeEvent.contentOffset.x / width);
+                    setNavTab(index <= 0 ? "workspace" : "files");
+                  }}
+                >
+                  <View style={[styles.navPage, { width: navPageWidth }]}>
+                    <FileTree
+                      mode="workspaces"
+                      showHeader={false}
+                      onAddConnection={() => setAddConnectionOpen(true)}
+                      onEditConnection={(connectionId) => setEditingConnectionId(connectionId)}
+                      bottomInset={insets.bottom}
+                      onWorkspaceSwitched={handleWorkspaceSwitched}
+                      onFileOpened={() => {
+                        closeWorkspaces();
+                        showDocument();
+                      }}
+                    />
+                  </View>
+                  <View style={[styles.navPage, { width: navPageWidth }]}>
+                    <View style={styles.filesPaneContent}>
+                      {fileActions.canManage || (localBackend && liveFilesCwd) ? (
+                        <View style={styles.filesToolbar}>
+                          {fileActions.canManage ? (
+                            <PressableRow
+                              style={styles.filesPill}
+                              onPress={() => fileActions.openNewFolder(filesFolder)}
+                              haptic="light"
+                              scale={false}
+                              accessibilityRole="button"
+                              accessibilityLabel={t("files.newFolder")}
+                            >
+                              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                              <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
+                            </PressableRow>
+                          ) : null}
+                          {localBackend && liveFilesCwd ? (
+                            <PressableRow
+                              style={styles.filesPill}
+                              onPress={() => void importFiles()}
+                              haptic="light"
+                              scale={false}
+                              accessibilityRole="button"
+                              accessibilityLabel={t("chat.importFiles")}
+                            >
+                              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                              <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
+                            </PressableRow>
+                          ) : null}
+                        </View>
+                      ) : null}
+                      <View style={styles.filesBody}>
+                        {filesCwd ? (
+                          <DirectoryColumn
+                            cwd={filesCwd}
+                            path={filesFolder}
+                            cachedEntries={cachedFiles}
+                            activePath={openDocumentPath}
+                            refreshToken={filesRefreshToken}
+                            canManage={fileActions.canManage}
+                            onEntryLongPress={fileActions.openMenu}
+                            dialogs={fileActions.dialogs}
+                            onNavigate={setFilesFolder}
+                            onOpenFile={async (path) => {
+                              await openWorkspaceDocument(filesCwd, path);
+                              closeWorkspaces();
+                              showDocument();
+                            }}
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  </View>
+                </ScrollView>
+              )}
+            </View>
+            <ToastHost />
+          </View>
+        ) : null}
+      </Modal>
+
+      <Modal
+        visible={settingsOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
+        onRequestClose={() => setSettingsOpen(false)}
+        onDismiss={() => setSettingsOpen(false)}
       >
         <View style={[styles.pageSheet, { paddingBottom: insets.bottom }]}>
           <View style={styles.pageSheetHeader}>
             <View style={styles.pageSheetClose} />
-            <Text style={styles.sheetTitle}>Files</Text>
+            <Text style={styles.sheetTitle}>{t("common.settings")}</Text>
             <PressableRow
               style={styles.pageSheetClose}
-              onPress={closeFiles}
+              onPress={() => setSettingsOpen(false)}
               haptic="light"
-              accessibilityLabel="Close files"
+              accessibilityLabel={t("common.close")}
             >
               <Icon name="close" size={18} color={THEME.colors.textSecondary} />
             </PressableRow>
           </View>
-          <View style={styles.filesBody}>
-            <View style={[styles.filesTreeColumn, filesFolder !== null && styles.filesTreeNarrow]}>
-              {filesFolder !== null ? (
-                <View style={styles.filesColumnHeader}>
-                  <View style={styles.filesColumnBackSpacer} />
-                  <Text style={styles.filesColumnTitle} numberOfLines={1}>
-                    {filesCwd?.split("/").filter(Boolean).pop() || "Workspace"}
-                  </Text>
-                </View>
-              ) : null}
-              <FileTree
-                mode="files"
-                showHeader={false}
-                bottomInset={insets.bottom}
-    
-                onSelectFolder={setFilesFolder}
-                selectedFolder={filesFolder}
-                onFileOpened={() => {
-                  closeFiles();
-                  showDocument();
-                }}
-              />
-            </View>
-            {filesFolder !== null && filesCwd ? (
-              <View style={styles.filesFolderColumn}>
-                <DirectoryColumn
-                  cwd={filesCwd}
-                  path={filesFolder}
-                  onNavigate={setFilesFolder}
-                  onOpenFile={(path) => {
-                    void openWorkspaceDocument(filesCwd, path).then(() => {
-                      closeFiles();
-                      showDocument();
-                    });
-                  }}
-                />
-              </View>
-            ) : null}
-          </View>
-        </View>
-      </Modal>
-
-      {/* Projects as a native page sheet: iOS slides it up over the document,
-          scales the presenting screen back and owns the swipe-to-dismiss. */}
-      <Modal
-        visible={projectsOpen}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        allowSwipeDismissal
-        onRequestClose={closeProjects}
-        onDismiss={() => {
-          setProjectsTab("projects");
-          setAddProjectOpen(false);
-          setAddConnectionOpen(false);
-          closeProjects();
-        }}
-      >
-        <View style={styles.pageSheet}>
-          <View
-            style={[
-              styles.pageSheetHeader,
-              addProjectOpen || addConnectionOpen ? null : styles.pageSheetHeaderFlush,
-            ]}
-          >
-            {addProjectOpen || addConnectionOpen ? (
-              <PressableRow
-                style={styles.pageSheetClose}
-                onPress={() => {
-                  setAddProjectOpen(false);
-                  setAddConnectionOpen(false);
-                }}
-                haptic="light"
-                accessibilityLabel={
-                  addProjectOpen || projectsTab === "projects"
-                    ? "Back to projects"
-                    : "Back to settings"
-                }
-              >
-                <Icon name="chevron-left" size={20} color={THEME.colors.text} />
-              </PressableRow>
-            ) : (
-              <View style={styles.pageSheetClose} />
-            )}
-            <Text style={styles.sheetTitle} numberOfLines={1}>
-              {addProjectOpen
-                ? "New project"
-                : addConnectionOpen
-                  ? "Add connection"
-                  : projectsTab === "projects"
-                    ? "Workspace"
-                    : "Settings"}
-            </Text>
-            <PressableRow
-              style={styles.pageSheetClose}
-              onPress={closeProjects}
-              haptic="light"
-              accessibilityLabel="Close workspace"
-            >
-              <Icon name="close" size={18} color={THEME.colors.textSecondary} />
-            </PressableRow>
-          </View>
-
-          {addProjectOpen || addConnectionOpen ? null : (
-            <View style={styles.sheetTabRow}>
-              <View style={styles.sheetTabs}>
-                {(["projects", "settings"] as const).map((tab) => (
-                  <PressableRow
-                    key={tab}
-                    style={[styles.sheetTab, projectsTab === tab && styles.sheetTabActive]}
-                    onPress={() => {
-                      hapticTap("light");
-                      setProjectsTab(tab);
-                    }}
-                    haptic="none"
-                    scale={false}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: projectsTab === tab }}
-                  >
-                    <Text
-                      style={[
-                        styles.sheetTabLabel,
-                        projectsTab === tab && styles.sheetTabLabelActive,
-                      ]}
-                    >
-                      {tab === "projects" ? "Workspace" : "Settings"}
-                    </Text>
-                  </PressableRow>
-                ))}
-              </View>
-            </View>
-          )}
-
-          {addConnectionOpen ? (
-            <ScrollView
-              style={styles.sheetScroll}
-              contentContainerStyle={styles.connectionFormContent}
-              keyboardShouldPersistTaps="handled"
-              automaticallyAdjustKeyboardInsets
-            >
-              <ConnectionForm
-                onConnected={() => {
-                  setAddConnectionOpen(false);
-                  closeProjects();
-                }}
-              />
-            </ScrollView>
-          ) : projectsTab === "projects" ? (
-            <FileTree
-              mode="projects"
-              showHeader={false}
-              addProjectOpen={addProjectOpen}
-              onAddProjectOpenChange={setAddProjectOpen}
-              onAddConnection={() => setAddConnectionOpen(true)}
-              bottomInset={insets.bottom}
-              onFileOpened={() => {
-                closeProjects();
-                showDocument();
-              }}
-            />
-          ) : (
-            <SettingsPane onAddConnection={() => setAddConnectionOpen(true)} />
-          )}
+          <SettingsPane />
           <ToastHost />
         </View>
       </Modal>
@@ -817,7 +1026,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     backgroundColor: THEME.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    borderBottomColor: THEME.colors.borderSoft,
     zIndex: 40,
   },
   mobileTabAction: {
@@ -828,30 +1037,57 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 10,
   },
+  workspacesGlyph: {
+    width: 21,
+    height: 21,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  workspacesDot: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.colors.success,
+    borderWidth: 1,
+  },
   mobileTabCenter: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
   },
+
   mobileTabSegments: {
-    width: 220,
+    width: TAB_TRACK_WIDTH,
     flexDirection: "row",
     gap: 2,
     padding: 2,
-    borderRadius: 9,
-    backgroundColor: THEME.colors.surface,
+    borderRadius: 11,
+    backgroundColor: THEME.colors.track,
   },
   mobileTab: {
     flex: 1,
     height: 30,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 7,
+    borderRadius: 9,
+    overflow: "hidden",
   },
-  mobileTabActive: {
+  mobileTabPill: {
+    position: "absolute",
+    top: TAB_PADDING,
+    left: TAB_PADDING,
+    width: TAB_WIDTH,
+    height: 30,
+    borderRadius: 9,
     backgroundColor: THEME.colors.background,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    shadowColor: THEME.colors.shadow,
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   mobileTabLabel: {
     fontSize: 13,
@@ -873,54 +1109,59 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   // Flat IM-style composer bar flush with the screen bottom: a tinted surface
-  // band with a thin top divider. The input pill inside is the only rounded
+  // band, no divider line. The input pill inside is the only rounded
   // affordance. Horizontal padding keeps the pill inset from the edges; the
   // band's background extends to the screen edge so there's no "card" gap.
   composerDock: {
     backgroundColor: THEME.colors.background,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#e6e6ea",
     paddingHorizontal: THEME.spacing.xl,
     paddingTop: THEME.spacing.md,
   },
-  filesBody: {
+  navBody: {
     flex: 1,
-    flexDirection: "row",
+    minHeight: 0,
   },
-  filesTreeColumn: {
+  navPager: {
     flex: 1,
-    minWidth: 0,
-    backgroundColor: THEME.colors.background,
   },
-  // With the right column open the tree keeps just enough width for names.
-  filesTreeNarrow: {
-    flex: 0.9,
+  navPagerContent: {
+    height: "100%",
   },
-  filesFolderColumn: {
-    flex: 1.1,
-    minWidth: 0,
-    backgroundColor: THEME.colors.background,
+  navPage: {
+    height: "100%",
   },
-  // Both columns carry a header of the same height, so their lists start on the
-  // same baseline instead of the right pane floating lower than the tree.
-  filesColumnHeader: {
+  filesPaneContent: {
+    flex: 1,
+    minHeight: 0,
+  },
+  filesToolbar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: THEME.spacing.xs,
-    paddingHorizontal: THEME.spacing.sm,
+    justifyContent: "flex-end",
+    gap: 8,
+    paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    backgroundColor: THEME.colors.surface,
   },
-  filesColumnBackSpacer: {
-    width: 26,
-    height: 26,
+  filesPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
   },
-  filesColumnTitle: {
+  filesPillText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: THEME.colors.textSecondary,
+  },
+  filesBody: {
     flex: 1,
-    fontSize: 14,
-    fontWeight: "600",
-    color: THEME.colors.text,
+    minWidth: 0,
   },
   dockScrim: {
     position: "absolute",
@@ -928,7 +1169,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(15,23,42,0.18)",
+    backgroundColor: THEME.colors.overlaySoft,
   },
   pageSheet: {
     flex: 1,
@@ -941,7 +1182,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    borderBottomColor: THEME.colors.borderSoft,
   },
   pageSheetClose: {
     width: 36,
@@ -953,31 +1194,45 @@ const styles = StyleSheet.create({
   pageSheetHeaderFlush: {
     borderBottomWidth: 0,
   },
+  filesHeaderActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
   sheetTabRow: {
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.sm,
     paddingBottom: THEME.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    borderBottomColor: THEME.colors.borderSoft,
   },
   sheetTabs: {
     flexDirection: "row",
     gap: 2,
     padding: 2,
-    borderRadius: 9,
-    backgroundColor: THEME.colors.surface,
+    borderRadius: 11,
+    backgroundColor: THEME.colors.track,
   },
   sheetTab: {
     flex: 1,
     height: 30,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 7,
+    borderRadius: 9,
+    overflow: "hidden",
   },
-  sheetTabActive: {
+  sheetTabPill: {
+    position: "absolute",
+    top: 2,
+    left: 2,
+    height: 30,
+    borderRadius: 9,
     backgroundColor: THEME.colors.background,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    shadowColor: THEME.colors.shadow,
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   sheetTabLabel: {
     fontSize: 12,

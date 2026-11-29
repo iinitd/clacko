@@ -11,7 +11,7 @@ export async function sendPreviewComment(
 ) {
   const preview = useWebPreviewStore.getState();
   const previewRoot = preview.snapshot?.previewPath || "preview";
-  const projectRoot = preview.snapshot?.rootPath || "";
+  const workspaceRoot = preview.snapshot?.rootPath || "";
   const selected = selectionText?.trim() || "";
   const instruction = comment.trim() || (selected
     ? "Review this selected preview content and improve it while preserving its meaning."
@@ -27,9 +27,9 @@ export async function sendPreviewComment(
   const lines = [
     ...(rendered ? [rendered, ""] : []),
     ...(namesFile ? [] : [`Preview entry: ${previewRoot}/index.html`]),
-    projectRoot
-      ? `Project root (preview may reference assets anywhere under here): ${projectRoot}/`
-      : `Project root (preview may reference assets anywhere under here): <workspace root>`,
+    workspaceRoot
+      ? `Workspace root (preview may reference assets anywhere under here): ${workspaceRoot}/`
+      : `Workspace root (preview may reference assets anywhere under here): <workspace root>`,
     "Locate and edit the source file(s) that produce the rendered content.",
     "",
   ];

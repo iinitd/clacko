@@ -16,10 +16,10 @@ import type { WorkspaceFiles } from "../content/workspace-files";
 
 // What "unit" of content a plugin's preview operates on. This is what makes
 // lark-working-copy's granularity question tractable: web-preview is bound to
-// a project root, markdown to a single file, and lark-working-copy sits
+// a workspace root, markdown to a single file, and lark-working-copy sits
 // between the two (a workspace can host multiple working copies, each backed
 // by a specific .md file).
-export type PreviewScope = "file" | "project" | "workspace";
+export type PreviewScope = "file" | "root" | "working-copy";
 
 // Ambient info a plugin needs to resolve "where are we?". The host supplies
 // this on every call so plugins never reach into stores directly for scope

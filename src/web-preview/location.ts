@@ -1,7 +1,7 @@
 import type { WorkspaceFiles } from "../content/workspace-files";
 import { WEB_PREVIEW_DIRECTORY, WEB_PREVIEW_ENTRY } from "./types";
 
-function safeProjectSlug(value: unknown): string | null {
+function safeSlug(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const slug = value.trim();
   return /^[a-z0-9][a-z0-9._-]*$/i.test(slug) ? slug : null;
@@ -31,7 +31,7 @@ export async function discoverWebPreviewRoot(
 // Enumerate every preview root under `cwd` that resolves to a readable
 // `<root>/preview/index.html`. The result preserves candidate order so the
 // workspace-root preview (if any) comes before `projects/<slug>` previews,
-// and project previews follow the slug order yielded by the workspace entry.
+// and previews follow the slug order yielded by the workspace entry.
 //
 // We also probe the top-level `projects/` directory so a workspace that
 // doesn't carry a slug in its metadata still surfaces every `projects/*`
@@ -45,7 +45,7 @@ export async function discoverWebPreviewRoots(
 
   try {
     const labels = await files.getWorkspaceLabels();
-    const slugs = labels.map(safeProjectSlug).filter((value): value is string => Boolean(value));
+    const slugs = labels.map(safeSlug).filter((value): value is string => Boolean(value));
     for (const slug of slugs) candidates.push(`projects/${slug}`);
   } catch {
     // File discovery still works when display metadata is unavailable.
@@ -55,10 +55,10 @@ export async function discoverWebPreviewRoots(
   // (missing directory, permission errors) are swallowed because they don't
   // disqualify the other candidates.
   try {
-    const projects = await files.listDirectory("projects");
-    for (const entry of projects.entries) {
+    const listing = await files.listDirectory("projects");
+    for (const entry of listing.entries) {
       if (entry.kind !== "directory") continue;
-      const slug = safeProjectSlug(entry.name);
+      const slug = safeSlug(entry.name);
       if (!slug) continue;
       candidates.push(`projects/${slug}`);
     }

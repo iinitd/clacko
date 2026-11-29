@@ -44,6 +44,11 @@ interface SessionStore {
   initialPrompt: string;
   tail: StreamItem[];
   head: StreamItem[];
+  /** Older history is available before `olderSeq`. */
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  olderSeq: number | null;
+  loadOlder: () => Promise<void>;
   isStreaming: boolean;
   // Messages the user sent while a turn was already running. They are kept out
   // of the transcript and shown as an editable/deletable queue; when the turn
@@ -86,6 +91,7 @@ interface SessionStore {
   drainQueue: () => Promise<void>;
   cancelAgent: () => Promise<void>;
   setModel: (model: string | null) => Promise<void>;
+  setRouting: (provider: string, model: string | null) => Promise<void>;
   switchProvider: (provider: string, model?: string | null) => Promise<void>;
   setAgentStatus: (status: AgentStatus) => void;
   reset: () => void;
@@ -100,7 +106,7 @@ function getClient(): WriterBackend {
 // The daemon echoes the agent's initial/system prompt back as the first
 // user_message in the timeline. We prefix that prompt with this sentinel so it
 // can be identified as the session system prompt.
-const SYSTEM_PROMPT_MARKER = "\u200b[puff-system]";
+const SYSTEM_PROMPT_MARKER = "\u200b[clacko-system]";
 
 // The editable part of the prompt, sent as the first user message when a new
 // chat session starts.
@@ -489,6 +495,26 @@ function installAgentSubscriptions(
       useEditorStore.getState().setReviseTargetForCwd(get().cwd, null);
     }
 
+    // A provider can emit its last text chunk and its completion event in the
+    // same burst, before the finished assistant message is readable through
+    // history. The immediate timeline_invalidated catch-up then snapshots a
+    // reply whose final line is still missing. Re-read once shortly after the
+    // turn settles, when the persisted message is authoritative.
+    if (typedEvent.type === "turn_completed") {
+      const completedAgentId = msgAgentId;
+      const completedRestoreGeneration = get()._restoreGeneration;
+      setTimeout(() => {
+        const current = get();
+        if (
+          current.agentId === completedAgentId &&
+          current._restoreGeneration === completedRestoreGeneration &&
+          !current.isStreaming
+        ) {
+          void current.catchUpAgent();
+        }
+      }, 900);
+    }
+
     // A turn just finished — if the user queued follow-up messages while it ran,
     // dispatch the next one now. Deferred a tick so this set() settles first.
     if (turnEnded && get().queued.length > 0) {
@@ -703,6 +729,9 @@ async function hydrateAgentTimeline(args: {
     isStreaming: nextIsStreaming,
     queued: reconciledQueue,
     usage: nextUsage,
+    hasOlder: timeline.window.minSeq > 1,
+    loadingOlder: false,
+    olderSeq: timeline.window.minSeq,
   });
 
   if (!nextIsStreaming && get().queued.length > 0) {
@@ -734,6 +763,9 @@ export const useSessionStore = create<SessionStore>()(
     initialPrompt: "",
     tail: [],
     head: [],
+    hasOlder: false,
+    loadingOlder: false,
+    olderSeq: null,
     isStreaming: false,
     queued: [],
     _unsubStream: null,
@@ -994,6 +1026,9 @@ export const useSessionStore = create<SessionStore>()(
         initialPrompt: "",
         tail: [],
         head: [],
+        hasOlder: false,
+        loadingOlder: false,
+        olderSeq: null,
         isStreaming: agent.status === "running",
         queued: persistedQueue,
         _unsubStream: null,
@@ -1034,6 +1069,38 @@ export const useSessionStore = create<SessionStore>()(
         get,
       });
       return true;
+    },
+
+    loadOlder: async () => {
+      const { agentId, olderSeq, loadingOlder, hasOlder, isStreaming } = get();
+      if (!agentId || olderSeq === null || loadingOlder || !hasOlder || isStreaming) return;
+      const client = getClient();
+      const restoreGeneration = get()._restoreGeneration;
+      const timelineGeneration = get()._timelineGeneration;
+      set({ loadingOlder: true });
+      try {
+        const page = await client.fetchAgentTimeline(agentId, {
+          direction: "tail",
+          projection: "projected",
+          limit: 200,
+          beforeSeq: olderSeq,
+        });
+        if (
+          get().agentId !== agentId ||
+          get()._restoreGeneration !== restoreGeneration ||
+          get()._timelineGeneration !== timelineGeneration
+        ) return;
+        const reduced = reduceTimeline(page.entries.map((entry) => entry.item));
+        const settled = applyStreamEvent(reduced.tail, reduced.head, { type: "turn_completed" });
+        set((state) => ({
+          tail: [...settled.tail, ...state.tail],
+          hasOlder: page.window.minSeq > 1,
+          olderSeq: page.window.minSeq,
+          loadingOlder: false,
+        }));
+      } catch {
+        set({ loadingOlder: false });
+      }
     },
 
     catchUpAgent: async () => {
@@ -1409,6 +1476,21 @@ export const useSessionStore = create<SessionStore>()(
       set({ model });
     },
 
+    // Re-route an existing agent to another provider/model. Local keeps the same
+    // session and transcript; only the next turn's API changes.
+    setRouting: async (provider, model) => {
+      const { agentId, _restoreGeneration: generation } = get();
+      if (!agentId) throw new Error("No active agent");
+      const client = getClient();
+      if (client.setAgentRouting) {
+        await client.setAgentRouting(agentId, { provider, model });
+      } else {
+        await client.setAgentModel(agentId, model);
+      }
+      if (get()._restoreGeneration !== generation || useConnectionStore.getState().client !== client) return;
+      set({ provider, model });
+    },
+
     // Switch to a different provider. Providers are separate agent backends, so
     // this transparently spins up a new agent against the same cwd/workspace and
     // hands it the prior conversation as context. The on-screen transcript is
@@ -1454,6 +1536,9 @@ export const useSessionStore = create<SessionStore>()(
         initialPrompt: "",
         tail: [],
         head: [],
+        hasOlder: false,
+        loadingOlder: false,
+        olderSeq: null,
         isStreaming: false,
         queued: [],
         _unsubStream: null,

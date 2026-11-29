@@ -1,4 +1,8 @@
-import { EDITOR_DOC_CSS } from "./editor-doc-css";
+import { EDITOR_DOC_CSS, EDITOR_DOC_DARK_CSS } from "./editor-doc-css";
+
+// Bump when the shell's DOM/CSS changes so a hot reload replaces a WebView
+// that is still holding the previous document HTML.
+export const SHARED_DOCUMENT_SHELL_VERSION = "2026-11-24-open-local-links";
 
 // A shared HTML shell for read-only document preview. Both web (iframe) and
 // native (WebView) render the exact same document, then talk to the React host
@@ -20,6 +24,69 @@ const BRIDGE_SCRIPT = `
       window.parent.postMessage(payload, '*');
     }
   }
+
+  // Code blocks in a document preview get the same copy affordance as chat
+  // code blocks. The actual clipboard write happens in the React host, which
+  // owns expo-clipboard on native and navigator.clipboard on web.
+  (function installCodeCopyButtons() {
+    var lastReportedCount = -1;
+    function attach() {
+      var blocks = document.querySelectorAll('pre');
+      if (blocks.length !== lastReportedCount) {
+        lastReportedCount = blocks.length;
+        post({ type: 'codeCopyReady', count: blocks.length });
+      }
+      for (var i = 0; i < blocks.length; i++) {
+        let pre = blocks[i];
+        if (pre.querySelector('.kel-copy-button')) continue;
+        let code = pre.querySelector('code') || pre;
+        let button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kel-copy-button';
+        button.setAttribute('data-kel-copy', '1');
+        button.setAttribute('aria-label', 'Copy code');
+        var copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+        var checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        button.innerHTML = copyIcon;
+        button.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var text = code.innerText || code.textContent || '';
+          if (text.length > 0 && text.charCodeAt(text.length - 1) === 10) {
+            text = text.slice(0, -1);
+          }
+          // Web direct copy; native keeps ReactNativeWebView as the path to
+          // expo-clipboard in the host.
+          if (!window.ReactNativeWebView && navigator.clipboard) {
+            navigator.clipboard.writeText(text).catch(function () {});
+          }
+          post({ type: 'copyCode', text: text });
+          button.innerHTML = checkIcon;
+          button.setAttribute('aria-label', 'Code copied');
+          button.classList.add('is-copied');
+          setTimeout(function () {
+            button.innerHTML = copyIcon;
+            button.setAttribute('aria-label', 'Copy code');
+            button.classList.remove('is-copied');
+          }, 1400);
+        });
+        pre.style.position = 'relative';
+        pre.appendChild(button);
+      }
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', attach);
+    } else {
+      attach();
+    }
+    // Documents can be replaced after the first parse (live reloads, plugin
+    // content). Re-scan without duplicating existing buttons.
+    setTimeout(attach, 0);
+    setTimeout(attach, 250);
+    if (window.MutationObserver && root) {
+      new MutationObserver(attach).observe(root, { childList: true, subtree: true });
+    }
+  })();
 
   // The document lives in an iframe on Web, so its touch events never reach
   // the React parent responder. Reserve inward swipes from the iframe edges for
@@ -96,7 +163,7 @@ const BRIDGE_SCRIPT = `
         'top:' + (rect.top + window.scrollY) + 'px;' +
         'width:' + rect.width + 'px;' +
         'height:' + rect.height + 'px;' +
-        'background:rgba(250,204,21,.34);border-radius:3px;' +
+        'background:rgba(250,204,21,.45);border-radius:3px;' +
         'box-shadow:0 0 0 1px rgba(234,179,8,.2) inset;';
       document.body.appendChild(el);
       marks.push(el);
@@ -134,7 +201,6 @@ const BRIDGE_SCRIPT = `
       var blockIds = [];
       if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
         lastRange = sel.getRangeAt(0).cloneRange();
-        drawSelection(lastRange);
         blockIds = collectBlockIds(lastRange);
       } else {
         clearOverlayMarks();
@@ -146,7 +212,6 @@ const BRIDGE_SCRIPT = `
   var scrollTimer = null;
   window.addEventListener('scroll', function () {
     if (scrollTimer) clearTimeout(scrollTimer);
-    if (marks.length > 0 && lastRange) drawSelection(lastRange);
     scrollTimer = setTimeout(function () {
       post({ type: 'scroll', offset: window.scrollY || window.pageYOffset || 0 });
     }, 150);
@@ -168,12 +233,22 @@ const BRIDGE_SCRIPT = `
     }
 
     var link = event.target && event.target.closest && event.target.closest('a[href]');
-    if (link && /^https?:/i.test(link.href)) {
-      event.preventDefault();
-      if (window.ReactNativeWebView) {
-        post({ type: 'external', url: link.href });
-      } else {
-        window.open(link.href, '_blank', 'noopener,noreferrer');
+    if (link) {
+      var href = link.getAttribute('href') || '';
+      var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href);
+      var isExternal = !!scheme && scheme[1].toLowerCase() !== 'file';
+      if (isExternal) {
+        event.preventDefault();
+        if (window.ReactNativeWebView) {
+          post({ type: 'external', url: link.href });
+        } else {
+          window.open(link.href, '_blank', 'noopener,noreferrer');
+        }
+      } else if (href && href.charAt(0) !== '#') {
+        // Relative / workspace / file: paths are opened by the host, which
+        // knows the current document path and resolves against it.
+        event.preventDefault();
+        post({ type: 'openFile', href: href });
       }
     }
   });
@@ -196,7 +271,6 @@ const BRIDGE_SCRIPT = `
 
   function restoreScroll(offset) {
     window.scrollTo(0, offset || 0);
-    if (marks.length > 0 && lastRange) drawSelection(lastRange);
   }
 
   function scrollToHeading(index) {
@@ -339,12 +413,13 @@ const BRIDGE_SCRIPT = `
 })();
 `;
 
-export function buildSharedDocumentHtml(contentHtml: string): string {
+export function buildSharedDocumentHtml(contentHtml: string, dark = false): string {
   return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="kel-shell" content="${SHARED_DOCUMENT_SHELL_VERSION}" />
   <style>
     html, body { margin: 0; padding: 0; background: #fafafa; -webkit-text-size-adjust: 100%; }
     body {
@@ -373,6 +448,7 @@ export function buildSharedDocumentHtml(contentHtml: string): string {
       text-align: center;
     }
     ${EDITOR_DOC_CSS}
+    ${dark ? EDITOR_DOC_DARK_CSS : ""}
   </style>
 </head>
 <body>

@@ -22,6 +22,7 @@ import {
 import type { BackendAttachment } from "../backend";
 import { useConnectionStore } from "../stores/connection-store";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
 
 /**
@@ -30,13 +31,14 @@ import { isWeb } from "../constants/platform";
  * conversation it belongs to rather than as a generic prompt.
  */
 export function useComposerPlaceholder(): string {
+  const { t } = useI18n();
   const name = useConnectionStore((state) => {
     const saved = state.savedConnections.find(
       (entry) => entry.id === state.activeConnectionId,
     );
     return saved?.alias?.trim() ?? "";
   });
-  return name ? `Talk to ${name}…` : "Talk to Clacko…";
+  return name ? t("chat.talkTo", { name }) : t("chat.talkToClacko");
 }
 
 export interface PendingImage {
@@ -69,6 +71,7 @@ export async function pickImageAttachment(): Promise<PendingImage | null> {
 
 /** Images waiting to be sent from one composer. */
 export function usePendingImages() {
+  const { t } = useI18n();
   const [images, setImages] = useState<PendingImage[]>([]);
   const [picking, setPicking] = useState(false);
 
@@ -79,7 +82,7 @@ export function usePendingImages() {
       const image = await pickImageAttachment();
       if (image) setImages((prev) => [...prev, image]);
     } catch {
-      Alert.alert("Could not attach image", "The image could not be read. Try another one.");
+      Alert.alert(t("composer.couldNotAttach"), t("composer.couldNotAttachBody"));
     } finally {
       setPicking(false);
     }
@@ -145,6 +148,7 @@ export function ComposerField({
   onStop,
   stopVisible = false,
 }: ComposerFieldProps) {
+  const { t } = useI18n();
   const disabled = sendDisabled ?? (!value.trim() && images.length === 0);
 
   // The field grows with the text up to three lines, then scrolls inside the
@@ -196,7 +200,7 @@ export function ComposerField({
                   setViewerIndex(index);
                 }}
                 accessibilityRole="imagebutton"
-                accessibilityLabel={`Open image ${index + 1} of ${images.length}`}
+                accessibilityLabel={t("composer.openImage", { index: index + 1, count: images.length })}
               >
                 <Image source={{ uri: image.uri }} style={styles.attachmentThumb} />
               </Pressable>
@@ -207,7 +211,7 @@ export function ComposerField({
                   onRemoveImage(image.id);
                 }}
                 hitSlop={8}
-                accessibilityLabel="Remove image"
+                accessibilityLabel={t("composer.removeImage")}
               >
                 <Text style={styles.attachmentRemoveText}>×</Text>
               </TouchableOpacity>
@@ -234,7 +238,7 @@ export function ComposerField({
               }}
               disabled={pickingImage || !editable}
               hitSlop={8}
-              accessibilityLabel="Attach image"
+              accessibilityLabel={t("composer.attachImage")}
             >
               <Icon name="image" size={17} color={THEME.colors.textSecondary} />
             </TouchableOpacity>
@@ -281,7 +285,7 @@ export function ComposerField({
               <Icon
                 name="send"
                 size={variant === "embedded" ? COMPACT_COMPOSER_ICON_SIZE : 16}
-                color={disabled ? THEME.colors.textMuted : "#ffffff"}
+                color={disabled ? THEME.colors.textMuted : THEME.colors.onPrimary}
               />
             </View>
           </PressableRow>
@@ -302,7 +306,7 @@ export function ComposerField({
             style={[styles.cancelButton, variant === "embedded" && styles.cancelButtonEmbedded]}
             onPress={onStop}
             hitSlop={6}
-            accessibilityLabel="Stop generating"
+            accessibilityLabel={t("composer.stopGenerating")}
           >
             <Icon name="stop" size={16} color={THEME.colors.error} />
           </TouchableOpacity>
@@ -385,7 +389,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   sendDisabled: {
-    backgroundColor: "rgba(24,24,27,0.06)",
+    backgroundColor: THEME.colors.ripple,
   },
   secondaryAction: {
     height: 32,
@@ -441,10 +445,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(15,23,42,0.82)",
+    backgroundColor: THEME.colors.overlayStrong,
   },
   attachmentRemoveText: {
-    color: "#ffffff",
+    color: THEME.colors.onPrimary,
     fontSize: 15,
     lineHeight: 15,
     fontWeight: "600",

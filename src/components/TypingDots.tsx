@@ -9,7 +9,7 @@ const GAP = 2;
 const SIDE_OFFSET = DOT + GAP;
 
 /** The three-dot "composing" indicator shared by the banner and activity rows. */
-export function TypingDots({ color = THEME.colors.textSecondary }: { color?: string }) {
+export function TypingDots({ color = THEME.colors.textSecondary }: { color?: import("react-native").ColorValue }) {
   const phase = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export function ActivityDot({
   color = THEME.colors.textSecondary,
 }: {
   running: boolean;
-  color?: string;
+  color?: import("react-native").ColorValue;
 }) {
   const expand = useRef(new Animated.Value(running ? 1 : 0)).current;
   const phase = useRef(new Animated.Value(0)).current;

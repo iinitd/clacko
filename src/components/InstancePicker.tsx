@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
+    backgroundColor: THEME.colors.overlay,
     justifyContent: "center",
     alignItems: "center",
     padding: THEME.spacing.lg,
@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 420,
     maxHeight: "70%",
-    backgroundColor: "#fff",
+    backgroundColor: THEME.colors.onPrimary,
     borderRadius: THEME.radii.lg,
     padding: THEME.spacing.lg,
     gap: THEME.spacing.sm,

@@ -22,6 +22,7 @@ import { useSessionStore } from "../stores/session-store";
 import { PressableRow } from "../components/PressableRow";
 import { Icon } from "../components/Icon";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 type Props = ComponentProps<typeof EditorView>;
 
@@ -30,6 +31,7 @@ const DEFAULT_PLUGIN_ID = "markdown";
 export const ContentPreview = memo(function ContentPreview(
   props: Props & { hideHeader?: boolean },
 ) {
+  const { t } = useI18n();
   const activePluginId = useContentStore((state) => state.active.pluginId);
   const isStreaming = useSessionStore((state) => state.isStreaming);
   const plugin = getPlugin(activePluginId) ?? getPlugin(DEFAULT_PLUGIN_ID);
@@ -45,7 +47,7 @@ export const ContentPreview = memo(function ContentPreview(
             pressedStyle={styles.headerActionPressed}
             onPressIn={props.onRequestFiles}
             hitSlop={8}
-            accessibilityLabel="Open files"
+            accessibilityLabel={t("chat.openFiles")}
             haptic="light"
           >
             <View style={styles.headerActionInner}>
@@ -58,7 +60,7 @@ export const ContentPreview = memo(function ContentPreview(
 
         <View style={styles.headerCenter} pointerEvents="none">
           <Text style={styles.headerTitle} numberOfLines={1}>
-            {plugin?.title ?? "Document"}
+            {plugin?.title ?? t("content.file")}
           </Text>
         </View>
 
@@ -68,7 +70,7 @@ export const ContentPreview = memo(function ContentPreview(
             pressedStyle={styles.headerActionPressed}
             onPressIn={props.onRequestAgent}
             hitSlop={8}
-            accessibilityLabel="Open agent chat"
+            accessibilityLabel={t("chat.openAgentChat")}
             haptic="light"
           >
             <View style={styles.headerActionInner}>
@@ -108,7 +110,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: THEME.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    borderBottomColor: THEME.colors.borderSoft,
     zIndex: 30,
   },
   headerSide: {
@@ -123,7 +125,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   headerActionPressed: {
-    backgroundColor: "rgba(15, 23, 42, 0.05)",
+    backgroundColor: THEME.colors.pressed,
   },
   headerActionInner: {
     width: 40,

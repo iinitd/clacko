@@ -43,6 +43,6 @@ export const COMPACT_COMPOSER_STYLES = StyleSheet.create({
     justifyContent: "center",
   },
   sendDisabled: {
-    backgroundColor: "rgba(24,24,27,0.06)",
+    backgroundColor: THEME.colors.ripple,
   },
 });

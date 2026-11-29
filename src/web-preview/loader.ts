@@ -24,7 +24,7 @@ function normalizeRelativePath(path: string): string {
 }
 
 // Resolve a reference (href/src/url) against the referrer's own path. The result
-// is kept within the project root (rootPath); refs that would pop above it
+// is kept within the workspace root (rootPath); refs that would pop above it
 // return null. This is how sibling-to-preview files (assets/, data/, ...) get
 // pulled in.
 function resolveRefWithinRoot(ref: string, sourcePathWithinRoot: string): string | null {
@@ -175,7 +175,7 @@ export async function loadWebPreview(
   if (!entry?.text) throw new Error("preview/index.html is missing or is not text");
 
   // Lazily pull in anything the preview references outside preview/ but inside
-  // the project root (e.g. ../assets/foo.png). We walk the dependency graph of
+  // the workspace root (e.g. ../assets/foo.png). We walk the dependency graph of
   // HTML/CSS text files; JS parsing is deliberately skipped to keep the loader
   // predictable — scripts can still runtime-fetch via the bridge.
   const scanned = new Set<string>([ENTRY_PATH_WITHIN_ROOT]);

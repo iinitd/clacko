@@ -1,6 +1,6 @@
 import { WEB_PREVIEW_DIRECTORY, WEB_PREVIEW_ENTRY, type WebPreviewSnapshot } from "./types";
 
-// All file paths in `snapshot.files` are relative to the project root
+// All file paths in `snapshot.files` are relative to the workspace root
 // (snapshot.rootPath), not to preview/. The entry html lives at
 // `preview/index.html` within that root.
 const ENTRY_PATH_WITHIN_ROOT = `${WEB_PREVIEW_DIRECTORY}/${WEB_PREVIEW_ENTRY}`;

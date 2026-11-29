@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "./Icon";
 import { PressableRow } from "./PressableRow";
 import { THEME } from "../styles/theme";
+import { t } from "../i18n";
 
 /**
  * A full-screen look at message images. Tapping a thumbnail in a bubble opens
@@ -80,7 +81,7 @@ export function ImageViewer({
               style={[styles.page, { width, height }]}
               onPress={onClose}
               accessibilityRole="imagebutton"
-              accessibilityLabel="Close image"
+              accessibilityLabel={t("common.closeImage")}
             >
               <Image source={{ uri: item }} style={styles.image} resizeMode="contain" />
             </Pressable>
@@ -93,9 +94,9 @@ export function ImageViewer({
           scale={false}
           onPress={onClose}
           accessibilityRole="button"
-          accessibilityLabel="Close image"
+          accessibilityLabel={t("common.closeImage")}
         >
-          <Icon name="close" size={18} color="#fff" />
+          <Icon name="close" size={18} color={THEME.colors.textOnImage} />
         </PressableRow>
 
         {images.length > 1 ? (
@@ -111,7 +112,7 @@ export function ImageViewer({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "#000",
+    backgroundColor: THEME.colors.imageBackdrop,
   },
   page: {
     alignItems: "center",
@@ -129,7 +130,7 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.16)",
+    backgroundColor: THEME.colors.imageControl,
   },
   counter: {
     position: "absolute",
@@ -137,8 +138,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.16)",
-    color: "#fff",
+    backgroundColor: THEME.colors.imageControl,
+    color: THEME.colors.textOnImage,
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },

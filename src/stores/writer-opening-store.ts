@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import { useConnectionStore } from "./connection-store";
 import { useBackendCatalogStore, type BackendCatalogEntry } from "./backend-catalog-store";
-import { hiddenProjectKey, usePreferencesStore } from "./preferences-store";
+import { hiddenWorkspaceKey, usePreferencesStore } from "./preferences-store";
 import { useProvidersStore } from "./providers-store";
 import { isSessionRestoreSuperseded, useSessionStore } from "./session-store";
 import { normalizeWorkspaceCwd, workspaceSessionKey } from "./workspace-session-key";
-import { groupDirectoryProjects } from "../editor/directory-projects";
+import { groupDirectoryWorkspaces } from "../editor/directory-workspaces";
 import { measureStartupTrace, noteStartupTrace } from "../utils/startup-trace";
 import { showToast } from "../components/Toast";
 
@@ -50,7 +50,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
     const previousConnectionId = useConnectionStore.getState().activeConnectionId;
     const previousCwd = useSessionStore.getState().cwd;
     // Publish before activation resets agentId, so the writer cannot auto-open
-    // a remembered project in the middle of an explicit selection.
+    // a remembered workspace in the middle of an explicit selection.
     set({ opening: true, error: null, target });
     const operation = queue.then(async () => {
       let activeClient = useConnectionStore.getState().client;
@@ -68,10 +68,10 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
         checkCurrent();
         const session = useSessionStore.getState();
         const preferences = usePreferencesStore.getState();
-        if (!session.agentId || !session.cwd) throw new Error("Could not open this project.");
-        // Opening a project is an explicit "I want this one", so it comes back
+        if (!session.agentId || !session.cwd) throw new Error("Could not open this workspace.");
+        // Opening a workspace is an explicit "I want this one", so it comes back
         // to the list even if the user removed it earlier.
-        if (target.connectionId) preferences.showProject(target.connectionId, session.cwd);
+        if (target.connectionId) preferences.showWorkspace(target.connectionId, session.cwd);
         preferences.setLastCwd(session.cwd);
         preferences.setLastWorkspaceId(session.workspaceId);
         preferences.setLastProvider(session.provider);
@@ -130,16 +130,16 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           entry.connectionId === target.connectionId && entry.sessionsLoaded && !entry.sessionsError) : undefined;
         let source = cached ?? await loadCatalog();
         if (!target.cwd) {
-          const projects = groupDirectoryProjects(source.workspaces, source.sessions)
+          const workspaces = groupDirectoryWorkspaces(source.workspaces, source.sessions)
             .filter((entry) => !target.connectionId ||
-              !usePreferencesStore.getState().hiddenProjects[hiddenProjectKey(target.connectionId, entry.cwd)]);
-          const project = projects.find((entry) => entry.cwd === normalizeWorkspaceCwd(cwd))
-            ?? projects.find((entry) => workspaceId && entry.workspaceIds.includes(workspaceId))
-            ?? projects[0];
-          if (!project) throw new Error(source.workspacesError ?? "No project is available to open.");
-          cwd = project.cwd;
-          workspaceId = project.id;
-          noteStartupTrace("opening default project", { cwd, workspaceId });
+              !usePreferencesStore.getState().hiddenWorkspaces[hiddenWorkspaceKey(target.connectionId, entry.cwd)]);
+          const workspace = workspaces.find((entry) => entry.cwd === normalizeWorkspaceCwd(cwd))
+            ?? workspaces.find((entry) => workspaceId && entry.workspaceIds.includes(workspaceId))
+            ?? workspaces[0];
+          if (!workspace) throw new Error(source.workspacesError ?? "No workspace is available to open.");
+          cwd = workspace.cwd;
+          workspaceId = workspace.id;
+          noteStartupTrace("opening default workspace", { cwd, workspaceId });
         }
         const missingIds = new Set<string>();
         const restoreCandidates = async () => {
@@ -176,7 +176,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           checkCurrent();
         }
         if (source.sessions.some(({ agent }) => !agent.archivedAt && normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(cwd))) {
-          throw new Error("The session list is out of date. Try again to open this project.");
+          throw new Error("The session list is out of date. Try again to open this workspace.");
         }
         await useProvidersStore.getState().loadProviders({ force: true, cwd });
         checkCurrent();
@@ -185,7 +185,21 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
         const prefs = usePreferencesStore.getState();
         const usable = providers.entries.filter((entry) => entry.available);
         const chosen = usable.find((entry) => entry.provider === prefs.lastProvider) ?? usable[0];
-        if (!chosen) throw new Error("No AI provider is available to open this project.");
+        if (!chosen) {
+          // The local workspace is usable without a model API; it still opens
+          // files and existing sessions, with chat disabled.
+          const connectionState = useConnectionStore.getState();
+          const saved = connectionState.savedConnections.find(
+            (entry) => entry.id === connectionState.activeConnectionId,
+          );
+          if (saved?.mode !== "local") {
+            throw new Error("No AI provider is available to open this workspace.");
+          }
+          await useSessionStore.getState().createAgent("local-0", cwd, "", {
+            workspaceId: workspaceId ?? undefined,
+          });
+          return finish();
+        }
         const model = chosen.models.some((entry) => entry.id === prefs.lastModel)
           ? prefs.lastModel : chosen.models.find((entry) => entry.isDefault)?.id;
         await useSessionStore.getState().createAgent(chosen.provider, cwd, "", {
@@ -198,7 +212,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           showToast(error.message);
           return false;
         }
-        set({ error: error instanceof Error ? error.message : "Could not open project." });
+        set({ error: error instanceof Error ? error.message : "Could not open workspace." });
         return false;
       } finally {
         if (generation === requestGeneration) set({ opening: false });

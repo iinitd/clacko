@@ -1,0 +1,1073 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOpenAI } from "@ai-sdk/openai";
+import { stepCountIs, streamText, type ModelMessage } from "ai";
+import {
+  getInfoAsync,
+  makeDirectoryAsync,
+  readAsStringAsync,
+  readDirectoryAsync,
+  writeAsStringAsync,
+} from "expo-file-system/legacy";
+import type {
+  AgentModelDefinition,
+  BackendAgent,
+  BackendAgentEntry,
+  BackendAgentStreamMessage,
+  BackendAgentTimeline,
+  BackendAgentUpdateMessage,
+  BackendAgentsResult,
+  BackendAttachment,
+  BackendDirectory,
+  BackendFile,
+  BackendPermissionRequestMessage,
+  BackendPermissionResponse,
+  BackendProvidersSnapshot,
+  BackendTimelineEntry,
+  BackendTimelineItem,
+  BackendUsage,
+  BackendWorkspacesResult,
+  ConnectionState,
+  CreateAgentOptions,
+  FetchAgentTimelineOptions,
+  FetchAgentsOptions,
+  WriterBackend,
+} from "../types";
+import {
+  ensureLocalWorkspace,
+  listLocalDirectory,
+  makeLocalDirectory,
+  moveLocalEntry,
+  trashLocalEntry,
+  localRelativeCwd,
+  localWorkspaceRoot,
+  normalizeLocalCwd,
+  readLocalFile,
+  resolveLocalRelativeCwd,
+} from "./files";
+import { readLocalMemory } from "./memory";
+import { appDataRoot } from "../../storage/app-paths";
+import { usePreferencesStore } from "../../stores/preferences-store";
+import { resolveLocalProviderProfile } from "./profiles";
+import { anthropicBaseUrl, isClaudeModel, isDirectDeepSeekBase } from "./anthropic";
+import { createLocalTools } from "./tools";
+
+export interface LocalProviderOptions {
+  apiKey: string;
+  /** OpenAI-compatible endpoint, e.g. a proxy or a local gateway. */
+  baseUrl?: string;
+  label?: string;
+}
+
+export interface LocalHarnessOptions {
+  providers?: LocalProviderOptions[];
+  searchApiKey?: string;
+}
+
+interface LocalSession {
+  agent: BackendAgent;
+  systemPrompt: string;
+  messages: ModelMessage[];
+  entries: BackendTimelineEntry[];
+  epoch: string;
+  seq: number;
+  controller: AbortController | null;
+}
+
+interface PersistedLocalSession {
+  version: 1;
+  agent: BackendAgent;
+  systemPrompt: string;
+  messages: ModelMessage[];
+  entries: BackendTimelineEntry[];
+  epoch: string;
+  seq: number;
+}
+
+const DEFAULT_MODEL = "gpt-4.1-mini";
+// The transcript may be very long; only a recent slice is sent to the model.
+// The full history stays in the session for the UI.
+const MODEL_CONTEXT_MAX_MESSAGES = 80;
+const MODEL_CONTEXT_MAX_CHARS = 220_000;
+
+function recentMessages(messages: ModelMessage[]): ModelMessage[] {
+  const size = (message: ModelMessage) =>
+    typeof message.content === "string"
+      ? message.content.length
+      : JSON.stringify(message.content).length;
+  if (messages.length <= MODEL_CONTEXT_MAX_MESSAGES) {
+    const total = messages.reduce((sum, message) => sum + size(message), 0);
+    if (total <= MODEL_CONTEXT_MAX_CHARS) return messages;
+  }
+  let chars = 0;
+  let start = messages.length;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    chars += size(message);
+    start = index;
+    if (messages.length - index >= MODEL_CONTEXT_MAX_MESSAGES || chars >= MODEL_CONTEXT_MAX_CHARS) break;
+  }
+  // Start on a user turn so a tool call and its result stay together.
+  while (start < messages.length && messages[start]?.role !== "user") start += 1;
+  if (start >= messages.length) start = Math.max(0, messages.length - 1);
+  return messages.slice(start);
+}
+
+type ModelProtocol = "chat-completions" | "responses" | "messages";
+
+interface RawModelEntry {
+  id?: string;
+  recommended_api?: string;
+  api?: Partial<Record<ModelProtocol, {
+    base_url?: string;
+    capabilities?: { tools?: { search?: boolean } };
+  }>>;
+  capabilities?: {
+    reasoning?: {
+      supported?: boolean;
+      toggle?: boolean;
+      effort?: string[];
+    };
+  };
+}
+
+/** Thinking controls advertised by a model entry. */
+function readReasoning(entry: RawModelEntry): AgentModelDefinition["reasoning"] {
+  const reasoning = entry.capabilities?.reasoning;
+  if (reasoning?.supported) {
+    return {
+      supported: true,
+      toggle: reasoning.toggle !== false,
+      efforts: reasoning.effort ?? [],
+    };
+  }
+  // DeepSeek's OpenAI-shaped model list carries no capability metadata, but its
+  // Anthropic endpoint accepts thinking for these ids.
+  if (/^deepseek[-.]/i.test(entry.id?.trim() ?? "")) {
+    return { supported: true, toggle: true, efforts: [] };
+  }
+  return undefined;
+}
+
+/** Read the native protocol and hosted-search capability from a model entry. */
+function readModelRoute(entry: RawModelEntry): {
+  protocol: ModelProtocol;
+  apiBaseUrl?: string;
+  supportsSearch: boolean;
+} {
+  const api = entry.api ?? {};
+  const available = (["messages", "responses", "chat-completions"] as const)
+    .filter((protocol) => api[protocol]);
+  const recommended = entry.recommended_api;
+  const protocol = recommended && api[recommended as ModelProtocol]
+    ? recommended as ModelProtocol
+    : available[0] ?? "chat-completions";
+  const info = api[protocol];
+  return {
+    protocol,
+    apiBaseUrl: typeof info?.base_url === "string" ? info.base_url : undefined,
+    supportsSearch: info?.capabilities?.tools?.search === true,
+  };
+}
+const MAX_STEPS = 16;
+
+const SYSTEM_PROMPT = `You are a writing and coding assistant inside Clacko, a local workspace on the user's device.
+
+Work in the local workspace with the tools you have:
+- read_file, write_file, edit_file, move_file, copy_file, list_directory, grep
+- remember for durable memory
+- web_search and fetch_url for current facts and references
+
+Rules:
+- Read a file before editing it.
+- Prefer edit_file for surgical changes and write_file for new or fully rewritten files.
+- Paths are relative to the workspace root.
+- When you use web_search, cite the source URLs in your answer.
+- Keep edits focused; do not rewrite unrelated text.
+- If a tool fails, explain the failure and continue with the information you have.
+- Use remember for stable preferences, decisions and facts worth carrying into later sessions.`;
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function uniqueId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function toolDetail(input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const record = input as Record<string, unknown>;
+  for (const key of ["command", "cmd", "path", "filePath", "file", "pattern", "query", "url", "description"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function usageFrom(total: {
+  inputTokens?: number;
+  outputTokens?: number;
+  inputTokenDetails?: { cacheReadTokens?: number };
+}): BackendUsage | undefined {
+  if (total.inputTokens === undefined && total.outputTokens === undefined) return undefined;
+  return {
+    inputTokens: total.inputTokens,
+    outputTokens: total.outputTokens,
+    cachedTokens: total.inputTokenDetails?.cacheReadTokens,
+  };
+}
+
+/** Rebuild a readable transcript from the model history when entries were truncated. */
+function entriesFromMessages(messages: ModelMessage[]): BackendTimelineEntry[] {
+  const entries: BackendTimelineEntry[] = [];
+  const timestamp = new Date().toISOString();
+  let seq = 0;
+  const push = (item: BackendTimelineItem) => {
+    seq += 1;
+    entries.push({
+      item,
+      timestamp,
+      seqStart: seq,
+      seqEnd: seq,
+      sourceSeqRanges: [{ startSeq: seq, endSeq: seq }],
+    });
+  };
+  for (const message of messages) {
+    const parts = Array.isArray(message.content)
+      ? message.content as Array<Record<string, unknown>>
+      : [];
+    if (message.role === "user") {
+      const text = typeof message.content === "string"
+        ? message.content
+        : parts.filter((part) => part.type === "text")
+            .map((part) => String(part.text ?? ""))
+            .join("");
+      if (text.trim()) push({ type: "user_message", text });
+    } else if (message.role === "assistant") {
+      for (const part of parts) {
+        if (part.type === "reasoning" && typeof part.text === "string" && part.text) {
+          push({ type: "reasoning", text: part.text });
+        } else if (part.type === "text" && typeof part.text === "string" && part.text) {
+          push({ type: "assistant_message", text: part.text });
+        } else if (part.type === "tool-call" && typeof part.toolName === "string") {
+          push({
+            type: "tool_call",
+            callId: typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+            name: part.toolName,
+            status: "running",
+            input: part.input,
+            detail: toolDetail(part.input),
+          });
+        }
+      }
+    } else if (message.role === "tool") {
+      for (const part of parts) {
+        if (part.type === "tool-result" && typeof part.toolName === "string") {
+          push({
+            type: "tool_call",
+            callId: typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+            name: part.toolName,
+            status: "completed",
+            input: part.input,
+            detail: toolDetail(part.input),
+          });
+        }
+      }
+    }
+  }
+  return entries;
+}
+
+/** Fold legacy per-delta entries into one entry per streamed message. */
+function coalesceTimelineEntries(entries: BackendTimelineEntry[]): BackendTimelineEntry[] {
+  const out: BackendTimelineEntry[] = [];
+  for (const entry of entries) {
+    const last = out[out.length - 1];
+    const item = entry.item;
+    const sameAssistant = last &&
+      item.type === "assistant_message" &&
+      last.item.type === "assistant_message" &&
+      !item.replace &&
+      !last.item.replace &&
+      item.messageId !== undefined &&
+      item.messageId === last.item.messageId;
+    const sameReasoning = last && item.type === "reasoning" && last.item.type === "reasoning";
+    if (sameAssistant && last && last.item.type === "assistant_message") {
+      last.item = { ...last.item, text: last.item.text + item.text };
+      last.timestamp = entry.timestamp;
+      last.seqEnd = entry.seqEnd;
+      last.sourceSeqRanges = [{ startSeq: last.seqStart, endSeq: entry.seqEnd }];
+    } else if (sameReasoning && last && last.item.type === "reasoning") {
+      last.item = { ...last.item, text: last.item.text + item.text };
+      last.timestamp = entry.timestamp;
+      last.seqEnd = entry.seqEnd;
+      last.sourceSeqRanges = [{ startSeq: last.seqStart, endSeq: entry.seqEnd }];
+    } else {
+      out.push({ ...entry });
+    }
+  }
+  return out;
+}
+
+export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterBackend {
+  let state: ConnectionState = { status: "idle" };
+  let root = "";
+  let closed = false;
+  const providerModelCache = new Map<string, { at: number; models: AgentModelDefinition[] }>();
+  const sessions = new Map<string, LocalSession>();
+  const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const sessionDirectory = () => `${appDataRoot()}/sessions`;
+  const sessionFile = (agentId: string) => `${sessionDirectory()}/${agentId}.json`;
+
+  const persistSession = async (session: LocalSession): Promise<void> => {
+    if (!root) return;
+    try {
+      const directory = sessionDirectory();
+      const info = await getInfoAsync(directory);
+      if (!info.exists) await makeDirectoryAsync(directory, { intermediates: true });
+      const payload: PersistedLocalSession = {
+        version: 1,
+        // Persist the workspace location relative to Documents so the file stays
+        // portable if the app container moves.
+        agent: { ...session.agent, cwd: localRelativeCwd(session.agent.cwd) },
+        systemPrompt: session.systemPrompt,
+        messages: session.messages,
+        entries: session.entries,
+        epoch: session.epoch,
+        seq: session.seq,
+      };
+      await writeAsStringAsync(sessionFile(session.agent.id), JSON.stringify(payload));
+    } catch {
+      // Session persistence is best-effort; the live session stays usable.
+    }
+  };
+
+  const scheduleSave = (session: LocalSession): void => {
+    if (!root) return;
+    const existing = saveTimers.get(session.agent.id);
+    if (existing) clearTimeout(existing);
+    saveTimers.set(session.agent.id, setTimeout(() => {
+      saveTimers.delete(session.agent.id);
+      void persistSession(session);
+    }, 500));
+  };
+
+  const loadPersistedSessions = async (): Promise<void> => {
+    if (!root) return;
+    const directory = sessionDirectory();
+    const info = await getInfoAsync(directory).catch(() => ({ exists: false } as const));
+    if (!info.exists) return;
+    const names = await readDirectoryAsync(directory).catch(() => []);
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      try {
+        const raw = await readAsStringAsync(`${directory}/${name}`);
+        const parsed = JSON.parse(raw) as Partial<PersistedLocalSession>;
+        if (parsed.version !== 1 || !parsed.agent?.id || !Array.isArray(parsed.entries)) continue;
+        if (sessions.has(parsed.agent.id)) continue;
+        // Sessions saved before multi-key local support carry the old "local"
+        // provider id; point them at the first configured provider.
+        const providerId = providers.some((entry) => entry.id === parsed.agent!.provider)
+          ? parsed.agent.provider
+          : providers[0]?.id ?? "local-0";
+        sessions.set(parsed.agent.id, {
+          agent: {
+            ...parsed.agent,
+            cwd: resolveLocalRelativeCwd(parsed.agent.cwd),
+            provider: providerId,
+            status: parsed.agent.status === "running" ? "idle" : parsed.agent.status,
+          },
+          systemPrompt: parsed.systemPrompt || SYSTEM_PROMPT,
+          messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+          entries: (() => {
+            const stored = coalesceTimelineEntries(parsed.entries);
+            const messages = Array.isArray(parsed.messages) ? parsed.messages : [];
+            const rebuilt = entriesFromMessages(messages);
+            const userMessages = (list: BackendTimelineEntry[]) =>
+              list.filter((entry) => entry.item.type === "user_message").length;
+            // The UI entries used to be capped while the model history was not.
+            // If the model remembers more turns than the transcript shows,
+            // rebuild the transcript from the history so nothing stays missing.
+            return rebuilt.length > 0 && userMessages(rebuilt) > userMessages(stored)
+              ? rebuilt
+              : stored;
+          })(),
+          epoch: parsed.epoch || uniqueId("local-epoch"),
+          seq: typeof parsed.seq === "number" ? parsed.seq : parsed.entries.length,
+          controller: null,
+        });
+      } catch {
+        // Ignore a corrupt/partial session file.
+      }
+    }
+    console.log("[local] sessions restored", { count: sessions.size });
+  };
+
+  const statusListeners = new Set<(state: ConnectionState) => void>();
+  const streamListeners = new Set<(message: BackendAgentStreamMessage) => void>();
+  const updateListeners = new Set<(message: BackendAgentUpdateMessage) => void>();
+  const permissionListeners = new Set<(message: BackendPermissionRequestMessage) => void>();
+
+  const publishStatus = (next: ConnectionState) => {
+    state = next;
+    for (const listener of statusListeners) {
+      try { listener(next); } catch { /* isolated */ }
+    }
+  };
+
+  const publishAgent = (session: LocalSession) => {
+    scheduleSave(session);
+    for (const listener of updateListeners) {
+      try { listener({ agentId: session.agent.id, agent: session.agent }); } catch { /* isolated */ }
+    }
+  };
+
+  const emit = (session: LocalSession, item: BackendTimelineItem) => {
+    session.seq += 1;
+    const seq = session.seq;
+    // Streaming text and reasoning arrive as one item per delta. Storing every
+    // delta as its own entry filled the 800-entry cap within a few replies and
+    // evicted older messages, which looked like history being wiped. Merge
+    // consecutive deltas of the same kind into one entry; listeners still
+    // receive the individual delta for live rendering.
+    const last = session.entries[session.entries.length - 1];
+    const mergeable =
+      last !== undefined &&
+      ((item.type === "assistant_message" &&
+        last.item.type === "assistant_message" &&
+        !item.replace &&
+        !last.item.replace &&
+        item.messageId !== undefined &&
+        item.messageId === last.item.messageId) ||
+        (item.type === "reasoning" && last.item.type === "reasoning"));
+    if (mergeable && last) {
+      if (item.type === "assistant_message" && last.item.type === "assistant_message") {
+        last.item = { ...last.item, text: last.item.text + item.text };
+      } else if (item.type === "reasoning" && last.item.type === "reasoning") {
+        last.item = { ...last.item, text: last.item.text + item.text };
+      }
+      last.timestamp = now();
+      last.seqEnd = seq;
+      last.sourceSeqRanges = [{ startSeq: last.seqStart, endSeq: seq }];
+    } else {
+      session.entries.push({
+        item,
+        timestamp: now(),
+        seqStart: seq,
+        seqEnd: seq,
+        sourceSeqRanges: [{ startSeq: seq, endSeq: seq }],
+      });
+    }
+    scheduleSave(session);
+    for (const listener of streamListeners) {
+      try {
+        listener({
+          agentId: session.agent.id,
+          event: { type: "timeline", item },
+          seq,
+          epoch: session.epoch,
+        });
+      } catch { /* isolated */ }
+    }
+  };
+
+  const emitEvent = (session: LocalSession, event: BackendAgentStreamMessage["event"]) => {
+    for (const listener of streamListeners) {
+      try {
+        listener({ agentId: session.agent.id, event, seq: session.seq, epoch: session.epoch });
+      } catch { /* isolated */ }
+    }
+  };
+
+  const rawProviders: LocalProviderOptions[] = options.providers?.length
+    ? options.providers
+    : [{ apiKey: "", baseUrl: "" }];
+  const providers = rawProviders.map((entry, index) => {
+    const profile = resolveLocalProviderProfile(entry.baseUrl);
+    return {
+      id: `local-${index}`,
+      apiKey: entry.apiKey,
+      baseUrl: entry.baseUrl ?? "",
+      profile,
+      label: entry.label?.trim() || profile.label,
+    };
+  });
+  // Keep duplicate labels distinguishable in the provider picker.
+  {
+    const seen = new Map<string, number>();
+    for (const provider of providers) {
+      const count = (seen.get(provider.label) ?? 0) + 1;
+      seen.set(provider.label, count);
+      if (count > 1) provider.label = `${provider.label} ${count}`;
+    }
+  }
+
+  // Chat is available exactly when at least one enabled key group has a key.
+  const apiEnabled = providers.some((provider) => Boolean(provider.apiKey.trim()));
+  const providerFor = (providerId: string | null | undefined) =>
+    providers.find((entry) => entry.id === providerId) ?? providers[0];
+  const defaultModelFor = (providerId: string | null | undefined) => {
+    const provider = providerFor(providerId);
+    const cached = provider ? providerModelCache.get(provider.id)?.models : undefined;
+    return cached?.find((entry) => entry.isDefault)?.id
+      ?? cached?.[0]?.id
+      ?? DEFAULT_MODEL;
+  };
+
+  const loadModels = async (provider: typeof providers[number]): Promise<AgentModelDefinition[]> => {
+    const configured = DEFAULT_MODEL;
+    const cache = providerModelCache.get(provider.id);
+    if (cache && Date.now() - cache.at < 60_000) return cache.models;
+    if (!provider.apiKey.trim()) {
+      return [{ id: configured, label: configured, provider: provider.id, isDefault: true }];
+    }
+
+    const fallback: AgentModelDefinition[] = [{
+      id: configured,
+      label: configured,
+      provider: provider.id,
+      isDefault: true,
+    }];
+    const candidates = provider.profile.modelUrls(provider.baseUrl);
+    for (const url of candidates) {
+      try {
+        const response = await fetch(url, {
+          headers: {
+            Authorization: `Bearer ${provider.apiKey.trim()}`,
+            ...(provider.profile.modelHeaders?.(`${provider.profile.id}-models`) ?? {}),
+          },
+        });
+        if (!response.ok) continue;
+        const payload = (await response.json()) as { data?: RawModelEntry[] };
+        const byId = new Map<string, RawModelEntry>();
+        for (const entry of payload.data ?? []) {
+          const id = entry.id?.trim();
+          if (id && !byId.has(id)) byId.set(id, entry);
+        }
+        const ids = [...byId.keys()].sort((a, b) => a.localeCompare(b));
+        if (ids.length === 0) continue;
+        const hasConfigured = ids.includes(configured);
+        const models: AgentModelDefinition[] = ids.map((id) => {
+          const route = readModelRoute(byId.get(id)!);
+          const reasoning = readReasoning(byId.get(id)!);
+          // The picker only offers thinking where the run actually applies it:
+          // Messages routes, plus direct DeepSeek (which we force onto Messages).
+          const reasoningApplies = Boolean(reasoning) && (
+            route.protocol === "messages" ||
+            (isDirectDeepSeekBase(provider.baseUrl) && /^deepseek[-.]/i.test(id))
+          );
+          return {
+            id,
+            label: id,
+            provider: provider.id,
+            isDefault: id === configured || (!hasConfigured && id === ids[0]),
+            ...route,
+            ...(reasoningApplies && reasoning ? { reasoning } : {}),
+          };
+        });
+        providerModelCache.set(provider.id, { at: Date.now(), models });
+        console.log("[local] models loaded", { profile: provider.profile.id, count: models.length, source: url });
+        return models;
+      } catch (error) {
+        console.log("[local] models failed", {
+          url,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return fallback;
+  };
+
+  const requireSession = (agentId: string): LocalSession => {
+    const session = sessions.get(agentId);
+    if (!session) throw new Error("This local session no longer exists.");
+    return session;
+  };
+
+  const createSession = (
+    cwd: string,
+    model: string,
+    provider = "local",
+    systemPrompt = SYSTEM_PROMPT,
+  ): LocalSession => {
+    const id = uniqueId("local-session");
+    const timestamp = now();
+    const session: LocalSession = {
+      agent: {
+        id,
+        provider,
+        cwd,
+        model,
+        status: "idle",
+        title: "New session",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      systemPrompt: systemPrompt.trim() || SYSTEM_PROMPT,
+      messages: [],
+      entries: [],
+      epoch: uniqueId("local-epoch"),
+      seq: 0,
+      controller: null,
+    };
+    sessions.set(id, session);
+    publishAgent(session);
+    return session;
+  };
+
+  const runTurn = async (session: LocalSession, userText: string) => {
+    session.agent.status = "running";
+    session.agent.updatedAt = now();
+    if (session.agent.title === "New session") {
+      const title = userText.trim().split("\n")[0]?.slice(0, 72);
+      if (title) session.agent.title = title;
+    }
+    publishAgent(session);
+    emitEvent(session, { type: "turn_started" });
+
+    session.messages.push({ role: "user", content: userText });
+    const controller = new AbortController();
+    session.controller = controller;
+
+    console.log("[local] run start", {
+      agentId: session.agent.id,
+      model: session.agent.model,
+      messages: session.messages.length,
+    });
+    try {
+      if (!apiEnabled) {
+        throw new Error("Model API is disabled for this workspace.");
+      }
+      const provider = providerFor(session.agent.provider);
+      if (!provider || !provider.apiKey.trim()) {
+        throw new Error("Add a model API key in the local connection settings.");
+      }
+      const modelId = session.agent.model ?? defaultModelFor(session.agent.provider);
+      const cachedModel = providerModelCache.get(provider.id)?.models
+        .find((entry) => entry.id === modelId);
+      // The catalog declares each model's native protocol (`recommended_api`
+      // plus the per-protocol `api` entry). Fall back to the Claude prefix only
+      // when a session predates the model list.
+      const protocol = cachedModel?.protocol
+        ?? (isClaudeModel(modelId) ? "messages" : "chat-completions");
+      const gatewayMessagesBase = anthropicBaseUrl(provider.baseUrl);
+      // DeepSeek's own Anthropic API runs `web_search_20250305` server-side. The
+      // OpenCode gateway drops that non-function tool for DeepSeek (the model
+      // never sees it), so only route direct DeepSeek keys through Messages.
+      const deepSeekMessages = isDirectDeepSeekBase(provider.baseUrl) &&
+        /^deepseek[-.]/i.test(modelId);
+      const messagesBase = protocol === "messages"
+        ? cachedModel?.apiBaseUrl ?? gatewayMessagesBase
+        : deepSeekMessages ? gatewayMessagesBase : null;
+      const anthropic = messagesBase
+        ? createAnthropic({ apiKey: provider.apiKey, baseURL: messagesBase })
+        : null;
+      // Hosted search is a capability of the protocol, not of every model on it.
+      const hostedSearch = anthropic && (
+        deepSeekMessages ||
+        (cachedModel ? cachedModel.supportsSearch === true : true)
+      );
+      const model = anthropic
+        ? anthropic(modelId)
+        : createOpenAI({
+            apiKey: provider.apiKey,
+            ...(provider.baseUrl.trim() ? { baseURL: provider.baseUrl.trim() } : {}),
+          })(modelId);
+      const localTools = createLocalTools({
+        cwd: normalizeLocalCwd(session.agent.cwd),
+        searchApiKey: options.searchApiKey,
+      });
+      // The hosted tool owns the `web_search` name; keeping the Tavily tool too
+      // would send two tools with the same name.
+      const tools = hostedSearch
+        ? { ...localTools, web_search: anthropic!.tools.webSearch_20250305({ maxUses: 5 }) }
+        : localTools;
+      // Memory lives outside the workspace; read it each turn so notes saved by
+      // the remember tool apply immediately.
+      const memory = await readLocalMemory(normalizeLocalCwd(session.agent.cwd)).catch(() => "");
+      const systemPrompt = memory
+        ? `${session.systemPrompt}\n\n# Memory\n${memory}`
+        : session.systemPrompt;
+      const reasoningPref = usePreferencesStore.getState().modelReasoning[modelId];
+      const thinking = reasoningPref
+        ? (reasoningPref.enabled
+            ? { type: "enabled" as const, budgetTokens: 4096 }
+            : { type: "disabled" as const })
+        : deepSeekMessages ? { type: "disabled" as const } : undefined;
+      const effort = reasoningPref?.enabled
+        ? (["low", "medium", "high", "xhigh", "max"] as const)
+            .find((value) => value === reasoningPref.effort)
+        : undefined;
+      const providerOptions = anthropic && (thinking || effort)
+        ? { anthropic: { ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}) } }
+        : undefined;
+      const result = streamText({
+        model,
+        ...(providerOptions ? { providerOptions } : {}),
+        system: systemPrompt,
+        messages: recentMessages(session.messages),
+        tools,
+        stopWhen: stepCountIs(MAX_STEPS),
+        abortSignal: controller.signal,
+        maxRetries: 1,
+        headers: provider.profile.chatHeaders(session.agent.id),
+      });
+
+      let streamedChars = 0;
+      let finishReason: string | undefined;
+      for await (const part of result.fullStream) {
+        if (controller.signal.aborted) break;
+        switch (part.type) {
+          case "text-delta":
+            streamedChars += part.text.length;
+            emit(session, {
+              type: "assistant_message",
+              text: part.text,
+              messageId: part.id,
+            });
+            break;
+          case "reasoning-delta":
+            emit(session, { type: "reasoning", text: part.text });
+            break;
+          case "tool-call":
+            emit(session, {
+              type: "tool_call",
+              callId: part.toolCallId,
+              name: part.toolName,
+              status: "running",
+              detail: toolDetail(part.input),
+              input: part.input,
+            });
+            break;
+          case "tool-result":
+            emit(session, {
+              type: "tool_call",
+              callId: part.toolCallId,
+              name: part.toolName,
+              status: "completed",
+              detail: toolDetail(part.input),
+              input: part.input,
+            });
+            break;
+          case "tool-error":
+            emit(session, {
+              type: "tool_call",
+              callId: part.toolCallId,
+              name: part.toolName,
+              status: "failed",
+              detail: toolDetail(part.input),
+              input: part.input,
+            });
+            break;
+          case "error":
+            emit(session, {
+              type: "error",
+              message: part.error instanceof Error ? part.error.message : String(part.error),
+            });
+            break;
+          case "finish": {
+            finishReason = part.finishReason;
+            const usage = usageFrom(part.totalUsage);
+            if (usage) emitEvent(session, { type: "usage", usage });
+            break;
+          }
+          default:
+            break;
+        }
+      }
+
+      if (!controller.signal.aborted) {
+        try {
+          const responseMessages = await result.responseMessages;
+          session.messages.push(...responseMessages);
+        } catch {
+          // The visible transcript is already complete; history can retry on the next turn.
+        }
+      }
+
+      session.agent.updatedAt = now();
+      session.agent.status = "idle";
+      publishAgent(session);
+      console.log("[local] run done", {
+        agentId: session.agent.id,
+        aborted: controller.signal.aborted,
+        streamedChars,
+        finishReason,
+      });
+      emitEvent(session, {
+        type: controller.signal.aborted ? "turn_canceled" : "turn_completed",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log("[local] run failed", { agentId: session.agent.id, message });
+      emit(session, { type: "error", message });
+      session.agent.status = "idle";
+      session.agent.updatedAt = now();
+      publishAgent(session);
+      emitEvent(session, {
+        type: controller.signal.aborted ? "turn_canceled" : "turn_failed",
+      });
+    } finally {
+      if (session.controller === controller) session.controller = null;
+    }
+  };
+
+  return {
+    kind: "local",
+
+    async connect() {
+      console.log("[local] connect start", {
+        providers: providers.length,
+        hasKey: providers.some((provider) => Boolean(provider.apiKey)),
+        search: Boolean(options.searchApiKey),
+        apiEnabled,
+      });
+      publishStatus({ status: "connecting", attempt: 1 });
+      try {
+        root = await ensureLocalWorkspace();
+        if (closed) throw new Error("Connection was closed.");
+        await loadPersistedSessions();
+        console.log("[local] connect ready", { root, sessions: sessions.size });
+        publishStatus({ status: "connected" });
+      } catch (error) {
+        publishStatus({
+          status: "disconnected",
+          reason: error instanceof Error ? error.message : "Could not prepare the local workspace.",
+        });
+        throw error;
+      }
+    },
+
+    async close() {
+      closed = true;
+      for (const session of sessions.values()) {
+        session.controller?.abort();
+        const timer = saveTimers.get(session.agent.id);
+        if (timer) clearTimeout(timer);
+        saveTimers.delete(session.agent.id);
+      }
+      await Promise.all([...sessions.values()].map((session) => persistSession(session)));
+      sessions.clear();
+      publishStatus({ status: "disposed" });
+    },
+
+    setReconnectEnabled() {},
+
+    getConnectionState() {
+      return state;
+    },
+
+    subscribeConnectionStatus(listener) {
+      statusListeners.add(listener);
+      return () => statusListeners.delete(listener);
+    },
+
+    getLastServerInfoMessage() {
+      return { version: "local-harness" };
+    },
+
+    async fetchWorkspaces(): Promise<BackendWorkspacesResult> {
+      if (!root) root = await ensureLocalWorkspace();
+      return {
+        entries: [{
+          id: "local-workspace",
+          title: "Home",
+          name: "Home",
+          workspaceDirectory: root,
+          rootPath: root,
+          displayName: "Home",
+        }],
+        pageInfo: { hasMore: false, nextCursor: null },
+      };
+    },
+
+    async fetchAgents(_options?: FetchAgentsOptions): Promise<BackendAgentsResult> {
+      const entries: BackendAgentEntry[] = [...sessions.values()]
+        .filter((session) => !session.agent.archivedAt)
+        .sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt))
+        .map((session) => ({ agent: session.agent }));
+      return { entries, pageInfo: { hasMore: false, nextCursor: null } };
+    },
+
+    async fetchAgent(agentId) {
+      const session = sessions.get(agentId);
+      return session ? { agent: session.agent } : null;
+    },
+
+    async createAgent(createOptions: CreateAgentOptions) {
+      const workspaceCwd = normalizeLocalCwd(createOptions.cwd || root);
+      // Models belong to a provider; fall back to the first configured one so a
+      // new session does not start on a provider the user never set up.
+      const preferred = providers.find((entry) => entry.apiKey.trim()) ?? providers[0];
+      const provider = providerFor(createOptions.provider) ?? preferred;
+      const models = apiEnabled && provider ? await loadModels(provider) : [];
+      const defaultModel = models.find((entry) => entry.isDefault)?.id
+        ?? models[0]?.id
+        ?? DEFAULT_MODEL;
+      const agent = createSession(
+        workspaceCwd,
+        createOptions.model ?? defaultModel,
+        provider?.id ?? "local-0",
+        createOptions.initialPrompt || SYSTEM_PROMPT,
+      ).agent;
+      console.log("[local] createAgent", { id: agent.id, cwd: agent.cwd, model: agent.model });
+      return agent;
+    },
+
+    async archiveAgent(agentId) {
+      const session = sessions.get(agentId);
+      if (!session) return;
+      session.controller?.abort();
+      session.agent.archivedAt = now();
+      session.agent.updatedAt = now();
+      publishAgent(session);
+    },
+
+    async renameAgent(agentId, title) {
+      const session = requireSession(agentId);
+      const next = title.trim();
+      if (!next) throw new Error("Session name cannot be empty.");
+      session.agent.title = next;
+      session.agent.updatedAt = now();
+      publishAgent(session);
+    },
+
+    async cancelAgent(agentId) {
+      const session = sessions.get(agentId);
+      session?.controller?.abort();
+    },
+
+    async setAgentModel(agentId, model) {
+      const session = requireSession(agentId);
+      const next = model ?? defaultModelFor(session.agent.provider);
+      const [providerId] = next.includes("/") ? next.split("/", 1) : [];
+      if (providerId && providers.some((entry) => entry.id === providerId)) {
+        session.agent.provider = providerId;
+        session.agent.model = next.slice(providerId.length + 1);
+      } else {
+        session.agent.model = next;
+      }
+      session.agent.updatedAt = now();
+      publishAgent(session);
+    },
+
+    async setAgentRouting(agentId, routing) {
+      const session = requireSession(agentId);
+      if (routing.provider && providers.some((entry) => entry.id === routing.provider)) {
+        session.agent.provider = routing.provider;
+      }
+      if (routing.model !== undefined) {
+        session.agent.model = routing.model ?? defaultModelFor(session.agent.provider);
+      }
+      session.agent.updatedAt = now();
+      publishAgent(session);
+    },
+
+    createMessageId() {
+      return uniqueId("local-message");
+    },
+
+    async sendAgentMessage(agentId, text, sendOptions?: { messageId?: string; attachments?: BackendAttachment[] }) {
+      const session = requireSession(agentId);
+      console.log("[local] send", { agentId, length: text.length, model: session.agent.model });
+      if (session.agent.status === "running") {
+        throw new Error("This session is already running.");
+      }
+      const messageText = sendOptions?.attachments?.length
+        ? `${text}\n\n(${sendOptions.attachments.length} attachment(s) are not supported by the local harness yet.)`
+        : text;
+      emit(session, {
+        type: "user_message",
+        text: messageText,
+        messageId: sendOptions?.messageId,
+      });
+      void runTurn(session, messageText);
+    },
+
+    async fetchAgentTimeline(agentId, timelineOptions?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline> {
+      const session = requireSession(agentId);
+      const limit = Math.max(1, Math.min(500, timelineOptions?.limit ?? 500));
+      const before = timelineOptions?.beforeSeq;
+      const pool = before === undefined
+        ? session.entries
+        : session.entries.filter((entry) => entry.seqEnd < before);
+      const entries = pool.slice(-limit);
+      return {
+        agentId,
+        agent: session.agent,
+        epoch: session.epoch,
+        window: {
+          minSeq: entries[0]?.seqStart ?? 0,
+          maxSeq: session.seq,
+          nextSeq: session.seq + 1,
+        },
+        entries,
+      };
+    },
+
+    async listDirectory(cwd: string, path: string): Promise<BackendDirectory> {
+      // Pass the requested folder through: listing above the app sandbox must
+      // fail instead of silently falling back to the workspace root.
+      return listLocalDirectory(cwd, path);
+    },
+
+    async readFile(cwd: string, path: string): Promise<BackendFile> {
+      return readLocalFile(normalizeLocalCwd(cwd), path);
+    },
+
+    async createDirectory(cwd: string, path: string): Promise<void> {
+      await makeLocalDirectory(normalizeLocalCwd(cwd), path);
+    },
+
+    async moveEntry(cwd: string, from: string, to: string): Promise<void> {
+      await moveLocalEntry(normalizeLocalCwd(cwd), from, to);
+    },
+
+    async trashEntry(cwd: string, path: string): Promise<void> {
+      await trashLocalEntry(normalizeLocalCwd(cwd), path);
+    },
+
+    async getProvidersSnapshot(): Promise<BackendProvidersSnapshot> {
+      if (!apiEnabled) return { entries: [] };
+      const entries: BackendProvidersSnapshot["entries"] = [];
+      for (const provider of providers) {
+        const hasKey = Boolean(provider.apiKey.trim());
+        const models = hasKey ? await loadModels(provider) : [];
+        entries.push({
+          provider: provider.id,
+          label: provider.label,
+          status: hasKey ? "ready" : "error",
+          enabled: true,
+          ...(hasKey ? {} : { error: "Add an API key for this provider." }),
+          models,
+        });
+      }
+      console.log("[local] providers", {
+        count: entries.length,
+        providers: entries.map((entry) => entry.provider),
+      });
+      return { entries };
+    },
+
+    async respondToPermission(_agentId: string, _requestId: string, _response: BackendPermissionResponse) {},
+
+    onAgentStream(listener) {
+      streamListeners.add(listener);
+      return () => streamListeners.delete(listener);
+    },
+
+    onAgentUpdate(listener) {
+      updateListeners.add(listener);
+      return () => updateListeners.delete(listener);
+    },
+
+    onPermissionRequest(listener) {
+      permissionListeners.add(listener);
+      return () => permissionListeners.delete(listener);
+    },
+  };
+}
+
+export function localHarnessWorkspaceRoot(): string {
+  return localWorkspaceRoot().replace(/\/+$/, "");
+}

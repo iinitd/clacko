@@ -1,0 +1,39 @@
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.m b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+index 7f5c24d..db3f616 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewImpl.m
++++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+@@ -154,6 +154,12 @@ @implementation RNCWebViewImpl
+ #endif
+ }
+ 
++- (void)setTintColor:(UIColor *)tintColor
++{
++  [super setTintColor:tintColor];
++  _webView.tintColor = tintColor;
++}
++
+ - (instancetype)initWithFrame:(CGRect)frame
+ {
+   if ((self = [super initWithFrame:frame])) {
+@@ -517,6 +523,9 @@ - (void)didMoveToWindow
+   if (self.window != nil && _webView == nil) {
+     WKWebViewConfiguration *wkWebViewConfig = [self setUpWkWebViewConfig];
+     _webView = [[RNCWKWebView alloc] initWithFrame:self.bounds configuration: wkWebViewConfig];
++    if (self.tintColor) {
++      _webView.tintColor = self.tintColor;
++    }
+     [self setBackgroundColor: _savedBackgroundColor];
+ #if !TARGET_OS_OSX
+     _webView.menuItems = _menuItems;
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewManager.mm b/node_modules/react-native-webview/apple/RNCWebViewManager.mm
+index f8f375f..f22a870 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewManager.mm
++++ b/node_modules/react-native-webview/apple/RNCWebViewManager.mm
+@@ -40,6 +40,7 @@ - (RNCView *)view
+   return [[RNCWebViewImpl alloc] init];
+ }
+ 
++RCT_EXPORT_VIEW_PROPERTY(tintColor, UIColor)
+ RCT_EXPORT_VIEW_PROPERTY(source, NSDictionary)
+ // New arch only
+ RCT_CUSTOM_VIEW_PROPERTY(newSource, NSDictionary, RNCWebViewImpl) {}

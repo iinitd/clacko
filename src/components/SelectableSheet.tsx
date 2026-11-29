@@ -7,6 +7,7 @@ import { SelectableText } from "./SelectableText";
 import { Icon } from "./Icon";
 import { PressableRow } from "./PressableRow";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 /** The tap that opens a sheet should be felt, not just seen. */
 export function hapticLongPress() {
@@ -28,6 +29,7 @@ export function SelectableSheet({
   text: string;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export function SelectableSheet({
   return (
     <HalfSheet
       visible={visible}
-      title="Message"
+      title={t("chat.message")}
       onClose={onClose}
       headerActions={
         <PressableRow
@@ -50,7 +52,7 @@ export function SelectableSheet({
             setTimeout(() => setCopied(false), 1400);
           }}
           accessibilityRole="button"
-          accessibilityLabel={copied ? "Copied" : "Copy message"}
+          accessibilityLabel={copied ? t("chat.copied") : t("chat.copyMessage")}
         >
           <Icon
             name={copied ? "check" : "copy"}

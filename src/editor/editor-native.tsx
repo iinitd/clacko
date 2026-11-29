@@ -7,7 +7,7 @@ import { DocumentToc } from "./DocumentToc";
 import { ReviseBanner } from "./ReviseBanner";
 import { extractHeadings, type DocumentHeading } from "./file-content";
 import { Icon } from "../components/Icon";
-import { EDITOR_DOC_CSS } from "./editor-doc-css";
+import { EDITOR_DOC_CSS, EDITOR_DOC_DARK_CSS } from "./editor-doc-css";
 import { useWatchOpenFile } from "./use-watch-open-file";
 import { useEditorStore } from "../stores/editor-store";
 import { useAnnotationStore } from "../stores/annotation-store";
@@ -15,6 +15,8 @@ import { useSessionStore } from "../stores/session-store";
 import { useFilesStore } from "../stores/files-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { THEME } from "../styles/theme";
+import { useResolvedAppearance } from "../styles/use-appearance";
+import { t } from "../i18n";
 import { openWorkspaceDocument } from "./open-document";
 import type { DocumentAssetPatch } from "./resolve-doc-images";
 
@@ -221,7 +223,7 @@ const BRIDGE_SCRIPT = `
 // Build the full HTML document served to the WebView. `contentHtml` is the same
 // HTML the web editor renders; wrapping it in `.tiptap` makes the shared
 // EDITOR_DOC_CSS apply identically on both platforms.
-function buildDocumentHtml(contentHtml: string, editable: boolean): string {
+function buildDocumentHtml(contentHtml: string, editable: boolean, dark: boolean): string {
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -243,6 +245,7 @@ function buildDocumentHtml(contentHtml: string, editable: boolean): string {
       outline: none;
     }
     ${EDITOR_DOC_CSS}
+    ${dark ? EDITOR_DOC_DARK_CSS : ""}
   </style>
 </head>
 <body>
@@ -319,10 +322,11 @@ export function EditorNative({
   // away the cursor. `mode` is intentionally NOT in the source — flipping
   // edit/preview is done via injectJavaScript so it doesn't reload.
   const initialEditable = useEditorStore.getState().mode === "edit";
+  const appearance = useResolvedAppearance();
   const html = useMemo(
-    () => buildDocumentHtml(useEditorStore.getState().content, initialEditable),
+    () => buildDocumentHtml(useEditorStore.getState().content, initialEditable, appearance === "dark"),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [externalContentVersion],
+    [externalContentVersion, appearance],
   );
 
   const flashKey = useWatchOpenFile();
@@ -582,7 +586,7 @@ export function EditorNative({
           <TouchableOpacity
             style={styles.iconButton}
             onPress={onRequestFiles}
-            accessibilityLabel="Open files"
+            accessibilityLabel={t("chat.openFiles")}
           >
             <Icon name="folder" size={20} color={THEME.colors.textSecondary} />
           </TouchableOpacity>
@@ -592,7 +596,7 @@ export function EditorNative({
           style={styles.iconButton}
           onPress={() => void handleRefresh()}
           disabled={refreshing}
-          accessibilityLabel="Refresh document preview"
+          accessibilityLabel={t("editor.refreshPreview")}
         >
           <Icon name="refresh" size={19} color={refreshing ? THEME.colors.textMuted : THEME.colors.textSecondary} />
         </TouchableOpacity>
@@ -628,6 +632,7 @@ export function EditorNative({
         ref={webviewRef}
         style={styles.webview}
         originWhitelist={["*"]}
+        {...({ tintColor: THEME.colors.selectionTint } as { tintColor: import("react-native").ColorValue })}
         source={{ html }}
         injectedJavaScript={BRIDGE_SCRIPT}
         onMessage={handleMessage}
@@ -656,7 +661,7 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
-    backgroundColor: "#fafafa",
+    backgroundColor: THEME.colors.backgroundSecondary,
   },
   topBar: {
     flexDirection: "row",

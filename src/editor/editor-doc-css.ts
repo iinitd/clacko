@@ -3,14 +3,23 @@
 // single source means a highlighted passage looks identical on both platforms.
 export const EDITOR_DOC_CSS = `
   .annotation-highlight {
-    background-color: #fef08a;
-    border-bottom: 2px solid #eab308;
+    background-color: var(--kel-highlight, #fef08a);
+    border-bottom: 2px solid var(--kel-highlight-border, #eab308);
     border-radius: 2px;
     padding: 1px 0;
     cursor: pointer;
   }
   .annotation-highlight:hover {
-    background-color: #fde047;
+    background-color: var(--kel-highlight-hover, #fde047);
+  }
+  /* Text selected for a comment follows the same signature yellow instead of
+     the platform's default grey. */
+  /* Hide the platform selection tint. The document shell draws its own yellow
+     selection rectangles, so the two never stack. */
+  .tiptap ::selection,
+  .tiptap::selection {
+    background-color: transparent;
+    color: inherit;
   }
   .tiptap {
     outline: none;
@@ -19,6 +28,13 @@ export const EDITOR_DOC_CSS = `
     max-width: 820px;
     margin: 0 auto;
     color: #18181b;
+    /* Inline image captions reference this so they can follow the theme. */
+    --kel-caption: #64748b;
+    /* One highlight colour for annotations, marks and selections. */
+    --kel-highlight: #fef08a;
+    --kel-highlight-hover: #fde047;
+    --kel-highlight-border: #eab308;
+    --kel-highlight-selection: #fde047;
   }
   .tiptap[contenteditable="false"] { cursor: default; }
   .tiptap p,
@@ -105,7 +121,7 @@ export const EDITOR_DOC_CSS = `
     overflow-wrap: anywhere;
     word-break: break-word;
   }
-  .tiptap mark { background-color: #fef08a; border-radius: 2px; padding: 1px 0; }
+  .tiptap mark { background-color: var(--kel-highlight, #fef08a); border-radius: 2px; padding: 1px 0; }
   .tiptap a {
     color: #5b5bd6;
     text-decoration: underline;
@@ -300,18 +316,49 @@ export const EDITOR_DOC_CSS = `
   .tiptap pre code .tok-number { color: #b45309; }
   .tiptap pre code .tok-keyword { color: #7c3aed; font-weight: 600; }
   .tiptap pre code .tok-literal { color: #1d4ed8; }
+  .tiptap pre { padding-right: 40px; }
+  .kel-copy-button {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #a1a1aa;
+    opacity: .5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 3;
+    pointer-events: auto;
+    -webkit-appearance: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .kel-copy-button svg { width: 14px; height: 14px; }
+  .kel-copy-button:active,
+  .kel-copy-button:hover {
+    opacity: .95;
+  }
+  .kel-copy-button.is-copied {
+    opacity: 1;
+    color: #22c55e;
+  }
   .kel-ai-pending { background-color: #e2e8f0; border-bottom: 2px dashed #94a3b8; }
   @keyframes kel-ai-pulse {
-    0%   { background-color: #e2e8f0; box-shadow: 0 0 0 0 rgba(100,116,139,0.45); }
-    50%  { background-color: #cbd5e1; box-shadow: 0 0 6px 2px rgba(100,116,139,0.3); }
-    100% { background-color: #e2e8f0; box-shadow: 0 0 0 0 rgba(100,116,139,0.45); }
+    0%   { box-shadow: 0 0 0 0 rgba(234,179,8,0.45); }
+    50%  { box-shadow: 0 0 7px 2px rgba(234,179,8,0.4); }
+    100% { box-shadow: 0 0 0 0 rgba(234,179,8,0.45); }
   }
   /* A commented span the AI is actively revising: gentle pulse + a small
      "revising" chip, so the user sees exactly where work is happening while
      the turn runs, instead of staring at a static document. */
   .tiptap mark.kel-ai-working {
-    background-color: #e2e8f0;
-    border-bottom: 2px dashed #94a3b8;
+    background-color: var(--kel-highlight);
+    border-bottom: 2px dashed var(--kel-highlight-border);
     border-radius: 3px;
     animation: kel-ai-pulse 1.4s ease-in-out infinite;
     position: relative;
@@ -371,4 +418,72 @@ export const EDITOR_DOC_CSS = `
     60% { background-color: #bbf7d0; }
     100% { background-color: #ecfdf5; }
   }
+`;
+
+/** Dark overrides for the document shell and the TipTap editor. */
+export const EDITOR_DOC_DARK_CSS = `
+  html, body { background: #17171a; color: #e4e4e7; color-scheme: dark; }
+  .tiptap {
+    color: #e4e4e7;
+    --kel-caption: #85858e;
+    --kel-highlight: rgba(250,204,21,0.48);
+    --kel-highlight-hover: rgba(250,204,21,0.62);
+    --kel-highlight-border: #facc15;
+    --kel-highlight-selection: #facc15;
+  }
+  .tiptap h1, .tiptap h2, .tiptap h3,
+  .tiptap h4, .tiptap h5, .tiptap h6 { color: #ececef; }
+  .tiptap blockquote { border-left-color: #3a3a40; color: #b0b0b8; }
+  /* Lark callouts carry their pastel tint as an inline CSS variable. In dark
+     mode keep the accent on the left edge but replace the pale fill with a
+     neutral panel so the block doesn't glow white. */
+  .tiptap .kel-callout {
+    background-color: #202024 !important;
+    border-color: #35353b;
+    border-left-color: var(--kel-callout-border, #414147);
+  }
+  .tiptap .kel-embed-card { background: #1c1c20; color: #d4d4d8; }
+  .tiptap .kel-embed-card small,
+  .tiptap .kel-figure .kel-figure-caption { color: #85858e; }
+  .tiptap code { background-color: #29292e; color: #e4e4e7; }
+  .tiptap mark { background-color: var(--kel-highlight); color: inherit; }
+  /* Lark blocks carry their tint as an inline background. Map those to the
+     signature highlight in dark mode instead of leaving a pale grey block. */
+  .tiptap p[style*="background-color" i],
+  .tiptap li[style*="background-color" i],
+  .tiptap blockquote[style*="background-color" i] {
+    background-color: var(--kel-highlight) !important;
+  }
+  .tiptap a { color: #a5b4fc; text-decoration-color: rgba(165,180,252,0.4); }
+  .tiptap hr { background: #303036; }
+  .tiptap .kel-media-loading { color: #85858e; background: #29292e; border-color: #414147; }
+  .tiptap .kel-plantuml-error { color: #fca5a5; background: #2a1414; border-color: #7f1d1d; }
+  .tiptap th, .tiptap td { border-bottom-color: #35353b; }
+  .tiptap th { color: #a1a1aa; border-bottom-color: #414147; }
+  .tiptap pre { background-color: #1c1c20; color: #e4e4e7; border-color: #35353b; }
+  .tiptap pre code .tok-comment { color: #9ca3af; }
+  .tiptap pre code .tok-string { color: #86efac; }
+  .tiptap pre code .tok-number { color: #fbbf24; }
+  .tiptap pre code .tok-keyword { color: #c4b5fd; }
+  .tiptap pre code .tok-literal { color: #93c5fd; }
+  .kel-copy-button { color: #a1a1aa; }
+  .kel-ai-pending { background-color: #29292e; border-bottom-color: #52525b; }
+  .tiptap mark.kel-ai-working-lead::after { background: #e3e3e7; color: #17171a; }
+  .kel-doc-flash .tiptap { animation: kel-doc-flash-dark 1.2s ease-out; }
+  @keyframes kel-doc-flash-dark {
+    0% { background-color: rgba(148,163,184,0.16); }
+    100% { background-color: transparent; }
+  }
+  .tiptap .kel-changed { background-color: #123527; box-shadow: inset 3px 0 0 0 #34d399; }
+  @keyframes kel-changed-in {
+    0% { background-color: #14532d; }
+    100% { background-color: #123527; }
+  }
+  @keyframes kel-changed-pulse {
+    0% { background-color: #166534; }
+    60% { background-color: #14532d; }
+    100% { background-color: #123527; }
+  }
+  .tiptap .kel-empty-document { color: #85858e; }
+  .tiptap .kel-media::after { background: rgba(0,0,0,0.72); color: #fff; }
 `;

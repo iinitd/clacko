@@ -23,7 +23,7 @@ import type {
 
 /**
  * A self-contained sample workspace backend. It exists so a fresh install can be
- * explored without a server: one project, a few files and an agent that answers
+ * explored without a server: one workspace, a few files and an agent that answers
  * with scripted replies. Everything lives in memory and resets on reload.
  */
 
@@ -43,7 +43,7 @@ Nothing here touches a server: edits, messages and files live in memory and rese
 - **Activity** — tap the activity row to inspect each step, including shell commands and tool details.
 - **Files** — open any file in the document pane; this tree is real and editable right here.
 - **Queue** — send follow-ups while a turn is running, then edit, reorder, or send one ahead.
-- **Bring your own backend** — when you're ready, connect OpenCode or Paseo from the projects sheet.
+- **Bring your own backend** — when you're ready, connect OpenCode or Paseo from the Workspace sheet.
 
 Try asking the agent to refine this README, sketch a plan in \`ideas.md\`, or explore how code and writing can move together.
 `;
@@ -52,11 +52,11 @@ const NOTES = `# Notes
 
 ## Positioning
 
-Clacko is a coding & writing workspace for remote agents. Treat it as your command center: brief agents in natural language, track their tool use in real time, move between writing and code, and keep everything tied to the project you're working in.
+Clacko is a coding & writing workspace for remote agents. Treat it as your command center: brief agents in natural language, track their tool use in real time, move between writing and code, and keep everything tied to the workspace you're working in.
 
 ## Why start here?
 
-A fresh launch drops you straight into a working project. You can feel the rhythm of briefing, reviewing activity, and editing before connecting your own backend.
+A fresh launch drops you straight into a working workspace. You can feel the rhythm of briefing, reviewing activity, and editing before connecting your own backend.
 
 ## What's simulated
 
@@ -220,8 +220,8 @@ export function createDemoBackend(): WriterBackend {
             title: "Sample Workspace",
             name: "Sample Workspace",
             workspaceDirectory: CWD,
-            projectRootPath: CWD,
-            projectDisplayName: "Sample Workspace",
+            rootPath: CWD,
+            displayName: "Sample Workspace",
           },
         ],
         pageInfo: { hasMore: false, nextCursor: null },
@@ -274,7 +274,7 @@ export function createDemoBackend(): WriterBackend {
       const reply =
         `Got it — “${trimmed}”.\n\n` +
         (lower.includes("readme") || lower.includes("doc") || lower.includes("write")
-          ? "In Clacko, coding and writing move together: I can help draft, reshape, or polish files while the whole workspace stays in view. This reply is scripted here, but with a connected backend I’d make the change directly in your project."
+          ? "In Clacko, coding and writing move together: I can help draft, reshape, or polish files while the whole workspace stays in view. This reply is scripted here, but with a connected backend I’d make the change directly in your workspace."
           : lower.includes("code") || lower.includes("bug") || lower.includes("fix") || lower.includes("shell")
             ? "That’s right in Clacko’s sweet spot as a coding & writing workspace for remote agents. I can reason through the task, run commands, and keep notes or docs in sync from one place. This sample run shows the flow with scripted steps and replies."
             : "Clacko is a coding & writing workspace for remote agents: one surface to brief work, watch tool activity, and edit files. In a real session I’d pick up from here with your backend; in this sample space, you’re seeing the same rhythm with scripted responses.");

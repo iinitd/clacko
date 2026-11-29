@@ -60,6 +60,6 @@ const styles = StyleSheet.create({
     color: THEME.colors.textSecondary,
   },
   buttonTextActive: {
-    color: "#fff",
+    color: THEME.colors.onPrimary,
   },
 });

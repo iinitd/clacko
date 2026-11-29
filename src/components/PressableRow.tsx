@@ -10,6 +10,7 @@ import {
   type StyleProp,
 } from "react-native";
 import * as Haptics from "expo-haptics";
+import { THEME } from "../styles/theme";
 
 // A native-feeling touchable: iOS gets a subtle press-down (scale 0.98 + press
 // color overlay), Android gets the system ripple, web stays usable. Haptics
@@ -24,7 +25,11 @@ export interface PressableRowProps extends Omit<PressableProps, "style" | "child
   // Set false for inline bar icons where scale/opacity feel wrong (hero buttons
   // mostly). Scales from 1 → 0.97 by default.
   scale?: number | false;
-  rippleColor?: string;
+  rippleColor?: import("react-native").ColorValue;
+  /** Delay press feedback so a horizontal swipe does not flash a pressed row. */
+  pressDelay?: number;
+  /** Turn off the full-row iOS pressed tint (for grouped settings rows). */
+  pressTint?: boolean;
   children?: React.ReactNode;
 }
 
@@ -42,7 +47,9 @@ export function PressableRow({
   pressedStyle,
   haptic = "selection",
   scale = 0.98,
-  rippleColor = "rgba(15,23,42,0.06)",
+  rippleColor = THEME.colors.ripple,
+  pressDelay,
+  pressTint = true,
   onPressIn,
   children,
   ...rest
@@ -61,6 +68,7 @@ export function PressableRow({
   return (
     <Pressable
       android_ripple={{ color: rippleColor, borderless: false }}
+      unstable_pressDelay={pressDelay}
       onPressIn={(e: GestureResponderEvent) => {
         trigger(haptic);
         if (scale !== false) spring(scale);
@@ -73,7 +81,7 @@ export function PressableRow({
         style,
         // iOS: our own tint overlay. Android: ripple provides the hint, no tint
         // (double-feedback feels dirty).
-        pressed && Platform.OS === "ios" ? styles.iosPressed : null,
+        pressed && Platform.OS === "ios" && pressTint ? styles.iosPressed : null,
         pressed ? pressedStyle : null,
       ]}
       {...rest}
@@ -89,7 +97,7 @@ export function PressableRow({
 
 const styles = StyleSheet.create({
   iosPressed: {
-    backgroundColor: "rgba(15,23,42,0.04)",
+    backgroundColor: THEME.colors.pressed,
   },
 });
 

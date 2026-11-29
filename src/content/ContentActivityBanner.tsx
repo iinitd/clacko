@@ -3,6 +3,7 @@ import Svg, { Polygon, Polyline } from "react-native-svg";
 import { useSessionStore } from "../stores/session-store";
 import { useAgentActivitySummary } from "../hooks/use-agent-progress";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 import { TypingDots } from "../components/TypingDots";
 
 // Host-level "agent is working" banner. Rendered above the active preview
@@ -17,6 +18,7 @@ interface ContentActivityBannerProps {
 
 export function ContentActivityBanner({ onPress }: ContentActivityBannerProps) {
   const running = useSessionStore((state) => state.isStreaming);
+  const { t } = useI18n();
   const activity = useAgentActivitySummary();
   if (!running) return null;
   const tappable = !!onPress;
@@ -25,10 +27,10 @@ export function ContentActivityBanner({ onPress }: ContentActivityBannerProps) {
       <View style={styles.labelRow}>
         <TypingDots />
         <Text style={styles.label} numberOfLines={1}>
-          {activity ? activity.label : "Agent is working"}
+          {activity ? activity.label : t("chat.agentWorking")}
         </Text>
         {activity && activity.steps > 1 ? (
-          <Text style={styles.meta}>{activity.steps} steps</Text>
+          <Text style={styles.meta}>{t("chat.steps", { count: activity.steps })}</Text>
         ) : null}
       </View>
       {activity?.preview ? (
@@ -44,7 +46,7 @@ export function ContentActivityBanner({ onPress }: ContentActivityBannerProps) {
       onPress={onPress}
       disabled={!tappable}
       accessibilityRole={tappable ? "button" : undefined}
-      accessibilityLabel={tappable ? "Open agent chat" : undefined}
+      accessibilityLabel={tappable ? t("chat.openAgentChat") : undefined}
     >
       {({ pressed }) => (
         <>
@@ -122,7 +124,7 @@ const styles = StyleSheet.create({
   },
   meta: {
     fontSize: 11,
-    color: "#b3b3bc",
+    color: THEME.colors.textSubtle,
   },
   // Aligned with the label, so the dots read as the bullet for the whole block.
   preview: {

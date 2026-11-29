@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Icon } from "../components/Icon";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 interface UrlFieldsProps {
   value: string;
@@ -89,9 +90,10 @@ export function UrlFields({
   onUsernameChange,
   password,
   onPasswordChange,
-  passwordPlaceholder = "Optional",
-  insecureHint = "This connection is not encrypted. Everything sent here, including the password, travels in the clear, so anyone on the same network can read it. Prefer SSL, or a private network such as Tailscale.",
+  passwordPlaceholder,
+  insecureHint,
 }: UrlFieldsProps) {
+  const { t } = useI18n();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [reveal, setReveal] = useState(false);
   const parts = parseUrl(value, schemes, defaultPort, pathSuffix);
@@ -102,7 +104,7 @@ export function UrlFields({
     <>
       <View style={styles.row}>
         <View style={styles.hostColumn}>
-          <Text style={styles.label}>Host</Text>
+          <Text style={styles.label}>{t("connection.host")}</Text>
           <TextInput
             style={styles.input}
             value={parts.host}
@@ -113,7 +115,7 @@ export function UrlFields({
           />
         </View>
         <View style={styles.portColumn}>
-          <Text style={styles.label}>Port</Text>
+          <Text style={styles.label}>{t("connection.port")}</Text>
           <TextInput
             style={styles.input}
             value={parts.port}
@@ -125,29 +127,29 @@ export function UrlFields({
       </View>
 
       <View style={styles.switchRow}>
-        <Text style={styles.switchLabel}>Use SSL</Text>
+        <Text style={styles.switchLabel}>{t("connection.useSsl")}</Text>
         <Switch
           value={parts.secure}
           onValueChange={(secure) => setPart({ secure })}
           trackColor={{ true: THEME.colors.primary, false: THEME.colors.border }}
-          thumbColor="#fff"
+          thumbColor={THEME.colors.onPrimary}
         />
       </View>
 
       {!parts.secure ? (
         <View style={styles.warningCard}>
-          <Text style={styles.warningText}>{insecureHint}</Text>
+          <Text style={styles.warningText}>{insecureHint ?? t("connection.insecureDefault")}</Text>
         </View>
       ) : null}
 
       {onUsernameChange ? (
         <>
-          <Text style={styles.label}>Username</Text>
+          <Text style={styles.label}>{t("connection.username")}</Text>
           <TextInput
             style={styles.input}
             value={username ?? ""}
             onChangeText={onUsernameChange}
-            placeholder="Optional"
+            placeholder={t("common.optional")}
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -156,13 +158,13 @@ export function UrlFields({
 
       {onPasswordChange ? (
         <>
-          <Text style={styles.label}>Password</Text>
+          <Text style={styles.label}>{t("connection.password")}</Text>
           <View style={styles.passwordRow}>
             <TextInput
               style={[styles.input, styles.passwordInput]}
               value={password ?? ""}
               onChangeText={onPasswordChange}
-              placeholder={passwordPlaceholder}
+              placeholder={passwordPlaceholder ?? t("connection.optional")}
               secureTextEntry={!reveal}
               autoCapitalize="none"
               autoCorrect={false}
@@ -171,7 +173,7 @@ export function UrlFields({
               style={styles.revealButton}
               onPress={() => setReveal((current) => !current)}
               accessibilityRole="button"
-              accessibilityLabel={reveal ? "Hide password" : "Show password"}
+              accessibilityLabel={reveal ? t("connection.hidePassword") : t("connection.showPassword")}
             >
               <Icon
                 name={reveal ? "eye-off" : "eye"}
@@ -194,7 +196,7 @@ export function UrlFields({
           size={13}
           color={THEME.colors.textMuted}
         />
-        <Text style={styles.advancedLabel}>Advanced</Text>
+        <Text style={styles.advancedLabel}>{t("connection.advanced")}</Text>
       </TouchableOpacity>
 
       {advancedOpen ? (
@@ -231,7 +233,7 @@ const styles = StyleSheet.create({
     color: THEME.colors.textSecondary,
   },
   input: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
     borderRadius: THEME.radii.lg,
     paddingHorizontal: THEME.spacing.md,
@@ -251,7 +253,7 @@ const styles = StyleSheet.create({
     color: THEME.colors.text,
   },
   warningCard: {
-    backgroundColor: "#fef7d6",
+    backgroundColor: THEME.colors.warningSoft,
     borderRadius: THEME.radii.md,
     paddingHorizontal: THEME.spacing.sm + 2,
     paddingVertical: THEME.spacing.sm,
@@ -259,7 +261,7 @@ const styles = StyleSheet.create({
   warningText: {
     fontSize: 12,
     lineHeight: 17,
-    color: "#8a6100",
+    color: THEME.colors.warningText,
   },
   passwordRow: {
     flexDirection: "row",
@@ -275,7 +277,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: THEME.radii.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
     backgroundColor: THEME.colors.background,
   },

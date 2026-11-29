@@ -2,6 +2,7 @@ import { View, Text, StyleSheet } from "react-native";
 import { PressableRow } from "../components/PressableRow";
 import { Icon } from "../components/Icon";
 import { THEME } from "../styles/theme";
+import { t } from "../i18n";
 
 // A small floating control pinned to the top of the preview that jumps the
 // scroll to the next (or previous) AI-changed block. Only visible when at
@@ -29,20 +30,20 @@ export function ChangedBlockCursor({
           style={styles.btn}
           onPress={onJumpPrev}
           haptic="light"
-          accessibilityLabel="Jump to previous AI edit"
+          accessibilityLabel={t("editor.previousEdit")}
         >
           <View style={styles.btnInner}>
-            <Icon name="chevron-up" size={16} color={THEME.colors.text} />
+            <Icon name="chevron-up" size={16} color={THEME.colors.successText} />
           </View>
         </PressableRow>
         <PressableRow
           style={styles.btn}
           onPress={onJumpNext}
           haptic="light"
-          accessibilityLabel="Jump to next AI edit"
+          accessibilityLabel={t("editor.nextEdit")}
         >
           <View style={styles.btnInner}>
-            <Icon name="chevron-down" size={16} color={THEME.colors.text} />
+            <Icon name="chevron-down" size={16} color={THEME.colors.successText} />
           </View>
         </PressableRow>
       </View>
@@ -65,10 +66,10 @@ const styles = StyleSheet.create({
     paddingRight: 4,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: "#ecfdf5",
+    backgroundColor: THEME.colors.successSoft,
     borderWidth: 1,
-    borderColor: "#86efac",
-    shadowColor: "#0f172a",
+    borderColor: THEME.colors.successBorder,
+    shadowColor: THEME.colors.shadow,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -78,19 +79,19 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 999,
-    backgroundColor: "#22c55e",
+    backgroundColor: THEME.colors.success,
   },
   label: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#065f46",
+    color: THEME.colors.successText,
   },
   btn: {
     width: 26,
     height: 26,
     borderRadius: 999,
     overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: THEME.colors.successControl,
   },
   btnInner: {
     width: 26,

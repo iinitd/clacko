@@ -38,7 +38,7 @@ function locationQuery(cwd: string | undefined): string {
  * URL-encoded, so the server stored paths such as
  * `/Users/name/%2FUsers%2Fname%2Fproject`. They never resolve; `/api/fs` answers
  * them with LocationNotFoundError, and listing one as a workspace gives the user
- * a project whose file tree cannot load. Drop them before any check: the
+ * a workspace whose file tree cannot load. Drop them before any check: the
  * reachability probe can also time out instead of returning 404, which would let
  * these records through.
  */
@@ -140,7 +140,7 @@ export class OpenCodeSessions {
         candidates.push({ directory, id });
       }
     }
-    // A session can point at a location the project list has not surfaced yet.
+    // A session can point at a location the workspace list has not surfaced yet.
     for (const agent of this.agents.values()) {
       if (!agent.cwd || seen.has(agent.cwd) || looksDoubleEncoded(agent.cwd)) continue;
       seen.add(agent.cwd);
@@ -149,7 +149,7 @@ export class OpenCodeSessions {
     // `/api/project` keeps stale records for locations that no longer resolve:
     // URL-encoded paths left by earlier clients, directories that were removed,
     // and paths that were only ever requested once. `/api/fs` rejects them with
-    // LocationNotFoundError, and opening one as a project breaks the file tree
+    // LocationNotFoundError, and opening one as a workspace breaks the file tree
     // with "location not found". Re-encoding such a path as `location[directory]`
     // also makes the server record an even more deeply encoded one, so never
     // surface a location without verifying it first.
@@ -170,8 +170,8 @@ export class OpenCodeSessions {
         title: name,
         name,
         workspaceDirectory: directory,
-        projectRootPath: directory,
-        projectDisplayName: name,
+        rootPath: directory,
+        displayName: name,
       });
     });
     return { entries, pageInfo: { hasMore: false, nextCursor: null } };
@@ -275,6 +275,40 @@ export class OpenCodeSessions {
     });
     const agent = this.agents.get(id);
     if (agent) this.agents.set(id, { ...agent, archivedAt: new Date().toISOString() });
+  }
+
+  async renameAgent(id: string, title: string): Promise<void> {
+    const next = title.trim();
+    if (!next) throw new Error("Session name cannot be empty.");
+    const request = {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: next }),
+    };
+    try {
+      // OpenCode v2 documents a dedicated rename route.
+      await this.transport.requestJson(`/api/session/${encodeURIComponent(id)}/rename`, {
+        ...request,
+        method: "POST",
+      });
+    } catch (error) {
+      // Some v2-era servers expose rename only through the session update
+      // route. Fall back only when the dedicated route is absent; a genuine
+      // failure (auth, bad session) should surface unchanged.
+      if (
+        !(error instanceof OpenCodeRequestError) ||
+        (error.status !== 404 && error.status !== 405)
+      ) {
+        throw error;
+      }
+      await this.transport.requestJson(`/api/session/${encodeURIComponent(id)}`, {
+        ...request,
+        method: "PATCH",
+      });
+    }
+    const agent = this.agents.get(id);
+    if (agent) this.agents.set(id, { ...agent, title: next });
+    // The server also broadcasts session.renamed; refreshAgent reconciles the
+    // canonical title through the normal event path.
   }
 
   async setAgentModel(id: string, model: string | null): Promise<void> {

@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 import type { BackendUsage } from "../backend";
 import { useSessionStore } from "../stores/session-store";
 import { THEME } from "../styles/theme";
+import { t as translate, useI18n } from "../i18n";
 
 function formatTokens(value: number): string {
   if (value < 1000) return `${Math.round(value)}`;
@@ -25,30 +26,31 @@ export function describeUsage(usage: BackendUsage | null): string | null {
     .filter((value): value is number => typeof value === "number")
     .reduce((sum, value) => sum + value, 0);
   const parts: string[] = [];
-  if (totalTokens > 0) parts.push(`${formatTokens(totalTokens)} tokens`);
+  if (totalTokens > 0) parts.push(translate("usage.tokens", { value: formatTokens(totalTokens) }));
   if (typeof usage.costUsd === "number" && usage.costUsd > 0) {
     parts.push(formatCost(usage.costUsd));
   }
   if (typeof usage.contextUsedTokens === "number" && usage.contextUsedTokens > 0) {
     const max = usage.contextMaxTokens;
     if (typeof max === "number" && max > 0) {
-      parts.push(`${Math.round((usage.contextUsedTokens / max) * 100)}% context`);
+      parts.push(translate("usage.contextPercent", { percent: Math.round((usage.contextUsedTokens / max) * 100) }));
     } else if (totalTokens === 0) {
       // Without a window size the raw number is only worth showing when it is
       // the sole figure; otherwise it just repeats the session total.
-      parts.push(`${formatTokens(usage.contextUsedTokens)} context`);
+      parts.push(translate("usage.context", { value: formatTokens(usage.contextUsedTokens) }));
     }
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 export function SessionUsageRow() {
+  const { t } = useI18n();
   const usage = useSessionStore((state) => state.usage);
   const text = describeUsage(usage);
   if (!text) return null;
   return (
-    <View style={styles.row} accessibilityLabel={`Session usage, ${text}`}>
-      <Text style={styles.label}>Usage</Text>
+    <View style={styles.row} accessibilityLabel={t("usage.accessibility", { text })}>
+      <Text style={styles.label}>{t("usage.label")}</Text>
       <Text style={styles.value} numberOfLines={1}>
         {text}
       </Text>

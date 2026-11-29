@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
+import Constants from "expo-constants";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import {
@@ -22,8 +23,9 @@ import {
 import { COMMENT_PROMPT_PLACEHOLDERS } from "../editor/comment-prompt";
 import { exportConfig, importConfig } from "./config-transfer";
 import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
-import { PressableRow } from "../components/PressableRow";
+import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 // Import replaces every connection and preference in one tap, and the exported
 // format is still settling. Keep the transfer code wired but out of the UI.
@@ -33,12 +35,9 @@ const CONFIG_TRANSFER_VISIBLE: boolean = false;
  * App-level settings: connections, prompts, about. Config transfer stays behind
  * `CONFIG_TRANSFER_VISIBLE` until importing is safe to hand to anyone.
  */
-export function SettingsPane({
-  onAddConnection,
-}: {
-  /** Opens the full-page connection form the workspace sheet hosts. */
-  onAddConnection?: () => void;
-} = {}) {
+export function SettingsPane() {
+  const { t, preference: languagePreference } = useI18n();
+  const setLanguage = usePreferencesStore((state) => state.setLanguage);
   const agentPrompt = usePreferencesStore((state) => state.agentPrompt);
   const commentPrompt = usePreferencesStore((state) => state.commentPrompt);
   const setAgentPrompt = usePreferencesStore((state) => state.setAgentPrompt);
@@ -46,6 +45,10 @@ export function SettingsPane({
   // Where the caret sits in the files prompt editor, so a placeholder lands there.
   const filesCaretRef = useRef<{ start: number; end: number } | null>(null);
   const [promptEditor, setPromptEditor] = useState<"agent" | "files" | null>(null);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const appearance = usePreferencesStore((state) => state.appearance);
+  const setAppearance = usePreferencesStore((state) => state.setAppearance);
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
@@ -56,20 +59,17 @@ export function SettingsPane({
       await Clipboard.setStringAsync(json);
       if (Platform.OS === "web") {
         // eslint-disable-next-line no-alert
-        alert("Config copied to clipboard (includes sensitive credentials such as passwords and tokens).");
+        alert(t("settings.exportedBody"));
       } else {
-        Alert.alert(
-          "Exported",
-          "Config JSON copied to clipboard (includes sensitive credentials such as passwords and tokens).",
-        );
+        Alert.alert(t("settings.exportedTitle"), t("settings.exportedBody"));
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Export failed.";
+      const message = error instanceof Error ? error.message : t("settings.exportFailed");
       if (Platform.OS === "web") {
         // eslint-disable-next-line no-alert
         alert(message);
       } else {
-        Alert.alert("Export failed", message);
+        Alert.alert(t("settings.exportFailed"), message);
       }
     }
   };
@@ -85,12 +85,9 @@ export function SettingsPane({
     setImportError(null);
     if (Platform.OS === "web") {
       // eslint-disable-next-line no-alert
-      alert("Config imported. Connections and some runtime state may fully apply after restarting the app.");
+      alert(t("settings.importedBody"));
     } else {
-      Alert.alert(
-        "Imported",
-        "Config imported. Connections and some runtime state may fully apply after restarting the app.",
-      );
+      Alert.alert(t("settings.importedTitle"), t("settings.importedBody"));
     }
   };
 
@@ -104,10 +101,9 @@ export function SettingsPane({
     setCommentPrompt(current.trim().length > 0 ? `${current.trimEnd()} ${token}` : token);
   };
 
-  const promptPreview = (value: string, fallback: string) => {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : fallback;
-  };
+  const systemCustomized = agentPrompt.trim() !== DEFAULT_AGENT_PROMPT.trim();
+  const filesCustomized = commentPrompt.trim() !== DEFAULT_COMMENT_PROMPT.trim();
+  const version = Constants.expoConfig?.version ?? "";
 
   return (
     <>
@@ -116,137 +112,29 @@ export function SettingsPane({
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.sectionLabel}>Connections</Text>
+      <Text style={styles.sectionLabel}>{t("settings.prompts")}</Text>
       <View style={styles.card}>
         <PressableRow
           style={styles.actionRow}
           haptic="light"
           scale={false}
-          onPress={() => onAddConnection?.()}
-          accessibilityRole="button"
-          accessibilityLabel="Add connection"
-        >
-          <View style={styles.rowGlyph}>
-            <Icon name="plus" size={15} color={THEME.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Add connection</Text>
-            <Text style={styles.rowHint}>Server URL, or pair with a relay. Servers you save show up in Workspace.</Text>
-          </View>
-          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
-        </PressableRow>
-      </View>
-
-      <Text style={styles.sectionLabel}>Prompts</Text>
-      <View style={styles.card}>
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
+          pressTint={false}
           onPress={() => setPromptEditor("agent")}
           accessibilityRole="button"
-          accessibilityLabel="Edit system prompt"
+          accessibilityLabel={t("settings.editSystemPrompt")}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="file" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="chat" size={16} color={THEME.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>System prompt</Text>
-            <Text style={styles.rowHint}>
-              Sent as the first user message when a new chat session starts. It sets the agent's behavior for that session; existing chats keep the prompt they started with.
+            <Text style={styles.rowTitle}>{t("settings.systemPrompt")}</Text>
+            <Text style={styles.rowHint}>{t("settings.systemPromptHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={[styles.rowValue, systemCustomized && styles.rowValueCustom]}>
+              {systemCustomized ? t("common.custom") : t("common.default")}
             </Text>
-          </View>
-          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
-        </PressableRow>
-      </View>
-
-      <View style={styles.card}>
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          onPress={() => setPromptEditor("files")}
-          accessibilityRole="button"
-          accessibilityLabel="Edit files prompt"
-        >
-          <View style={styles.rowGlyph}>
-            <Icon name="file" size={16} color={THEME.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Files prompt</Text>
-            <Text style={styles.rowHint}>
-              Prepended to the message when you comment on a file or quote a passage in the editor.
-            </Text>
-          </View>
-          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
-        </PressableRow>
-      </View>
-
-      {CONFIG_TRANSFER_VISIBLE ? (
-        <>
-          <Text style={styles.sectionLabel}>Config</Text>
-          <View style={styles.card}>
-            <PressableRow
-              style={styles.actionRow}
-              haptic="light"
-              scale={false}
-              onPress={() => void handleExport()}
-              accessibilityRole="button"
-              accessibilityLabel="Export config"
-            >
-              <View style={styles.rowGlyph}>
-                <Icon name="copy" size={16} color={THEME.colors.textSecondary} />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowTitle}>Export config</Text>
-                <Text style={styles.rowHint}>
-                  Copy connections and settings as JSON to the clipboard (includes sensitive credentials such as passwords and tokens).
-                </Text>
-              </View>
-            </PressableRow>
-            <View style={styles.divider} />
-            <PressableRow
-              style={styles.actionRow}
-              haptic="light"
-              scale={false}
-              onPress={() => {
-                setImportError(null);
-                setImportText("");
-                setImportVisible(true);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Import config"
-            >
-              <View style={styles.rowGlyph}>
-                <Icon name="file" size={16} color={THEME.colors.textSecondary} />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowTitle}>Import config</Text>
-                <Text style={styles.rowHint}>Paste exported JSON to replace current connections and settings.</Text>
-              </View>
-            </PressableRow>
-          </View>
-        </>
-      ) : null}
-
-      <Text style={styles.sectionLabel}>About</Text>
-      <View style={styles.card}>
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          onPress={() => void Linking.openURL(PRIVACY_URL)}
-          accessibilityRole="link"
-          accessibilityLabel="Privacy policy"
-        >
-          <View style={styles.rowGlyph}>
-            <Icon name="eye" size={16} color={THEME.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Privacy Policy</Text>
-            <Text style={styles.rowHint}>
-              What Clacko stores on this device and what it sends to the servers you connect.
-            </Text>
+            <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
           </View>
         </PressableRow>
         <View style={styles.divider} />
@@ -254,28 +142,255 @@ export function SettingsPane({
           style={styles.actionRow}
           haptic="light"
           scale={false}
+          pressTint={false}
+          onPress={() => setPromptEditor("files")}
+          accessibilityRole="button"
+          accessibilityLabel={t("settings.editFilesPrompt")}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="file" size={16} color={THEME.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.filesPrompt")}</Text>
+            <Text style={styles.rowHint}>{t("settings.filesPromptHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={[styles.rowValue, filesCustomized && styles.rowValueCustom]}>
+              {filesCustomized ? t("common.custom") : t("common.default")}
+            </Text>
+            <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
+          </View>
+        </PressableRow>
+      </View>
+
+      {CONFIG_TRANSFER_VISIBLE ? (
+        <>
+          <Text style={styles.sectionLabel}>{t("settings.config")}</Text>
+          <View style={styles.card}>
+            <PressableRow
+              style={styles.actionRow}
+              haptic="light"
+              scale={false}
+              pressTint={false}
+              onPress={() => void handleExport()}
+              accessibilityRole="button"
+              accessibilityLabel={t("settings.exportConfig")}
+            >
+              <View style={styles.rowGlyph}>
+                <Icon name="copy" size={16} color={THEME.colors.textSecondary} />
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>{t("settings.exportConfig")}</Text>
+                <Text style={styles.rowHint}>{t("settings.exportHint")}</Text>
+              </View>
+            </PressableRow>
+            <View style={styles.divider} />
+            <PressableRow
+              style={styles.actionRow}
+              haptic="light"
+              scale={false}
+              pressTint={false}
+              onPress={() => {
+                setImportError(null);
+                setImportText("");
+                setImportVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t("settings.importConfig")}
+            >
+              <View style={styles.rowGlyph}>
+                <Icon name="file" size={16} color={THEME.colors.textSecondary} />
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>{t("settings.importConfig")}</Text>
+                <Text style={styles.rowHint}>{t("settings.importRowHint")}</Text>
+              </View>
+            </PressableRow>
+          </View>
+        </>
+      ) : null}
+
+      <Text style={styles.sectionLabel}>{t("settings.appearance")}</Text>
+      <View style={styles.card}>
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
+          onPress={() => {
+            hapticTap("light");
+            setAppearanceOpen((open) => !open);
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: appearanceOpen }}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="sliders" size={16} color={THEME.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.appearanceTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.appearanceHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={styles.rowValue}>
+              {appearance === "system"
+                ? t("settings.appearanceSystem")
+                : appearance === "light"
+                  ? t("settings.appearanceLight")
+                  : t("settings.appearanceDark")}
+            </Text>
+            <Icon name={appearanceOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
+          </View>
+        </PressableRow>
+        {appearanceOpen ? (
+          <View style={styles.dropdown}>
+            {([
+              ["system", t("settings.appearanceSystem")],
+              ["light", t("settings.appearanceLight")],
+              ["dark", t("settings.appearanceDark")],
+            ] as const).map(([value, label]) => {
+              const active = appearance === value;
+              return (
+                <PressableRow
+                  key={value}
+                  style={styles.dropdownOption}
+                  haptic="light"
+                  scale={false}
+                  pressTint={false}
+                  onPress={() => {
+                    hapticTap("selection");
+                    setAppearance(value);
+                    setAppearanceOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
+                    {label}
+                  </Text>
+                  {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                </PressableRow>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+
+      <Text style={styles.sectionLabel}>{t("settings.language")}</Text>
+      <View style={styles.card}>
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
+          onPress={() => {
+            hapticTap("light");
+            setLanguageOpen((open) => !open);
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: languageOpen }}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="list" size={16} color={THEME.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.languageTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.languageHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={styles.rowValue}>
+              {languagePreference === "system"
+                ? t("settings.languageSystem")
+                : languagePreference === "en"
+                  ? t("settings.languageEnglish")
+                  : t("settings.languageChinese")}
+            </Text>
+            <Icon name={languageOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
+          </View>
+        </PressableRow>
+        {languageOpen ? (
+          <View style={styles.dropdown}>
+            {([
+              ["system", t("settings.languageSystem")],
+              ["en", t("settings.languageEnglish")],
+              ["zh", t("settings.languageChinese")],
+            ] as const).map(([value, label]) => {
+              const active = languagePreference === value;
+              return (
+                <PressableRow
+                  key={value}
+                  style={styles.dropdownOption}
+                  haptic="light"
+                  scale={false}
+                  pressTint={false}
+                  onPress={() => {
+                    hapticTap("selection");
+                    setLanguage(value);
+                    setLanguageOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
+                    {label}
+                  </Text>
+                  {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                </PressableRow>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+
+      <Text style={styles.sectionLabel}>{t("settings.about")}</Text>
+      <View style={styles.card}>
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
+          onPress={() => void Linking.openURL(PRIVACY_URL)}
+          accessibilityRole="link"
+          accessibilityLabel={t("settings.privacy")}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="eye" size={16} color={THEME.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.privacy")}</Text>
+            <Text style={styles.rowHint}>{t("settings.privacyHint")}</Text>
+          </View>
+          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
+        </PressableRow>
+        <View style={styles.divider} />
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
           onPress={() => void Linking.openURL(SUPPORT_URL)}
           accessibilityRole="link"
-          accessibilityLabel="Support"
+          accessibilityLabel={t("settings.support")}
         >
           <View style={styles.rowGlyph}>
             <Icon name="chat" size={16} color={THEME.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Support</Text>
-            <Text style={styles.rowHint}>
-              Report a problem or ask a question about connecting a backend.
-            </Text>
+            <Text style={styles.rowTitle}>{t("settings.support")}</Text>
+            <Text style={styles.rowHint}>{t("settings.supportHint")}</Text>
           </View>
+          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
         </PressableRow>
       </View>
+
+      <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
 
       <Modal visible={CONFIG_TRANSFER_VISIBLE && importVisible} transparent animationType="fade" onRequestClose={() => setImportVisible(false)}>
         <View style={styles.modalOverlay}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setImportVisible(false)} />
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Import config</Text>
-            <Text style={styles.rowHint}>Paste a previously exported Clacko config JSON. Import replaces current connections and settings and may fully apply after restarting the app.</Text>
+            <Text style={styles.modalTitle}>{t("settings.importConfig")}</Text>
+            <Text style={styles.rowHint}>{t("settings.importDescription")}</Text>
             <TextInput
               style={styles.importInput}
               value={importText}
@@ -283,7 +398,7 @@ export function SettingsPane({
                 setImportText(text);
                 if (importError) setImportError(null);
               }}
-              placeholder='{"format":"puff-config", ...}'
+              placeholder='{"format":"clacko-config", ...}'
               placeholderTextColor={THEME.colors.textMuted}
               multiline
               autoCapitalize="none"
@@ -297,14 +412,14 @@ export function SettingsPane({
                 onPress={() => setImportVisible(false)}
                 accessibilityRole="button"
               >
-                <Text style={styles.modalCancelText}>Cancel</Text>
+                <Text style={styles.modalCancelText}>{t("common.cancel")}</Text>
               </Pressable>
               <Pressable
                 style={({ pressed }) => [styles.modalAction, styles.modalConfirm, pressed && styles.modalActionPressed]}
                 onPress={handleImport}
                 accessibilityRole="button"
               >
-                <Text style={styles.modalConfirmText}>Import</Text>
+                <Text style={styles.modalConfirmText}>{t("settings.importButton")}</Text>
               </Pressable>
             </View>
           </View>
@@ -314,7 +429,7 @@ export function SettingsPane({
 
     <HalfSheet
       visible={promptEditor === "agent"}
-      title="System prompt"
+      title={t("settings.promptEditor.agentTitle")}
       onClose={() => setPromptEditor(null)}
       headerActions={
         agentPrompt.trim() !== DEFAULT_AGENT_PROMPT ? (
@@ -324,16 +439,14 @@ export function SettingsPane({
             scale={false}
             onPress={() => setAgentPrompt(DEFAULT_AGENT_PROMPT)}
             accessibilityRole="button"
-            accessibilityLabel="Reset system prompt"
+            accessibilityLabel={t("settings.promptEditor.resetSystem")}
           >
-            <Text style={styles.resetText}>Reset</Text>
+            <Text style={styles.resetText}>{t("settings.promptEditor.reset")}</Text>
           </PressableRow>
         ) : undefined
       }
     >
-      <Text style={styles.rowHint}>
-        Used as the first user message when a new chat session is created. It defines how the agent should behave in that session. Existing sessions keep the system prompt they began with.
-      </Text>
+      <Text style={styles.rowHint}>{t("settings.promptEditor.systemHint")}</Text>
       <TextInput
         style={styles.sheetPromptInput}
         value={agentPrompt}
@@ -350,7 +463,7 @@ export function SettingsPane({
 
     <HalfSheet
       visible={promptEditor === "files"}
-      title="Files prompt"
+      title={t("settings.promptEditor.filesTitle")}
       onClose={() => {
         filesCaretRef.current = null;
         setPromptEditor(null);
@@ -363,16 +476,14 @@ export function SettingsPane({
             scale={false}
             onPress={() => setCommentPrompt(DEFAULT_COMMENT_PROMPT)}
             accessibilityRole="button"
-            accessibilityLabel="Reset files prompt"
+            accessibilityLabel={t("settings.promptEditor.resetFiles")}
           >
-            <Text style={styles.resetText}>Reset</Text>
+            <Text style={styles.resetText}>{t("settings.promptEditor.reset")}</Text>
           </PressableRow>
         ) : undefined
       }
     >
-      <Text style={styles.rowHint}>
-        Used when you comment on a file or quote a passage in the editor. This prompt is prepended to that message.
-      </Text>
+      <Text style={styles.rowHint}>{t("settings.promptEditor.filesHint")}</Text>
       <TextInput
         style={styles.sheetPromptInput}
         value={commentPrompt}
@@ -389,7 +500,7 @@ export function SettingsPane({
         textAlignVertical="top"
       />
       <View style={styles.placeholders}>
-        <Text style={styles.placeholderLead}>Insert</Text>
+        <Text style={styles.placeholderLead}>{t("settings.promptEditor.insert")}</Text>
         {COMMENT_PROMPT_PLACEHOLDERS.map((token) => (
           <PressableRow
             key={token}
@@ -398,7 +509,7 @@ export function SettingsPane({
             scale={false}
             onPress={() => insertPlaceholder(token)}
             accessibilityRole="button"
-            accessibilityLabel={`Insert ${token}`}
+            accessibilityLabel={t("settings.promptEditor.insertToken", { token })}
           >
             <Text style={styles.placeholderChipText}>{token}</Text>
           </PressableRow>
@@ -412,25 +523,48 @@ export function SettingsPane({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: THEME.colors.backgroundSecondary,
   },
   content: {
     padding: THEME.spacing.lg,
     gap: THEME.spacing.sm,
     paddingBottom: THEME.spacing.xxl,
   },
+  dropdown: {
+    marginBottom: THEME.spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.colors.border,
+  },
+  dropdownOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+    paddingHorizontal: THEME.spacing.xs,
+  },
+  dropdownOptionText: {
+    fontSize: 15,
+    color: THEME.colors.textSecondary,
+  },
+  dropdownOptionTextActive: {
+    fontWeight: "600",
+    color: THEME.colors.text,
+  },
   sectionLabel: {
+    marginTop: THEME.spacing.md,
     fontSize: 12,
     fontWeight: "600",
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
     textTransform: "uppercase",
-    color: THEME.colors.textMuted,
+    color: THEME.colors.textSecondary,
   },
   card: {
-    borderRadius: THEME.radii.lg,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
     paddingHorizontal: THEME.spacing.md,
-    paddingVertical: THEME.spacing.sm,
+    paddingVertical: THEME.spacing.xs,
   },
   row: {
     flexDirection: "row",
@@ -439,9 +573,9 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.sm,
   },
   rowGlyph: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: THEME.colors.surface,
@@ -452,46 +586,26 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     fontSize: 15,
+    fontWeight: "500",
     color: THEME.colors.text,
   },
-  promptHeader: {
+  rowTrailing: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: THEME.spacing.sm,
+    gap: 6,
   },
-  promptLabel: {
-    fontSize: 13,
+  rowValue: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+  },
+  rowValueCustom: {
     fontWeight: "600",
     color: THEME.colors.textSecondary,
-  },
-  resetButton: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
   },
   resetText: {
     fontSize: 12,
     fontWeight: "500",
     color: THEME.colors.textSecondary,
-  },
-  promptPreviewRow: {
-    marginTop: THEME.spacing.xs,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: THEME.spacing.sm,
-    paddingHorizontal: THEME.spacing.md,
-    paddingVertical: THEME.spacing.md,
-    borderRadius: THEME.radii.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
-  },
-  promptPreviewText: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 22,
-    letterSpacing: 0.2,
-    color: THEME.colors.text,
   },
   sheetAction: {
     paddingHorizontal: 6,
@@ -542,18 +656,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: THEME.spacing.md,
-    paddingVertical: THEME.spacing.sm,
+    paddingVertical: 10,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
+    marginLeft: 42,
     backgroundColor: THEME.colors.border,
+  },
+  footer: {
+    marginTop: THEME.spacing.xl,
+    fontSize: 11,
+    letterSpacing: 0.3,
+    textAlign: "center",
+    color: THEME.colors.textMuted,
   },
   modalOverlay: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: THEME.spacing.xl,
-    backgroundColor: "rgba(15,23,42,0.32)",
+    backgroundColor: THEME.colors.overlay,
   },
   modalCard: {
     width: "100%",
@@ -610,6 +732,6 @@ const styles = StyleSheet.create({
   modalConfirmText: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#fff",
+    color: THEME.colors.onPrimary,
   },
 });

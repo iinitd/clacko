@@ -3,61 +3,92 @@ import {
   View,
   Text,
   StyleSheet,
-  ActivityIndicator,
   ScrollView,
-  Animated,
-  Easing,
-  Platform,
   Pressable,
   Alert,
-  ActionSheetIOS,
+  Modal,
 } from "react-native";
 import { catalogItemKey, useBackendCatalog, useBackendCatalogStore, type BackendCatalogEntry } from "../stores/backend-catalog-store";
-import { useConnectionStore } from "../stores/connection-store";
+import {
+  isBuiltInLocalConnection,
+  useConnectionStore,
+} from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
-import { getBackendPreferences, hiddenProjectKey, toggleBackendWorkspacePin, usePreferencesStore } from "../stores/preferences-store";
+import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
+import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore } from "../stores/preferences-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
-import { groupDirectoryProjects, type DirectoryProject } from "./directory-projects";
-import { AddProjectPane } from "./AddProjectPane";
-import { randomAlias } from "./connection-alias";
-import { PromptDialog } from "../components/PromptDialog";
+import { groupDirectoryWorkspaces, type DirectoryWorkspace } from "./directory-workspaces";
+import { AddWorkspacePane } from "./AddWorkspacePane";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { Icon } from "../components/Icon";
-import { THEME } from "../styles/theme";
+import { RingSpinner } from "../components/RingSpinner";
+import { STATUS_DOT_RING, THEME } from "../styles/theme";
+import { useResolvedAppearance } from "../styles/use-appearance";
+import { useI18n } from "../i18n";
+import { dismissKeyboard } from "../utils/dismiss-keyboard";
 
 function directoryLabel(cwd: string): string {
   return cwd.split("/").filter(Boolean).pop() || cwd;
 }
 
-// Projects group sessions by cwd within each connection. The agent pane
+// Idle workspaces keep their grid glyph; a running workspace swaps it for the same
+// minimal ring used by every other loading spot in the app.
+function WorkspaceGridIcon({
+  running,
+  active,
+  completed,
+}: {
+  running: boolean;
+  active: boolean;
+  completed: boolean;
+}) {
+  const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
+  if (running) {
+    return (
+      <View style={styles.rowGlyph}>
+        <RingSpinner size={14} color={THEME.colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.rowGlyph}>
+      <Icon
+        name="grid"
+        size={16}
+        color={active ? THEME.colors.text : THEME.colors.textSecondary}
+      />
+      {completed ? (
+        <View style={[styles.rowDoneDot, { borderColor: dotRing }]} />
+      ) : null}
+    </View>
+  );
+}
+
+// Workspaces group sessions by cwd within each connection. The agent pane
 // owns individual session selection; backend workspace IDs remain routing data.
 export function WorkspacePane({
   bottomInset = 0,
   onSwitched,
-  addProjectOpen = false,
-  onAddProjectOpenChange,
   onAddConnection,
+  onEditConnection,
 }: {
   bottomInset?: number;
   onSwitched?: () => void;
-  // Adding a folder is a screen of the projects sheet, not a dialog on top of
-  // it, so the host owns the title and the back affordance.
-  addProjectOpen?: boolean;
-  onAddProjectOpenChange?: (open: boolean) => void;
-  // The projects tab is where a first-time setup lands, so its empty state is
+  // The workspace tab is where a first-time setup lands, so its empty state is
   // also the way to add the first server. Hosts that do not own that form (the
   // desktop files pane) leave it out.
   onAddConnection?: () => void;
+  onEditConnection?: (connectionId: string) => void;
 } = {}) {
+  const { t } = useI18n();
   const opening = useWriterOpeningStore((state) => state.opening);
   const openingError = useWriterOpeningStore((state) => state.error);
   const agentId = useSessionStore((state) => state.agentId);
   const { entries, loading } = useBackendCatalog({ enabled: Boolean(agentId || openingError) });
   const connections = useConnectionStore((state) => state.connections);
   const savedConnections = useConnectionStore((state) => state.savedConnections);
-  const setConnectionAlias = useConnectionStore((state) => state.setConnectionAlias);
-  const [renameTarget, setRenameTarget] = useState<{ id: string; value: string } | null>(null);
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const currentCwd = useSessionStore((state) => state.cwd);
@@ -65,10 +96,22 @@ export function WorkspacePane({
   // Also subscribe to inactive preference snapshots so pins update immediately.
   const preferences = usePreferencesStore();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [addSource, setAddSource] = useState<BackendCatalogEntry | null>(null);
+  // Workspace rows aggregate the catalog's per-session activity, so other agents
+  // remain visible from this list without opening their conversation.
+  const runningSessions = useAgentActivityStore((state) => state.running);
+  // Finished sessions put a green dot on the workspace glyph, mirroring the
+  // Workspaces button in the mobile header.
+  const completedSessions = useAgentActivityStore((state) => state.completedAt);
+  const [newWorkspaceSource, setNewWorkspaceSource] = useState<BackendCatalogEntry | null>(null);
   // Failures belong to the connection that produced them, shown in its group.
   const [error, setError] = useState<{ connectionId: string; message: string } | null>(null);
-  const [addRoot, setAddRoot] = useState<string | null>(null);
+  const [newWorkspaceRoot, setNewWorkspaceRoot] = useState<{
+    cwd: string;
+    label: string;
+    boundaryCwd?: string | null;
+    boundaryLabel?: string | null;
+  } | null>(null);
+  const [newWorkspaceVisible, setNewWorkspaceVisible] = useState(false);
   const operationInFlight = useRef(false);
   const operationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -80,24 +123,25 @@ export function WorkspacePane({
   const sources = useMemo(() => entries.map((source) => {
     const contextKey = connections.find((connection) => connection.id === source.connectionId)?.contextKey;
     const recents = getBackendPreferences(contextKey ?? null).recentWorkspaces;
-    // Removed projects stay in the backend catalog; the list just leaves them
+    // Removed workspaces stay in the backend catalog; the list just leaves them
     // out until something opens the folder again.
-    const workspaces = groupDirectoryProjects(source.workspaces, source.sessions)
-      .filter((ws) => !preferences.hiddenProjects[hiddenProjectKey(source.connectionId, ws.cwd)]);
+    const workspaces = groupDirectoryWorkspaces(source.workspaces, source.sessions)
+      .filter((ws) => !preferences.hiddenWorkspaces[hiddenWorkspaceKey(source.connectionId, ws.cwd)]);
     workspaces.sort((a, b) => {
       const pinnedA = Boolean(recents.find((entry) => normalizeWorkspaceCwd(entry.cwd) === a.cwd)?.pinnedAt);
       const pinnedB = Boolean(recents.find((entry) => normalizeWorkspaceCwd(entry.cwd) === b.cwd)?.pinnedAt);
       return Number(pinnedB) - Number(pinnedA) || directoryLabel(a.cwd).localeCompare(directoryLabel(b.cwd)) || a.cwd.localeCompare(b.cwd);
     });
     return { source, contextKey, workspaces };
-  }), [entries, connections, preferences.recentWorkspaces, preferences.preferencesByBackend, preferences.hiddenProjects, preferences.activeBackendKey]);
+  }), [entries, connections, preferences.recentWorkspaces, preferences.preferencesByBackend, preferences.hiddenWorkspaces, preferences.activeBackendKey]);
 
-  async function switchTo(source: BackendCatalogEntry, ws: DirectoryProject) {
+  async function switchTo(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
     const key = catalogItemKey(source.connectionId, ws.cwd);
     const sameConnection = source.connectionId === activeConnectionId;
     if (operationInFlight.current || opening || isSwitchingConnection) return;
+    dismissKeyboard();
     if (sameConnection && ws.cwd === activeCwd) {
-      // Re-selecting the current project is a no-op for navigation, but on a
+      // Re-selecting the current workspace is a no-op for navigation, but on a
       // drawer layout it should still dismiss the sidebar.
       onSwitched?.();
       return;
@@ -110,6 +154,9 @@ export function WorkspacePane({
         connectionId: source.connectionId, cwd: ws.cwd, workspaceId: ws.id, label: ws.label,
       });
       if (!mounted.current || generation !== operationGeneration.current) return;
+      // Opening a workspace shows its sessions, but does not mean every finished
+      // conversation was read. Keep each session's Done mark until that
+      // session is opened from the switcher.
       if (opened) onSwitched?.();
     } finally {
       if (generation === operationGeneration.current) {
@@ -122,6 +169,7 @@ export function WorkspacePane({
   async function openFolder(source: BackendCatalogEntry, folder: string, label: string) {
     const key = catalogItemKey(source.connectionId, folder);
     if (operationInFlight.current || opening || isSwitchingConnection) return;
+    dismissKeyboard();
     operationInFlight.current = true;
     const generation = ++operationGeneration.current;
     setBusyKey(key);
@@ -150,6 +198,7 @@ export function WorkspacePane({
 
   async function openConnection(source: BackendCatalogEntry) {
     if (operationInFlight.current || opening || isSwitchingConnection) return;
+    dismissKeyboard();
     operationInFlight.current = true;
     try {
       const opened = await useWriterOpeningStore.getState().open({
@@ -165,141 +214,151 @@ export function WorkspacePane({
     }
   }
 
-  function addRootFor(source: BackendCatalogEntry): string | null {
-    if (source.connectionId === activeConnectionId && currentCwd) return currentCwd;
-    const workspace = source.workspaces.find((entry) => entry.workspaceDirectory || entry.projectRootPath);
-    if (workspace) return workspace.workspaceDirectory || workspace.projectRootPath;
-    return source.sessions.find((entry) => !entry.agent.archivedAt)?.agent.cwd ?? null;
+  function labelForCwd(cwd: string): string {
+    // The folder picker labels a location by its own directory name. A backend
+    // workspace title can be a session/task name (e.g. "Run tests for the
+    // codebase"), which reads wrong above a list of folders.
+    return directoryLabel(cwd);
   }
 
-  function openAddProject(source: BackendCatalogEntry) {
+  function newWorkspaceRootFor(source: BackendCatalogEntry): {
+    cwd: string;
+    label: string;
+    boundaryCwd?: string | null;
+    boundaryLabel?: string | null;
+  } | null {
+    const workspace = source.workspaces.find((entry) => entry.workspaceDirectory || entry.rootPath);
+    const cwd = source.connectionId === activeConnectionId && currentCwd
+      ? currentCwd
+      : workspace?.workspaceDirectory
+        || workspace?.rootPath
+        || source.sessions.find((entry) => !entry.agent.archivedAt)?.agent.cwd
+        || null;
+    if (!cwd) return null;
+    const mode = connections.find((entry) => entry.id === source.connectionId)?.mode
+      ?? savedConnections.find((entry) => entry.id === source.connectionId)?.mode;
+    // The local harness has a single root ("Home") and no folder above it.
+    const home = mode === "local"
+      ? source.workspaces.find((entry) => entry.title === "Home") ?? workspace
+      : null;
+    const boundaryCwd = home?.workspaceDirectory || home?.rootPath || null;
+    return {
+      cwd,
+      label: labelForCwd(cwd),
+      boundaryCwd,
+      boundaryLabel: home?.title || home?.name || null,
+    };
+  }
+
+  function openNewWorkspace(source: BackendCatalogEntry) {
     if (operationInFlight.current || opening || isSwitchingConnection) return;
-    setAddSource(source);
-    setAddRoot(addRootFor(source));
-    onAddProjectOpenChange?.(true);
+    setNewWorkspaceSource(source);
+    setNewWorkspaceRoot(newWorkspaceRootFor(source));
+    setNewWorkspaceVisible(true);
   }
 
-  // Leaving the screen (back, or the sheet closing) drops the browser state.
+  function closeNewWorkspace() {
+    setNewWorkspaceVisible(false);
+    setNewWorkspaceSource(null);
+  }
+
+  // Closing the sheet drops the browser state.
   useEffect(() => {
-    if (!addProjectOpen) setAddSource(null);
-  }, [addProjectOpen]);
+    if (!newWorkspaceVisible) setNewWorkspaceSource(null);
+  }, [newWorkspaceVisible]);
 
   function openConnectionMenu(source: BackendCatalogEntry, alias: string, live: boolean) {
-    // The sample workspace is not a server: disconnecting it hides it until you
-    // add it again from the Add connection page.
-    const isDemo = source.endpoint === "demo://welcome" || source.label.startsWith("Sample");
+    const mode = connections.find((entry) => entry.id === source.connectionId)?.mode
+      ?? savedConnections.find((entry) => entry.id === source.connectionId)?.mode;
+    // Local is the built-in workspace and cannot be disconnected.
+    const canDisconnect = mode !== "local" && mode !== "demo";
+    const edit = () => onEditConnection?.(source.connectionId);
     const disconnect = () => {
       Alert.alert(
-        `Disconnect ${alias}?`,
-        isDemo
-          ? "This hides the sample workspace. You can add it again from Add connection."
-          : "Its projects stay listed; you can reconnect any time.",
+        t("workspace.disconnectTitle", { name: alias }),
+        t("workspace.disconnectBody"),
         [
-          { text: "Cancel", style: "cancel" },
+          { text: t("common.cancel"), style: "cancel" },
           {
-            text: "Disconnect",
+            text: t("common.disconnect"),
             style: "destructive",
-            onPress: () => {
-              if (isDemo) {
-                void useConnectionStore.getState().setDemoEnabled(false);
-                return;
-              }
-              void useConnectionStore.getState().disconnect(source.connectionId);
-            },
+            onPress: () => void useConnectionStore.getState().disconnect(source.connectionId),
           },
         ],
       );
     };
-    const rename = () =>
-      setRenameTarget({ id: source.connectionId, value: alias });
 
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: live ? ["Rename", "Disconnect", "Cancel"] : ["Rename", "Connect", "Cancel"],
-          destructiveButtonIndex: live ? 1 : undefined,
-          cancelButtonIndex: 2,
-        },
-        (index) => {
-          if (index === 0) rename();
-          else if (index === 1) {
-            if (live) disconnect();
-            else void useConnectionStore.getState().connectSaved(source.connectionId);
-          }
-        },
-      );
-      return;
-    }
     Alert.alert(alias, undefined, [
-      { text: "Rename", onPress: rename },
-      live
-        ? { text: "Disconnect", style: "destructive", onPress: disconnect }
-        : {
-            text: "Connect",
-            onPress: () => void useConnectionStore.getState().connectSaved(source.connectionId),
-          },
-      { text: "Cancel", style: "cancel" },
+      { text: t("common.edit"), onPress: edit },
+      ...(live && canDisconnect
+        ? [{ text: t("common.disconnect"), style: "destructive" as const, onPress: disconnect }]
+        : []),
+      ...(!live
+        ? [{ text: t("common.connect"), onPress: () => void useConnectionStore.getState().connectSaved(source.connectionId) }]
+        : []),
+      { text: t("common.cancel"), style: "cancel" },
     ]);
   }
 
-  // Removing a project is a list operation, not a delete: the backend keeps the
+  // Removing a workspace is a list operation, not a delete: the backend keeps the
   // directory and every session in it, and opening the folder again brings the
   // row back. Sessions are only archived from the session list, so this never
   // cascades into archiveAgent().
-  function confirmRemoveProject(source: BackendCatalogEntry, ws: DirectoryProject) {
-    const label = directoryLabel(ws.cwd);
+  function confirmRemoveWorkspace(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
+    const label = ws.label;
     const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
     Alert.alert(
-      `Remove ${label}?`,
-      active
-        ? "It disappears from this list on this device and stays open until you switch away. Its sessions stay on the server and are not archived."
-        : "It disappears from this list on this device. Its sessions stay on the server and are not archived; open the folder again to bring it back.",
+      t("workspace.removeWorkspaceTitle", { name: label }),
+      active ? t("workspace.removeWorkspaceActiveBody") : t("workspace.removeWorkspaceBody"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("common.cancel"), style: "cancel" },
         {
-          text: "Remove",
+          text: t("common.remove"),
           style: "destructive",
           onPress: () => {
             hapticTap("warning");
-            usePreferencesStore.getState().hideProject(source.connectionId, ws.cwd);
+            usePreferencesStore.getState().hideWorkspace(source.connectionId, ws.cwd);
           },
         },
       ],
     );
   }
 
-  function renderRow(source: BackendCatalogEntry, contextKey: string | undefined, ws: DirectoryProject) {
+  function renderRow(source: BackendCatalogEntry, contextKey: string | undefined, ws: DirectoryWorkspace) {
     const key = catalogItemKey(source.connectionId, ws.cwd);
     const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
-    const connection = connections.find((item) => item.id === source.connectionId);
-    const isPaseo = connection?.mode === "direct" || connection?.mode === "relay";
     const recent = getBackendPreferences(contextKey ?? null).recentWorkspaces.find((entry) => normalizeWorkspaceCwd(entry.cwd) === ws.cwd);
     const pinned = Boolean(recent?.pinnedAt);
+    const workspaceRunning = ws.sessions.some(({ agent }) =>
+      agent.status === "running" ||
+      Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
+    const workspaceCompleted = ws.sessions.some(({ agent }) =>
+      Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
     return (
       <View key={key}>
         <PressableRow
           style={[styles.row, active && styles.rowActive]}
           onPress={() => void switchTo(source, ws)}
-          onLongPress={() => confirmRemoveProject(source, ws)}
+          onLongPress={() => confirmRemoveWorkspace(source, ws)}
+          pressDelay={180}
           delayLongPress={350}
           haptic="selection"
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
           <View style={styles.rowInner}>
             <View style={styles.rowIcon}>
-              <Icon
-                name="grid"
-                size={16}
-                color={active ? THEME.colors.text : THEME.colors.textSecondary}
+              <WorkspaceGridIcon
+                running={workspaceRunning || busyKey === key}
+                active={active}
+                completed={workspaceCompleted}
               />
             </View>
             <View style={styles.rowBody}>
               <Text style={[styles.rowTitle, active && styles.rowTitleActive]} numberOfLines={1} ellipsizeMode="head">
-                {directoryLabel(ws.cwd)}
+                {ws.label}
               </Text>
-              {!isPaseo && ws.label !== directoryLabel(ws.cwd) ? <Text style={styles.rowAlias} numberOfLines={1}>{ws.label}</Text> : null}
             </View>
-            {busyKey === key ? <ActivityIndicator size="small" color={THEME.colors.primary} /> : contextKey ? (
+            {contextKey ? (
               <Pressable
                 onPress={(event) => {
                   event.stopPropagation?.();
@@ -307,14 +366,14 @@ export function WorkspacePane({
                 }}
                 hitSlop={8}
                 style={({ pressed }) => [styles.pinButton, pressed && styles.pinButtonPressed]}
-                accessibilityLabel={pinned ? "Unpin project" : "Pin project"}
+                accessibilityLabel={pinned ? t("workspace.unpinWorkspace") : t("workspace.pinWorkspace")}
               >
                 <Icon
                   name={pinned ? "star-filled" : "star"}
                   // A filled shape carries no outline of its own, so it reads
                   // one step smaller than the stroked star at the same size.
                   size={pinned ? 16 : 14}
-                  color={pinned ? "#eab308" : "rgba(161,161,170,0.55)"}
+                  color={pinned ? THEME.colors.annotationBorder : THEME.colors.pinInactive}
                 />
               </Pressable>
             ) : null}
@@ -324,35 +383,45 @@ export function WorkspacePane({
     );
   }
 
-  if (addProjectOpen && addSource) {
-    return (
-    <AddProjectPane
-        sourceLabel={addSource.label}
-        connectionId={addSource.connectionId}
-        rootCwd={addRoot}
-        bottomInset={bottomInset}
-        onSelect={(folder, label) => {
-          const source = addSource;
-          setAddSource(null);
-          onAddProjectOpenChange?.(false);
-          if (source) void openFolder(source, folder, label);
-        }}
-      />
-    );
-  }
-
   return (
     <>
+    {onAddConnection ? (
+      <View style={styles.topBar}>
+        <PressableRow
+          style={styles.addPill}
+          onPress={() => {
+            hapticTap("light");
+            onAddConnection();
+          }}
+          haptic="light"
+          scale={false}
+          accessibilityRole="button"
+          accessibilityLabel={t("workspace.addConnection")}
+        >
+          <Icon name="plus" size={12} color={THEME.colors.textSecondary} />
+          <Text style={styles.addPillText}>{t("common.add")}</Text>
+        </PressableRow>
+      </View>
+    ) : null}
     <ScrollView style={styles.container}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.content, { paddingBottom: bottomInset + THEME.spacing.md }]}>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingBottom: bottomInset + THEME.spacing.md,
+          paddingTop: onAddConnection ? 0 : THEME.spacing.md,
+        },
+      ]}>
       {loading && entries.length === 0 ? (
         <View style={styles.loadingState}>
-          <ActivityIndicator size="small" color={THEME.colors.textMuted} />
+          <RingSpinner size={14} color={THEME.colors.textMuted} />
         </View>
       ) : null}
       {sources.map(({ source, contextKey, workspaces }) => {
-        const collapsed = Boolean(preferences.collapsedProjectSources[source.connectionId]);
+        const collapsed = Boolean(preferences.collapsedWorkspaceSources[source.connectionId]);
+        const recents = getBackendPreferences(contextKey ?? null).recentWorkspaces;
+        const pinnedWorkspaces = workspaces.filter((ws) =>
+          Boolean(recents.find((entry) => normalizeWorkspaceCwd(entry.cwd) === ws.cwd)?.pinnedAt));
         const live = connections.find((connection) => connection.id === source.connectionId);
         const connected = live?.connectionState.status === "connected";
         const connecting = live?.connectionState.status === "connecting";
@@ -372,11 +441,19 @@ export function WorkspacePane({
         // "OpenCode · host" on one line is a mouthful; split it into a name and
         // the address it points at.
         const [backendName, ...restLabel] = source.label.split(" · ");
-        const backendHost = restLabel.join(" · ") || source.endpoint;
+        const backendDisplayName = backendName === "Built-in" ? t("connection.builtIn") : backendName;
+        const endpointHost = source.endpoint.replace(/^local:\/\//, "").split("/")[0];
+        const backendHost = restLabel.join(" · ") || (
+          source.endpoint.startsWith("local://")
+            ? (endpointHost === "harness" ? "" : endpointHost)
+            : source.endpoint
+        );
         const saved = savedConnections.find((entry) => entry.id === source.connectionId);
-        const alias = saved?.alias?.trim() ?? "";
+        const alias = saved && isBuiltInLocalConnection(saved)
+          ? "Clacko"
+          : saved?.alias?.trim() || (saved ? t("workspace.connection") : "");
         // One card per group, deepest cause first: a failed action, then a
-        // broken connection, then a failed project listing.
+        // broken connection, then a failed workspace listing.
         const connectionReason =
           live?.connectionState.status === "disconnected"
             ? live.connectionState.reason ?? "The connection closed. Reconnect to continue."
@@ -388,7 +465,7 @@ export function WorkspacePane({
             error?.connectionId === source.connectionId
               ? {
                   message: error.message,
-                  actionLabel: "Retry",
+                  actionLabel: t("common.retry"),
                   onAction: () => {
                     setError(null);
                     void useWriterOpeningStore.getState().retry();
@@ -397,13 +474,13 @@ export function WorkspacePane({
               : connectionReason
                 ? {
                     message: connectionReason,
-                    actionLabel: "Reconnect",
+                    actionLabel: t("workspace.reconnect"),
                     onAction: () => void openConnection(source),
                   }
                 : source.workspacesError
                   ? {
                       message: source.workspacesError,
-                      actionLabel: "Retry",
+                      actionLabel: t("common.retry"),
                       onAction: () =>
                         void useBackendCatalogStore
                           .getState()
@@ -430,17 +507,18 @@ export function WorkspacePane({
 
         return (
           <View key={source.connectionId} style={styles.sourceBlock}>
-            {/* The connection is the parent of its projects: one header, with
-                its state, and the projects nested underneath. */}
+            {/* The connection is the parent of its workspaces: one header, with
+                its state, and the workspaces nested underneath. */}
             <View style={styles.sourceRow}>
               <PressableRow
                 style={styles.sourceHeader}
                 onPress={() =>
                   offline
                     ? void openConnection(source)
-                    : preferences.toggleProjectSource(source.connectionId)
+                    : preferences.toggleWorkspaceSource(source.connectionId)
                 }
                 onLongPress={() => openConnectionMenu(source, alias, Boolean(live))}
+                pressDelay={180}
                 delayLongPress={350}
                 haptic="light"
                 // A gentle press-in instead of a tint: the row dips very
@@ -449,7 +527,11 @@ export function WorkspacePane({
                 pressedStyle={styles.sourceHeaderPressed}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  offline ? `Connect ${source.label}` : `${collapsed ? "Expand" : "Collapse"} ${source.label}`
+                  offline
+                    ? t("workspace.connectTo", { name: source.label })
+                    : collapsed
+                      ? t("workspace.expand", { name: source.label })
+                      : t("workspace.collapse", { name: source.label })
                 }
                 accessibilityState={offline ? undefined : { expanded: !collapsed }}
               >
@@ -474,11 +556,15 @@ export function WorkspacePane({
                       ]}
                     />
                     <Text style={styles.sourceEndpoint} numberOfLines={1}>
-                      {`${backendName} · ${backendHost}`}
+                      {backendHost ? `${backendDisplayName} · ${backendHost}` : backendDisplayName}
                     </Text>
                     {connected ? null : (
                       <Text style={styles.sourceState}>
-                        {offline ? "Offline" : errored ? "Error" : "Connecting"}
+                        {offline
+                          ? t("workspace.offline")
+                          : errored
+                            ? t("workspace.error")
+                            : t("workspace.connecting")}
                       </Text>
                     )}
                   </View>
@@ -493,15 +579,16 @@ export function WorkspacePane({
                     event.stopPropagation?.();
                     if (addDisabled) return;
                     hapticTap("light");
-                    openAddProject(source);
+                    openNewWorkspace(source);
                   }}
                   disabled={addDisabled}
                   accessibilityRole="button"
-                  accessibilityLabel={`Add a project to ${source.label}`}
+                  accessibilityLabel={t("workspace.addWorkspaceTo", { name: source.label })}
                 >
                   <Icon
                     name="folder-open"
                     size={18}
+                    strokeWidth={1.35}
                     color={addDisabled ? THEME.colors.textMuted : THEME.colors.textSecondary}
                   />
                 </Pressable>
@@ -509,21 +596,27 @@ export function WorkspacePane({
               </PressableRow>
             </View>
 
-            {!collapsed ? <View style={styles.sourceDivider} /> : null}
+            {(!collapsed || pinnedWorkspaces.length > 0) ? <View style={styles.sourceDivider} /> : null}
             {groupCard}
             {!collapsed ? (
               <View style={styles.sourceChildren}>
                 {!source.workspacesLoaded ? (
                   <View style={styles.groupLoading}>
-                    <ActivityIndicator size="small" color={THEME.colors.textMuted} />
+                    <RingSpinner size={14} color={THEME.colors.textMuted} />
                   </View>
                 ) : null}
 
 
                 {workspaces.map((ws) => renderRow(source, contextKey, ws))}
                 {source.workspacesLoaded && !source.workspacesError && !offline && workspaces.length === 0 ? (
-                  <Text style={styles.empty}>No projects yet.</Text>
+                  <Text style={styles.empty}>{t("workspace.emptyWorkspaces")}</Text>
                 ) : null}
+              </View>
+            ) : pinnedWorkspaces.length > 0 ? (
+              // A collapsed group keeps its pinned workspaces in reach: the
+              // collapse hides the rest of the list, not what was starred.
+              <View style={styles.sourceChildren}>
+                {pinnedWorkspaces.map((ws) => renderRow(source, contextKey, ws))}
               </View>
             ) : null}
           </View>
@@ -531,7 +624,7 @@ export function WorkspacePane({
       })}
       {!loading && entries.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>All quiet in here.</Text>
+          <Text style={styles.emptyText}>{t("workspace.allQuiet")}</Text>
           {onAddConnection ? (
             <PressableRow
               style={styles.emptyAction}
@@ -540,10 +633,10 @@ export function WorkspacePane({
               pressedStyle={styles.emptyActionPressed}
               onPress={onAddConnection}
               accessibilityRole="button"
-              accessibilityLabel="Add connection"
+              accessibilityLabel={t("workspace.addConnection")}
             >
               <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
-              <Text style={styles.emptyActionText}>Add connection</Text>
+              <Text style={styles.emptyActionText}>{t("workspace.addConnection")}</Text>
             </PressableRow>
           ) : null}
         </View>
@@ -552,37 +645,89 @@ export function WorkspacePane({
 
     </ScrollView>
 
-    <PromptDialog
-      visible={renameTarget !== null}
-      title="Rename connection"
-      placeholder="A name you will recognise"
-      initialValue={renameTarget?.value ?? ""}
-      randomize={() =>
-        randomAlias(
-          renameTarget?.value,
-          savedConnections
-            .filter((entry) => entry.id !== renameTarget?.id)
-            .map((entry) => entry.alias ?? ""),
-        )
-      }
-      onCancel={() => setRenameTarget(null)}
-      onSubmit={(value) => {
-        if (renameTarget) setConnectionAlias(renameTarget.id, value);
-        setRenameTarget(null);
-      }}
-    />
+    {newWorkspaceVisible && newWorkspaceSource ? (
+      <Modal
+        visible
+        animationType="slide"
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
+        onRequestClose={closeNewWorkspace}
+        onDismiss={closeNewWorkspace}
+      >
+        <View style={styles.addSheetPage}>
+          <View style={styles.addSheetHeader}>
+            <View style={styles.addSheetClose} />
+            <Text style={styles.addSheetTitle} numberOfLines={1}>
+              {t("workspace.newWorkspaceTitle")}
+            </Text>
+            <PressableRow
+              style={styles.addSheetClose}
+              onPress={closeNewWorkspace}
+              haptic="light"
+              accessibilityLabel={t("common.close")}
+            >
+              <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+            </PressableRow>
+          </View>
+          <AddWorkspacePane
+            connectionId={newWorkspaceSource.connectionId}
+            rootCwd={newWorkspaceRoot?.cwd ?? null}
+            rootLabel={newWorkspaceRoot?.label}
+            boundaryCwd={newWorkspaceRoot?.boundaryCwd}
+            boundaryLabel={newWorkspaceRoot?.boundaryLabel}
+            bottomInset={bottomInset}
+            onSelect={(folder, label) => {
+              const source = newWorkspaceSource;
+              closeNewWorkspace();
+              if (source) void openFolder(source, folder, label);
+            }}
+          />
+        </View>
+      </Modal>
+    ) : null}
+
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  // The folder browser is its own native page sheet, presented on top of the
+  // Workspace sheet rather than swapped into it, so its state survives the
+  // transition.
+  addSheetPage: {
+    flex: 1,
+    backgroundColor: THEME.colors.background,
+  },
+  addSheetHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: THEME.spacing.lg,
+    paddingVertical: THEME.spacing.md,
+    backgroundColor: THEME.colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.colors.borderSoft,
+  },
+  addSheetTitle: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 17,
+    fontWeight: "600",
+    letterSpacing: -0.01,
+    color: THEME.colors.text,
+  },
+  addSheetClose: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   container: {
     flex: 1,
     backgroundColor: THEME.colors.surface,
   },
   content: {
     flexGrow: 1,
-    paddingTop: THEME.spacing.md,
     gap: 0,
   },
   // Each connection is a white band on the grey page: rules top and bottom,
@@ -598,15 +743,14 @@ const styles = StyleSheet.create({
   },
   // Same geometry as a file row: a narrow icon column, and the open item gets
   // an outline rather than a filled block.
+  // Only the workspace that is currently open has a grey fill; the others stay
+  // transparent. No outline in either state.
   row: {
     borderRadius: 9,
     marginVertical: 1,
-    borderWidth: 1,
-    borderColor: "transparent",
   },
   rowActive: {
-    backgroundColor: "rgba(255, 255, 255, 0.62)",
-    borderColor: "rgba(148, 163, 184, 0.28)",
+    backgroundColor: THEME.colors.surface,
   },
   rowInner: {
     flexDirection: "row",
@@ -621,11 +765,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  rowGlyph: {
+    width: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  rowDoneDot: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.colors.success,
+    borderWidth: 1,
+  },
   rowBody: {
     flex: 1,
     minWidth: 0,
     gap: 1,
   },
+
   rowTitle: {
     fontSize: 15,
     color: THEME.colors.textSecondary,
@@ -633,10 +795,6 @@ const styles = StyleSheet.create({
   rowTitleActive: {
     fontWeight: "600",
     color: THEME.colors.text,
-  },
-  rowAlias: {
-    fontSize: 13,
-    color: THEME.colors.textMuted,
   },
   pinButton: {
     padding: 4,
@@ -648,7 +806,7 @@ const styles = StyleSheet.create({
   // A white button rather than another list row: this is the one action on the
   // screen, and the border + shadow make it read as something to press.
   // A quiet action on the group's top edge: no box, so it sits beside the
-  // project rows instead of competing with them.
+  // workspace rows instead of competing with them.
   sourceAdd: {
     // Same trailing edge as the pin stars below, so the column lines up:
     // the block and header insets add up to the row's, minus the button's
@@ -673,7 +831,7 @@ const styles = StyleSheet.create({
   sourceHeader: {
     flex: 1,
     paddingVertical: THEME.spacing.sm,
-    // Lines the title up with the project icons below (block 12 + row 12,
+    // Lines the title up with the workspace icons below (block 12 + row 12,
     // minus the icon column's 1pt optical inset).
     paddingLeft: 13,
     paddingRight: THEME.spacing.xs,
@@ -697,7 +855,7 @@ const styles = StyleSheet.create({
     color: THEME.colors.textMuted,
   },
   // Hierarchy through size and tone, not weight: the connection reads as a
-  // heading because it is larger and darker than the project names below it.
+  // heading because it is larger and darker than the workspace names below it.
   sourceLabel: {
     flexShrink: 1,
     fontSize: 16,
@@ -723,7 +881,7 @@ const styles = StyleSheet.create({
   sourceDotPending: { backgroundColor: THEME.colors.warning },
   sourceDotError: { backgroundColor: THEME.colors.error },
   sourceDotOff: { backgroundColor: THEME.colors.textMuted },
-  // A rule between the group's title and its projects, inset from both edges.
+  // A rule between the group's title and its workspaces, inset from both edges.
   sourceDivider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: THEME.colors.border,
@@ -739,12 +897,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm + 2,
     borderRadius: 10,
-    backgroundColor: "#fef2f2",
+    backgroundColor: THEME.colors.errorSoft,
   },
   groupErrorText: {
     fontSize: 12,
     lineHeight: 17,
-    color: "#b91c1c",
+    color: THEME.colors.errorText,
     opacity: 0.85,
   },
   groupErrorAction: {
@@ -755,7 +913,7 @@ const styles = StyleSheet.create({
   groupErrorActionText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#b91c1c",
+    color: THEME.colors.errorText,
   },
   // A bare spinner, centred in the space it owns.
   loadingState: {
@@ -785,6 +943,30 @@ const styles = StyleSheet.create({
     padding: THEME.spacing.md,
     marginHorizontal: THEME.spacing.xs,
   },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingHorizontal: THEME.spacing.xl,
+    paddingVertical: THEME.spacing.sm,
+    backgroundColor: THEME.colors.surface,
+  },
+  addPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
+  },
+  addPillText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: THEME.colors.textSecondary,
+  },
   emptyState: {
     flex: 1,
     alignItems: "center",
@@ -806,7 +988,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.surface,
   },
   emptyActionPressed: {
-    backgroundColor: "#ececef",
+    backgroundColor: THEME.colors.borderMuted,
   },
   emptyActionText: {
     fontSize: 13,

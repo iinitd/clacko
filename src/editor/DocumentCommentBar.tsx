@@ -178,7 +178,10 @@ const styles = StyleSheet.create({
     gap: 4,
     alignSelf: "flex-start",
     maxWidth: "100%",
-    backgroundColor: THEME.colors.accentSoft,
+    // The document paints a highlighted passage with the annotation pair, so
+    // the chip uses the same tint: pale yellow in light mode, and the page's
+    // translucent yellow in dark mode, where a solid fill would read as brown.
+    backgroundColor: THEME.colors.quoteChip,
     borderRadius: THEME.radii.full,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 5,
@@ -186,33 +189,33 @@ const styles = StyleSheet.create({
   },
   chipQuote: {
     fontSize: 15,
-    color: "#a16207",
+    color: THEME.colors.toolWarningDeep,
     fontWeight: "700",
   },
   chipText: {
     flexShrink: 1,
     fontSize: 14,
-    color: "#713f12",
+    color: THEME.colors.toolWarningDeep,
   },
   chipClear: {
-    fontSize: 14,
-    color: "#92400e",
-    fontWeight: "700",
+    fontSize: 13,
+    color: THEME.colors.toolWarningStrong,
+    fontWeight: "600",
     paddingLeft: 4,
   },
-  // Asset (image / whiteboard) reference chip — a cool slate tint to read
+  // Asset (image / whiteboard) reference chip — a neutral slate tint to read
   // distinctly from the yellow text-selection chip.
   chipRowAsset: {
     backgroundColor: THEME.colors.surface,
   },
   chipAssetIcon: {
     fontSize: 15,
-    color: "#475569",
+    color: THEME.colors.toolText,
   },
   chipTextAsset: {
-    color: "#334155",
+    color: THEME.colors.toolTextStrong,
   },
   chipClearAsset: {
-    color: "#475569",
+    color: THEME.colors.toolText,
   },
 });

@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
     position: "relative",
     zIndex: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    borderBottomColor: THEME.colors.borderSoft,
     backgroundColor: THEME.colors.background,
   },
   titleBar: {
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
     zIndex: 21,
     borderWidth: StyleSheet.hairlineWidth,
     borderTopWidth: 0,
-    borderColor: "#e6e6ea",
+    borderColor: THEME.colors.borderSoft,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
     backgroundColor: THEME.colors.background,

@@ -34,12 +34,14 @@ export type IconName =
   | "image"
   | "grid"
   | "list"
+  | "sliders"
+  | "rows"
   | "archive";
 
 interface IconProps {
   name: IconName;
   size?: number;
-  color?: string;
+  color?: import("react-native").ColorValue;
   strokeWidth?: number;
 }
 
@@ -183,6 +185,23 @@ export function Icon({
           <Polyline points="21 8 21 21 3 21 3 8" {...common} />
           <Rect x="1" y="3" width="22" height="5" rx="1" {...common} />
           <Line x1="10" y1="12" x2="14" y2="12" {...common} />
+        </>
+      ) : null}
+      {name === "rows" ? (
+        <>
+          <Rect x="3" y="4.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
+          <Rect x="3" y="10.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
+          <Rect x="3" y="16.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
+        </>
+      ) : null}
+      {name === "sliders" ? (
+        <>
+          <Line x1="4" y1="7" x2="20" y2="7" {...common} />
+          <Circle cx="9" cy="7" r="2" {...common} />
+          <Line x1="4" y1="12" x2="20" y2="12" {...common} />
+          <Circle cx="15" cy="12" r="2" {...common} />
+          <Line x1="4" y1="17" x2="20" y2="17" {...common} />
+          <Circle cx="11" cy="17" r="2" {...common} />
         </>
       ) : null}
       {name === "grid" ? (

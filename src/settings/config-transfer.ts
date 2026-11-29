@@ -1,7 +1,10 @@
 import { useConnectionStore } from "../stores/connection-store";
-import { usePreferencesStore, type BackendPreferences } from "../stores/preferences-store";
+import {
+  usePreferencesStore,
+  type BackendPreferences,
+} from "../stores/preferences-store";
 
-export const CONFIG_FORMAT = "puff-config";
+export const CONFIG_FORMAT = "clacko-config";
 export const CONFIG_VERSION = 1;
 
 type ExportConnection = {
@@ -25,8 +28,8 @@ type ExportPreferences = {
   agentPrompt: unknown;
   commentPrompt: unknown;
   sidebarTab: unknown;
-  collapsedProjectSources: unknown;
-  hiddenProjects: unknown;
+  collapsedWorkspaceSources: unknown;
+  hiddenWorkspaces: unknown;
   activeBackendKey: unknown;
   preferencesByBackend: unknown;
 };
@@ -43,6 +46,7 @@ function backendPreferencesFromState(state: ReturnType<typeof usePreferencesStor
   return {
     lastProvider: state.lastProvider,
     lastModel: state.lastModel,
+    modelReasoning: state.modelReasoning,
     lastCwd: state.lastCwd,
     lastWorkspaceId: state.lastWorkspaceId,
     lastDocumentByCwd: state.lastDocumentByCwd,
@@ -59,7 +63,8 @@ function emptyBackendPreferences(): BackendPreferences {
   return {
     lastProvider: null,
     lastModel: null,
-    lastCwd: "/tmp/puff",
+    modelReasoning: {},
+    lastCwd: "/tmp/clacko",
     lastWorkspaceId: null,
     lastDocumentByCwd: {},
     scrollByDocument: {},
@@ -105,8 +110,8 @@ export function exportConfig(): string {
       agentPrompt: p.agentPrompt,
       commentPrompt: p.commentPrompt,
       sidebarTab: p.sidebarTab,
-      collapsedProjectSources: p.collapsedProjectSources,
-      hiddenProjects: p.hiddenProjects,
+      collapsedWorkspaceSources: p.collapsedWorkspaceSources,
+      hiddenWorkspaces: p.hiddenWorkspaces,
       activeBackendKey: p.activeBackendKey,
       preferencesByBackend,
     },
@@ -151,7 +156,18 @@ function sanitizeBackendPreferences(value: unknown): BackendPreferences {
   return {
     lastProvider: typeof value.lastProvider === "string" ? value.lastProvider : null,
     lastModel: typeof value.lastModel === "string" ? value.lastModel : null,
-    lastCwd: asString(value.lastCwd, "/tmp/puff"),
+    modelReasoning: isRecord(value.modelReasoning)
+      ? Object.fromEntries(
+          Object.entries(value.modelReasoning).flatMap(([modelId, raw]) => {
+            if (!isRecord(raw) || typeof raw.enabled !== "boolean") return [];
+            return [[modelId, {
+              enabled: raw.enabled,
+              ...(typeof raw.effort === "string" ? { effort: raw.effort } : {}),
+            }]];
+          }),
+        )
+      : {},
+    lastCwd: asString(value.lastCwd, "/tmp/clacko"),
     lastWorkspaceId: typeof value.lastWorkspaceId === "string" ? value.lastWorkspaceId : null,
     lastDocumentByCwd: isRecord(value.lastDocumentByCwd) ? (value.lastDocumentByCwd as Record<string, string>) : {},
     scrollByDocument: isRecord(value.scrollByDocument) ? (value.scrollByDocument as Record<string, number>) : {},
@@ -171,7 +187,9 @@ export function importConfig(json: string): { ok: true } | { ok: false; error: s
     return { ok: false, error: "Invalid JSON." };
   }
   if (!isRecord(parsed)) return { ok: false, error: "Invalid config format." };
-  if (parsed.format !== CONFIG_FORMAT) return { ok: false, error: "Not a Clacko config file (format mismatch)." };
+  if (parsed.format !== CONFIG_FORMAT) {
+    return { ok: false, error: "Not a Clacko config file (format mismatch)." };
+  }
   if (parsed.version !== CONFIG_VERSION) return { ok: false, error: `Unsupported config version: ${String(parsed.version)}.` };
 
   const connection = isRecord(parsed.connection) ? parsed.connection : null;
@@ -191,9 +209,9 @@ export function importConfig(json: string): { ok: true } | { ok: false; error: s
     const base = {
       agentPrompt: typeof preferences.agentPrompt === "string" ? preferences.agentPrompt : state.agentPrompt,
       commentPrompt: typeof preferences.commentPrompt === "string" ? preferences.commentPrompt : state.commentPrompt,
-      sidebarTab: preferences.sidebarTab === "projects" || preferences.sidebarTab === "files" ? preferences.sidebarTab : state.sidebarTab,
-      collapsedProjectSources: isRecord(preferences.collapsedProjectSources) ? (preferences.collapsedProjectSources as Record<string, boolean>) : state.collapsedProjectSources,
-      hiddenProjects: isRecord(preferences.hiddenProjects) ? (preferences.hiddenProjects as Record<string, boolean>) : state.hiddenProjects,
+      sidebarTab: preferences.sidebarTab === "workspaces" || preferences.sidebarTab === "files" ? preferences.sidebarTab : state.sidebarTab,
+      collapsedWorkspaceSources: isRecord(preferences.collapsedWorkspaceSources) ? (preferences.collapsedWorkspaceSources as Record<string, boolean>) : state.collapsedWorkspaceSources,
+      hiddenWorkspaces: isRecord(preferences.hiddenWorkspaces) ? (preferences.hiddenWorkspaces as Record<string, boolean>) : state.hiddenWorkspaces,
       activeBackendKey,
       preferencesByBackend: { ...normalizedPrefsByBackend },
     } as any;

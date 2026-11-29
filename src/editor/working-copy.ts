@@ -67,7 +67,7 @@ async function readWorkingCopyAt(
 }
 
 // Enumerate every readable working copy under `<cwd>/lark-working-copy/`.
-// Slugs are returned in stable alphabetical order so multi-doc projects pick
+// Slugs are returned in stable alphabetical order so multi-doc workspaces pick
 // the same default each time and the switcher UI shows them in a predictable
 // sequence. Returns [] when the root directory is missing or every slug has
 // an unreadable / malformed index.

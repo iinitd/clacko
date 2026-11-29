@@ -1,10 +1,12 @@
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import Svg, { Polyline } from "react-native-svg";
 import { useEditorStore } from "../stores/editor-store";
 import { useSessionStore } from "../stores/session-store";
 import { useFilesStore } from "../stores/files-store";
 import { useAgentProgressSummary } from "../hooks/use-agent-progress";
+import { RingSpinner } from "../components/RingSpinner";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 // A persistent banner shown in the document view while the agent is revising.
 // It appears for BOTH a highlighted-passage revise and a whole-document one.
@@ -18,6 +20,7 @@ export function ReviseBanner({ onPress }: { onPress?: () => void }) {
   // The in-flight revise target is scoped per-workspace. Only the active cwd's
   // target drives this banner — background agents in other workspaces don't
   // bleed into the current view.
+  const { t } = useI18n();
   const reviseTarget = useEditorStore((s) => (cwd ? s.reviseTargetsByCwd[cwd] ?? null : null));
   const progressSummary = useAgentProgressSummary();
 
@@ -26,7 +29,7 @@ export function ReviseBanner({ onPress }: { onPress?: () => void }) {
   // Prefer the live activity summary (the current step the agent is on); fall
   // back to a terse hint only when nothing's been reported yet. The old static
   // "AI is revising your document" line was redundant with the spinner.
-  const label = progressSummary ?? "Tap to open the agent chat";
+  const label = progressSummary ?? t("chat.tapToOpenAgent");
 
   const tappable = !!onPress;
 
@@ -37,9 +40,9 @@ export function ReviseBanner({ onPress }: { onPress?: () => void }) {
       onPress={onPress}
       disabled={!tappable}
       accessibilityRole={tappable ? "button" : undefined}
-      accessibilityLabel={tappable ? "Open agent chat" : undefined}
+      accessibilityLabel={tappable ? t("chat.openAgentChat") : undefined}
     >
-      <ActivityIndicator size="small" color={THEME.colors.textSecondary} />
+      <RingSpinner size={14} color={THEME.colors.textSecondary} />
       <View style={styles.body}>
         <Text style={styles.label} numberOfLines={2}>
           {label}

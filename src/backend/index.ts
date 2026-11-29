@@ -45,3 +45,13 @@ export { connectOpenCodeServer } from "./opencode/connection";
 export { parseOpenCodePairLink, redeemOpenCodePairLink } from "./opencode/pair";
 export type { OpenCodePairResult } from "./opencode/pair";
 export type { OpenCodeConnectionOptions } from "./opencode/transport";
+
+export { createLocalHarnessBackend, localHarnessWorkspaceRoot } from "./local";
+export type { LocalHarnessOptions } from "./local";
+export {
+  getBackendService,
+  listBackendServices,
+  registerBackendService,
+  type BackendServiceDefinition,
+} from "./services";
+import "./local/register";

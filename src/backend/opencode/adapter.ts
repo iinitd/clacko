@@ -85,6 +85,11 @@ export class OpenCodeBackend implements WriterBackend {
     this.events.publishAgent(id);
   }
 
+  async renameAgent(id: string, title: string): Promise<void> {
+    await this.sessions.renameAgent(id, title);
+    this.events.publishAgent(id);
+  }
+
   cancelAgent(id: string): Promise<void> {
     return this.events.cancel(id);
   }

@@ -61,7 +61,7 @@ export function createPuffClient(url: string, password?: string): WriterBackend 
 
   return new PaseoBackend(new DaemonClient({
     url,
-    clientId: `puff-${crypto.randomUUID()}`,
+    clientId: `clacko-${crypto.randomUUID()}`,
     clientType,
     appVersion: PUFF_APP_VERSION,
     password: password && password.length > 0 ? password : undefined,
@@ -83,7 +83,7 @@ function createRelayClient(offer: ConnectionOffer): WriterBackend {
 
   return new PaseoBackend(new DaemonClient({
     url,
-    clientId: `puff-${crypto.randomUUID()}`,
+    clientId: `clacko-${crypto.randomUUID()}`,
     clientType,
     appVersion: PUFF_APP_VERSION,
     reconnect: { enabled: false },

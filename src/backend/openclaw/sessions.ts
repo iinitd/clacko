@@ -186,7 +186,7 @@ export class OpenClawSessionRegistry {
     const roots = new Map<string, { root: string; label: string }>();
     for (const profile of this.models.getProfiles()) if (profile.workspace) roots.set(pathKey(profile.workspace), { root: profile.workspace, label: profile.name });
     for (const agent of this.agents.values()) if (agent.cwd) roots.set(pathKey(agent.cwd), { root: agent.cwd, label: agent.cwd.split(/[\\/]/).filter(Boolean).pop() ?? agent.cwd });
-    return { entries: [...roots.values()].map(({ root, label }) => ({ id: this.workspaceId(root), title: label, name: label, workspaceDirectory: root, projectRootPath: root, projectDisplayName: label })),
+    return { entries: [...roots.values()].map(({ root, label }) => ({ id: this.workspaceId(root), title: label, name: label, workspaceDirectory: root, rootPath: root, displayName: label })),
       pageInfo: { hasMore: false, nextCursor: null } };
   }
 

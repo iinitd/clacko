@@ -13,6 +13,7 @@ import {
 import { Icon } from "./Icon";
 import { PressableRow, hapticTap } from "./PressableRow";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 /**
  * A half-height sheet that slides up from the bottom. Used for reading the full
@@ -39,6 +40,7 @@ export function HalfSheet({
   /** Buttons shown in the title bar, before the close button. */
   headerActions?: ReactNode;
 }) {
+  const { t } = useI18n();
   const { height } = useWindowDimensions();
   const sheetHeight = Math.round(height * 0.75);
   const scrollRef = useRef<ScrollView>(null);
@@ -130,7 +132,7 @@ export function HalfSheet({
             closeNow();
           }}
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={t("common.close")}
         />
         <Animated.View
           style={[
@@ -148,7 +150,7 @@ export function HalfSheet({
               style={styles.close}
               onPress={closeNow}
               haptic="light"
-              accessibilityLabel="Close"
+              accessibilityLabel={t("common.close")}
             >
               <Icon name="close" size={18} color={THEME.colors.textSecondary} />
             </PressableRow>
@@ -179,14 +181,14 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   scrim: {
-    backgroundColor: "rgba(15,23,42,0.32)",
+    backgroundColor: THEME.colors.overlay,
   },
   sheet: {
     backgroundColor: THEME.colors.background,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     paddingBottom: THEME.spacing.xl,
-    shadowColor: "#18181b",
+    shadowColor: THEME.colors.shadow,
     shadowOffset: { width: 0, height: -8 },
     shadowOpacity: 0.12,
     shadowRadius: 20,

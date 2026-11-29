@@ -26,22 +26,25 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { useWatchOpenFile } from "./use-watch-open-file";
 import { blockSignature } from "./block-diff";
 import { THEME } from "../styles/theme";
+import { useResolvedAppearance } from "../styles/use-appearance";
+import { t } from "../i18n";
 import { isWeb } from "../constants/platform";
-import { EDITOR_DOC_CSS } from "./editor-doc-css";
+import { EDITOR_DOC_CSS, EDITOR_DOC_DARK_CSS } from "./editor-doc-css";
 import { openWorkspaceDocument } from "./open-document";
 
 /**
  * Inject editor-specific CSS into the document head (web only).
  */
-function injectEditorStyles() {
+function injectEditorStyles(dark: boolean) {
   if (!isWeb) return;
 
-  const id = "puff-editor-styles";
+  document.getElementById("puff-editor-styles")?.remove();
+  const id = "clacko-editor-styles";
   // Reuse the existing tag if present (so hot reload refreshes the rules in
   // place instead of leaving a stale stylesheet without the newest classes).
   const style = document.getElementById(id) ?? document.createElement("style");
   style.id = id;
-  style.textContent = EDITOR_DOC_CSS;
+  style.textContent = dark ? `${EDITOR_DOC_CSS}\n${EDITOR_DOC_DARK_CSS}` : EDITOR_DOC_CSS;
   if (!style.parentNode) document.head.appendChild(style);
 }
 
@@ -108,9 +111,10 @@ export function EditorWeb({
   const activeRef = useRef(active);
   activeRef.current = active;
 
+  const appearance = useResolvedAppearance();
   useEffect(() => {
-    injectEditorStyles();
-  }, []);
+    injectEditorStyles(appearance === "dark");
+  }, [appearance]);
 
   const externalContentVersion = useEditorStore((s) => s.externalContentVersion);
   const documentTitle = useEditorStore((s) => s.documentTitle);
@@ -504,7 +508,7 @@ export function EditorWeb({
           <TouchableOpacity
             style={styles.iconButton}
             onPress={onRequestFiles}
-            accessibilityLabel="Open files"
+            accessibilityLabel={t("chat.openFiles")}
           >
             <Icon name="folder" size={20} color={THEME.colors.textSecondary} />
           </TouchableOpacity>
@@ -520,7 +524,7 @@ export function EditorWeb({
           style={styles.iconButton}
           onPress={() => void handleRefresh()}
           disabled={refreshing}
-          accessibilityLabel="Refresh document preview"
+          accessibilityLabel={t("editor.refreshPreview")}
         >
           <Icon name="refresh" size={19} color={refreshing ? THEME.colors.textMuted : THEME.colors.textSecondary} />
         </TouchableOpacity>

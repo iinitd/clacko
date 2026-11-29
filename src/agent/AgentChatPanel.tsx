@@ -7,7 +7,6 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
   Alert,
   Pressable,
   TouchableOpacity,
@@ -16,7 +15,7 @@ import {
   isSessionRestoreSuperseded,
   useSessionStore,
 } from "../stores/session-store";
-import { useConnectionStore } from "../stores/connection-store";
+import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import {
   catalogItemKey,
   useBackendCatalog,
@@ -24,11 +23,16 @@ import {
   type BackendCatalogEntry,
 } from "../stores/backend-catalog-store";
 import { usePreferencesStore } from "../stores/preferences-store";
+import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
+import { t as translate, useI18n } from "../i18n";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
+import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { ActivityRow, ChatMessageItem } from "./ChatMessageItem";
 import { ActivityDot } from "../components/TypingDots";
 import { ChatInput } from "./ChatInput";
+import { PromptDialog } from "../components/PromptDialog";
+import { RingSpinner } from "../components/RingSpinner";
 import {
   ModelSwitcher,
   ProviderModelPickerModal,
@@ -57,8 +61,11 @@ function groupRows(items: StreamItem[]): DisplayRow[] {
 
   const flushRun = () => {
     if (run.length === 0) return;
-    const last = run[run.length - 1]!;
-    rows.push({ type: "activity", key: `activity-${last.id}`, items: run });
+    // Key the run by its first step, not its newest. Appending a tool call or
+    // thought used to change the key, remount ActivityRow and close its sheet
+    // while the agent was still streaming.
+    const first = run[0]!;
+    rows.push({ type: "activity", key: `activity-${first.id}`, items: run });
     run = [];
   };
 
@@ -141,6 +148,16 @@ function useRenderTimeline(): TimelineSnapshot {
   return timeline;
 }
 
+const PendingRow = memo(function PendingRow() {
+  const { t } = useI18n();
+  return (
+    <View style={styles.pendingRow} accessible={false}>
+      <ActivityDot running color={THEME.colors.activityMuted} />
+      <Text style={styles.pendingLabel}>{t("chat.thinking")}</Text>
+    </View>
+  );
+});
+
 const DisplayRowItem = memo(function DisplayRowItem({
   row,
   streaming,
@@ -152,19 +169,48 @@ const DisplayRowItem = memo(function DisplayRowItem({
     return <ActivityRow items={row.items} streaming={streaming} />;
   }
   if (row.type === "pending") {
-    return (
-      <View style={styles.pendingRow} accessible={false}>
-        <ActivityDot running color="#c6c6ce" />
-        <Text style={styles.pendingLabel}>Thinking</Text>
-      </View>
-    );
+    return <PendingRow />;
   }
   return <ChatMessageItem item={row.item} />;
 });
 
 function AgentTranscript() {
-  const { tail, head } = useRenderTimeline();
-  const isStreaming = useSessionStore((state) => state.isStreaming);
+  const { tail: liveTail, head: liveHead } = useRenderTimeline();
+  const liveAgentId = useSessionStore((state) => state.agentId);
+  const liveCwd = useSessionStore((state) => state.cwd);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const showingCachedTranscript =
+    liveTail.length === 0 &&
+    liveHead.length === 0 &&
+    cachedTranscript !== null &&
+    (cachedTranscript.tail.length > 0 || cachedTranscript.head.length > 0) &&
+    (!liveAgentId || cachedTranscript.agentId === liveAgentId) &&
+    (!activeConnectionId ||
+      !cachedTranscript.connectionId ||
+      cachedTranscript.connectionId === activeConnectionId) &&
+    (!liveCwd || cachedTranscript.cwd === liveCwd);
+  const tail = showingCachedTranscript && cachedTranscript ? cachedTranscript.tail : liveTail;
+  const head = showingCachedTranscript && cachedTranscript ? cachedTranscript.head : liveHead;
+  const isStreaming = useSessionStore((state) => state.isStreaming) && !showingCachedTranscript;
+  const hasOlder = useSessionStore((state) => state.hasOlder);
+  const loadingOlder = useSessionStore((state) => state.loadingOlder);
+  const loadOlder = useSessionStore((state) => state.loadOlder);
+  const listRef = useRef<FlatList<DisplayRow>>(null);
+  // Inverted list: offset 0 is the newest edge. Follow new content only while
+  // the reader is already there; scrolling up must not be yanked back down.
+  const atNewestRef = useRef(true);
+  const handleScroll = useCallback(
+    (event: { nativeEvent: { contentOffset: { y: number } } }) => {
+      atNewestRef.current = event.nativeEvent.contentOffset.y <= 28;
+    },
+    [],
+  );
+  const handleContentSizeChange = useCallback(() => {
+    if (atNewestRef.current) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }
+  }, []);
 
   // Committed history is stable for the whole duration of a streamed answer;
   // only regroup the tiny active head for each visual frame. The old path
@@ -194,17 +240,34 @@ function AgentTranscript() {
 
   return (
     <FlatList
+      ref={listRef}
       style={styles.messageList}
       data={rows}
       keyExtractor={(row) => row.key}
       renderItem={renderItem}
       extraData={isStreaming}
+      onScroll={handleScroll}
+      scrollEventThrottle={16}
+      onContentSizeChange={handleContentSizeChange}
+      onEndReached={() => {
+        if (hasOlder && !loadingOlder) void loadOlder();
+      }}
+      onEndReachedThreshold={0.35}
+      ListFooterComponent={hasOlder ? (
+        <View style={styles.olderHistory}>
+          <RingSpinner size={14} color={THEME.colors.textMuted} />
+        </View>
+      ) : null}
       contentContainerStyle={styles.messageListContent}
       initialNumToRender={18}
       maxToRenderPerBatch={12}
       updateCellsBatchingPeriod={32}
       windowSize={7}
-      removeClippedSubviews={Platform.OS !== "web"}
+      // Assistant bubbles grow while they stream. Native clipping keeps the
+      // frame from when the cell was shorter, so the last line of a long reply
+      // can be cut off even though the text is present. The list is already
+      // windowed; letting the cell repaint freely is the correct trade.
+      removeClippedSubviews={false}
       inverted
     />
   );
@@ -220,12 +283,12 @@ function activeSessionTitle(
   connectionId: string | null,
   activeId: string | null,
 ): string {
-  if (!connectionId || !activeId) return "AI Assistant";
+  if (!connectionId || !activeId) return translate("chat.assistant");
   const match = sources
     .find((source) => source.connectionId === connectionId)
     ?.sessions.find((entry) => entry.agent.id === activeId && !entry.agent.archivedAt);
   const title = match?.agent.title?.trim();
-  return title || "AI Assistant";
+  return title || translate("chat.assistant");
 }
 
 
@@ -256,12 +319,21 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // document pane. Desktop keeps the full title/status/model header.
   onRequestClose?: () => void;
 } = {}) {
+  const { t } = useI18n();
+  const localApiReady = useLocalApiReady();
   const opening = useWriterOpeningStore((state) => state.opening);
-  const openingError = useWriterOpeningStore((state) => state.error);
   const agentId = useSessionStore((state) => state.agentId);
-  const { entries, loading: sessionsLoading } = useBackendCatalog({ enabled: Boolean(agentId || openingError) });
+  const hasLiveTranscript = useSessionStore(
+    (state) => state.tail.length > 0 || state.head.length > 0,
+  );
+  // Keep the catalog live even when this panel has no active agent: other
+  // workspaces' running/finished states must keep updating in the background.
+  const { entries, loading: sessionsLoading } = useBackendCatalog({ enabled: true });
   const isStreaming = useSessionStore((state) => state.isStreaming);
   const agentStatus = useSessionStore((state) => state.agentStatus);
+  // Cross-session status: the catalog keeps this current in the background.
+  // Finished sessions only feed the Workspaces icon dot, not a per-row label.
+  const runningSessions = useAgentActivityStore((state) => state.running);
   const cwd = useSessionStore((state) => state.cwd);
   const workspaceId = useSessionStore((state) => state.workspaceId);
   const provider = useSessionStore((state) => state.provider);
@@ -271,10 +343,29 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const showingCachedTranscript =
+    !hasLiveTranscript &&
+    cachedTranscript !== null &&
+    (cachedTranscript.tail.length > 0 || cachedTranscript.head.length > 0) &&
+    (!agentId || cachedTranscript.agentId === agentId) &&
+    (!activeConnectionId ||
+      !cachedTranscript.connectionId ||
+      cachedTranscript.connectionId === activeConnectionId) &&
+    (!cwd || cachedTranscript.cwd === cwd);
+
+  // The session on screen is already being watched: a turn that ends there is
+  // not an unread "Done" item.
+  useEffect(() => {
+    if (agentId && activeConnectionId) {
+      useAgentActivityStore.getState().markSeen(activeConnectionId, [agentId]);
+    }
+  }, [agentId, activeConnectionId, agentStatus]);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switcherBusy, setSwitcherBusy] = useState(false);
   const [switcherError, setSwitcherError] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<CatalogSession | null>(null);
   const [newSessionPickerOpen, setNewSessionPickerOpen] = useState(false);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const [newSessionError, setNewSessionError] = useState<string | null>(null);
@@ -312,36 +403,116 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     setNewSessionPickerOpen(false);
   }, [client, activeConnectionId, cwd]);
 
-  const deleteSession = useCallback(
-    async (item: CatalogSession) => {
-      const activeClient = useConnectionStore.getState().client;
-      if (!activeClient) return;
-      try {
-        await activeClient.archiveAgent(item.agent.id);
-        await useBackendCatalogStore
-          .getState()
-          .refresh(item.connectionId, { workspaces: false });
-      } catch (error) {
-        setSwitcherError(error instanceof Error ? error.message : "Could not delete this session.");
-      }
-    },
-    [],
-  );
+  async function deleteSession(item: CatalogSession) {
+    const wasActive = item.connectionId === activeConnectionId && item.agent.id === agentId;
+    // The switcher lists sessions by recency. Remember the neighbour on either
+    // side before the archived row disappears, so an active session lands on
+    // the nearest remaining conversation instead of an empty panel.
+    const source = useBackendCatalogStore
+      .getState()
+      .entries.find((entry) => entry.connectionId === item.connectionId);
+    const siblings = (source?.sessions ?? []).filter(
+      ({ agent }) =>
+        !agent.archivedAt &&
+        normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(item.agent.cwd),
+    );
+    const index = siblings.findIndex(({ agent }) => agent.id === item.agent.id);
+    const replacement = index >= 0 ? siblings[index + 1] ?? siblings[index - 1] ?? null : null;
 
-  const confirmDelete = useCallback(
-    (item: CatalogSession) => {
-      const title = item.agent.title?.trim() || "Untitled writing session";
-      Alert.alert(
-        "Archive session",
-        `"${title}" will be archived on the server and disappear from this list.`,
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Archive", style: "destructive", onPress: () => void deleteSession(item) },
-        ],
-      );
-    },
-    [deleteSession],
-  );
+    const target =
+      connections.find((entry) => entry.id === item.connectionId)?.client ??
+      useConnectionStore.getState().client;
+    if (!target) return;
+
+    setSwitcherBusy(true);
+    setSwitcherError(null);
+    try {
+      await target.archiveAgent(item.agent.id);
+      useAgentActivityStore.getState().markSeen(item.connectionId, [item.agent.id]);
+      await useBackendCatalogStore
+        .getState()
+        .refresh(item.connectionId, { workspaces: false });
+
+      if (wasActive) {
+        if (replacement) {
+          await switchToSession({ connectionId: item.connectionId, agent: replacement.agent });
+        } else {
+          // Last session in this workspace: reopen the directory, which restores
+          // another candidate or creates a fresh conversation.
+          await useWriterOpeningStore.getState().open({
+            connectionId: item.connectionId,
+            cwd: item.agent.cwd,
+            workspaceId: item.agent.workspaceId ?? null,
+          });
+          if (mounted.current) setSwitcherOpen(false);
+        }
+      }
+    } catch (error) {
+      setSwitcherError(error instanceof Error ? error.message : t("chat.couldNotDelete"));
+    } finally {
+      if (mounted.current) setSwitcherBusy(false);
+    }
+  }
+
+  function confirmDelete(item: CatalogSession) {
+    const title = item.agent.title?.trim() || t("chat.untitledSession");
+    const active = item.connectionId === activeConnectionId && item.agent.id === agentId;
+    Alert.alert(
+      t("chat.archiveTitle"),
+      active
+        ? t("chat.archiveActiveBody", { title })
+        : t("chat.archiveBody", { title }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t("chat.archive"), style: "destructive", onPress: () => void deleteSession(item) },
+      ],
+    );
+  }
+
+  async function renameSession(item: CatalogSession, value: string) {
+    const title = value.trim();
+    setRenameTarget(null);
+    if (!title) return;
+    const target = connections.find((entry) => entry.id === item.connectionId)?.client;
+    if (!target || !target.renameAgent) {
+      setSwitcherError(t("chat.renameUnsupported"));
+      return;
+    }
+    setSwitcherBusy(true);
+    setSwitcherError(null);
+    try {
+      await target.renameAgent(item.agent.id, title);
+      await useBackendCatalogStore
+        .getState()
+        .refresh(item.connectionId, { workspaces: false });
+    } catch (error) {
+      setSwitcherError(error instanceof Error ? error.message : t("chat.couldNotRename"));
+    } finally {
+      if (mounted.current) setSwitcherBusy(false);
+    }
+  }
+
+  function openSessionMenu(item: CatalogSession) {
+    const target = connections.find((entry) => entry.id === item.connectionId)?.client;
+    const actions: Array<{ label: string; destructive?: boolean; run: () => void }> = [];
+    if (target?.renameAgent) {
+      actions.push({ label: t("common.rename"), run: () => setRenameTarget(item) });
+    }
+    actions.push({ label: t("chat.archive"), destructive: true, run: () => confirmDelete(item) });
+    if (actions.length === 0) return;
+
+    // A plain alert is used on every platform. ActionSheetIOS renders as a
+    // detached glass capsule on current iOS, which reads as a floating overlay
+    // rather than a menu attached to the long-pressed session.
+    Alert.alert(item.agent.title?.trim() || t("chat.session"), undefined, [
+      ...actions.map((action) => ({
+        text: action.label,
+        style: action.destructive ? ("destructive" as const) : undefined,
+        onPress: action.run,
+      })),
+      { text: t("common.cancel"), style: "cancel" as const },
+    ]);
+  }
 
   const sessionSources = useMemo(
     () => entries.flatMap((source) => {
@@ -360,7 +531,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }),
     [entries, connections, activeConnectionId, cwd],
   );
-  const sessionTitle = activeSessionTitle(entries, activeConnectionId, agentId);
+  const sessionTitle = showingCachedTranscript && cachedTranscript
+    ? cachedTranscript.title
+    : activeSessionTitle(entries, activeConnectionId, agentId);
 
   async function switchToSession({ connectionId, agent }: CatalogSession) {
     const connection = useConnectionStore.getState();
@@ -374,8 +547,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         connectionId, agentId: agent.id, cwd: agent.cwd, workspaceId: agent.workspaceId ?? null,
       });
       if (!mounted.current) return;
-      if (opened) setSwitcherOpen(false);
-      else setSwitcherError(useWriterOpeningStore.getState().error);
+      if (opened) {
+        // Opening the session is what clears its "finished while away" mark.
+        useAgentActivityStore.getState().markSeen(connectionId, [agent.id]);
+        setSwitcherOpen(false);
+      } else setSwitcherError(useWriterOpeningStore.getState().error);
     } finally {
       operationInFlight.current = false;
       if (mounted.current) setSwitcherBusy(false);
@@ -408,6 +584,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       if (!isCurrent() || useSessionStore.getState()._restoreGeneration !== restoreGeneration) return;
       usePreferencesStore.getState().setLastProvider(selection.provider);
       usePreferencesStore.getState().setLastModel(selection.model);
+      if (selection.model && selection.reasoning) {
+        usePreferencesStore.getState().setModelReasoning(selection.model, selection.reasoning);
+      }
       setNewSessionPickerOpen(false);
       setSwitcherOpen(false);
       void useBackendCatalogStore.getState().refresh(activeConnectionId, { workspaces: false });
@@ -439,7 +618,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               style={styles.headerSessionPicker}
               activeOpacity={0.6}
               accessibilityRole="button"
-              accessibilityLabel={`Choose session, current: ${sessionTitle}`}
+              accessibilityLabel={t("chat.chooseSession", { title: sessionTitle })}
               accessibilityState={{ expanded: switcherOpen }}
               onPress={() => {
                 hapticTap("light");
@@ -455,12 +634,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             </TouchableOpacity>
             {isStreaming && (
               <>
-                <ActivityIndicator size="small" color={THEME.colors.primary} />
-                <Text style={styles.streamingBadge}>Writing...</Text>
+                <RingSpinner size={14} color={THEME.colors.primary} />
+                <Text style={styles.streamingBadge}>{t("chat.writing")}</Text>
               </>
             )}
             {!isStreaming && agentStatus === "idle" && (
-              <Text style={styles.idleBadge}>Ready</Text>
+              <Text style={styles.idleBadge}>{t("common.ready")}</Text>
+            )}
+            {showingCachedTranscript && (
+              <Text style={styles.idleBadge}>{t("common.reconnecting")}</Text>
             )}
           </View>
           <ModelSwitcher />
@@ -473,7 +655,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               style={styles.mobileHeaderCenter}
               activeOpacity={0.6}
               accessibilityRole="button"
-              accessibilityLabel={`Choose session, current: ${sessionTitle}`}
+              accessibilityLabel={t("chat.chooseSession", { title: sessionTitle })}
               accessibilityState={{ expanded: switcherOpen }}
               onPress={() => {
                 hapticTap("light");
@@ -490,7 +672,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
               activeOpacity={0.6}
               accessibilityRole="button"
-              accessibilityLabel={switcherOpen ? "Close session list" : "Open session list"}
+              accessibilityLabel={switcherOpen ? t("chat.closeSessionList") : t("chat.openSessionList")}
               accessibilityState={{ expanded: switcherOpen }}
               onPress={() => {
                 hapticTap("light");
@@ -513,41 +695,19 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           style={styles.switcherBackdrop}
           onPress={() => setSwitcherOpen(false)}
           accessibilityRole="button"
-          accessibilityLabel="Close session list"
+          accessibilityLabel={t("chat.closeSessionList")}
         />
       ) : null}
       {(showHeader || onRequestClose) && switcherOpen ? (
         <View style={styles.switcherPanel}>
           <View style={styles.switcherHeading}>
-            <Text style={styles.switcherHeadingText}>Sessions</Text>
+            <Text style={styles.switcherHeadingText}>{t("chat.sessions")}</Text>
             <View style={styles.switcherHeadingRight}>
-              {sessionsLoading || switcherBusy ? (
-                <ActivityIndicator size="small" color={THEME.colors.textSecondary} />
-              ) : null}
               <TouchableOpacity
                 style={styles.switcherAdd}
                 activeOpacity={0.6}
                 accessibilityRole="button"
-                accessibilityLabel="Refresh sessions"
-                onPress={() => {
-                  hapticTap("light");
-                  for (const section of sessionSources) {
-                    if (section.status !== "connected") continue;
-                    void useBackendCatalogStore
-                      .getState()
-                      .refresh(section.source.connectionId, { workspaces: false });
-                  }
-                }}
-                disabled={sessionsLoading || sessionSources.every((section) => section.status !== "connected")}
-                hitSlop={8}
-              >
-                <Icon name="refresh" size={15} color={THEME.colors.textSecondary} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.switcherAdd}
-                activeOpacity={0.6}
-                accessibilityRole="button"
-                accessibilityLabel="New session"
+                accessibilityLabel={t("chat.newSessionAccessibility")}
                 onPress={() => {
                   hapticTap("light");
                   setSwitcherOpen(false);
@@ -560,6 +720,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                   opening ||
                   isSwitchingConnection ||
                   connectionStatus !== "connected" ||
+                  !localApiReady ||
                   !cwd
                 }
                 hitSlop={8}
@@ -575,7 +736,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           >
             {sessionSources.length === 0 ? (
               <Text style={styles.switcherEmpty}>
-                {sessionsLoading ? "Loading sessions…" : cwd ? "No sessions in this project." : "Select a project to see its sessions."}
+                {sessionsLoading
+                  ? t("chat.loadingSessions")
+                  : cwd
+                    ? t("chat.noSessions")
+                    : t("chat.selectWorkspace")}
               </Text>
             ) : null}
             {sessionSources.map((section) => (
@@ -587,22 +752,24 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                   <View style={styles.switcherSource}>
                     {section.status !== "connected" ? (
                       <Text style={styles.switcherSourceStatus}>
-                        {section.status === "connecting" ? "Reconnecting…" : "Offline"}
+                        {section.status === "connecting" ? t("common.reconnecting") : t("common.offline")}
                       </Text>
                     ) : null}
                     {section.source.sessionsError ? (
                       <Text style={styles.switcherError}>{section.source.sessionsError}</Text>
                     ) : !section.source.sessionsLoaded ? (
-                      <Text style={styles.switcherLoadingText}>Loading sessions…</Text>
+                      <Text style={styles.switcherLoadingText}>{t("chat.loadingSessions")}</Text>
                     ) : section.data.length === 0 ? (
-                      <Text style={styles.switcherEmpty}>No sessions in this project.</Text>
+                      <Text style={styles.switcherEmpty}>{t("chat.noSessions")}</Text>
                     ) : null}
                   </View>
                 ) : null}
                 {section.data.map((item) => {
                   const { connectionId, agent } = item;
                   const active = connectionId === activeConnectionId && agent.id === agentId;
-                  const title = agent.title?.trim() || "Untitled writing session";
+                  const title = agent.title?.trim() || t("chat.untitledSession");
+                  const activityKey = agentActivityKey(connectionId, agent.id);
+                  const running = agent.status === "running" || Boolean(runningSessions[activityKey]);
                   return (
                     <TouchableOpacity
                       key={catalogItemKey(connectionId, `session:${agent.id}`)}
@@ -615,32 +782,28 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                         hapticTap("selection");
                         void switchToSession(item);
                       }}
+                      onLongPress={() => {
+                        hapticTap("light");
+                        openSessionMenu(item);
+                      }}
+                      delayLongPress={350}
                       disabled={switcherBusy || newSessionBusy || opening || isSwitchingConnection}
                     >
-                      <View style={[
-                        styles.switcherDot,
-                        active ? styles.switcherDotActive : styles.switcherDotIdle,
-                      ]} />
+                      <View style={styles.switcherStatus}>
+                        {running ? (
+                          <RingSpinner size={14} color={THEME.colors.primary} />
+                        ) : (
+                          <View style={[
+                            styles.switcherDot,
+                            active ? styles.switcherDotActive : styles.switcherDotIdle,
+                          ]} />
+                        )}
+                      </View>
                       <View style={styles.switcherRowBody}>
                         <Text style={[styles.switcherTitle, active && styles.switcherTitleActive]} numberOfLines={1}>
                           {title}
                         </Text>
                       </View>
-                      {active ? null : (
-                        <TouchableOpacity
-                          style={styles.switcherDelete}
-                          activeOpacity={0.6}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Archive ${title}`}
-                          onPress={() => {
-                            hapticTap("warning");
-                            confirmDelete(item);
-                          }}
-                          hitSlop={8}
-                        >
-                          <Icon name="archive" size={15} color={THEME.colors.textMuted} />
-                        </TouchableOpacity>
-                      )}
                     </TouchableOpacity>
                   );
                 })}
@@ -651,7 +814,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             <View style={styles.switcherFooter}>
               <SessionUsageRow />
               <View style={styles.switcherModelRow}>
-                <Text style={styles.switcherModelLabel}>Model</Text>
+                <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
                 <ModelSwitcher />
               </View>
             </View>
@@ -664,8 +827,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
-        title="New session"
-        confirmLabel="Create"
+        title={t("chat.newSession")}
+        confirmLabel={t("chat.create")}
         cwd={cwd}
         busy={newSessionBusy}
         error={newSessionError}
@@ -675,6 +838,19 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           setNewSessionPickerOpen(false);
         }}
         onConfirm={startNewSession}
+      />
+
+      <PromptDialog
+        visible={renameTarget !== null}
+        title={t("chat.renameSession")}
+        placeholder={t("chat.sessionName")}
+        initialValue={renameTarget?.agent.title?.trim() ?? ""}
+        confirmLabel={t("common.save")}
+        onCancel={() => setRenameTarget(null)}
+        onSubmit={(value) => {
+          if (!renameTarget) return;
+          void renameSession(renameTarget, value);
+        }}
       />
 
       <AgentTranscript />
@@ -745,7 +921,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 19,
-    backgroundColor: "rgba(15,23,42,0.18)",
+    backgroundColor: THEME.colors.overlaySoft,
   },
   switcherPanel: {
     position: "absolute",
@@ -758,10 +934,10 @@ const styles = StyleSheet.create({
     paddingBottom: THEME.spacing.sm,
     backgroundColor: THEME.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e6e6ea",
+    borderBottomColor: THEME.colors.borderSoft,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
-    shadowColor: "#18181b",
+    shadowColor: THEME.colors.shadow,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.08,
     shadowRadius: 16,
@@ -786,6 +962,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 6,
+  },
+  switcherActionDisabled: {
+    opacity: 0.35,
   },
   switcherHeadingText: {
     fontSize: 11,
@@ -835,12 +1014,10 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: 3,
   },
-  switcherDelete: {
-    width: 26,
-    height: 26,
+  switcherStatus: {
+    width: 18,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 6,
   },
   switcherDot: {
     width: 6,
@@ -866,7 +1043,7 @@ const styles = StyleSheet.create({
     marginTop: THEME.spacing.sm,
     paddingTop: THEME.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(15, 23, 42, 0.07)",
+    borderTopColor: THEME.colors.borderSoft,
   },
   switcherModelRow: {
     minHeight: 36,
@@ -916,6 +1093,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: 3,
     borderRadius: THEME.radii.full,
+  },
+  olderHistory: {
+    alignItems: "center",
+    paddingVertical: THEME.spacing.md,
   },
   messageList: {
     flex: 1,

@@ -55,9 +55,9 @@ export interface BackendWorkspaceEntry {
   title: string | null;
   name: string;
   workspaceDirectory: string;
-  projectRootPath: string;
-  projectCustomName?: string | null;
-  projectDisplayName: string;
+  rootPath: string;
+  customName?: string | null;
+  displayName: string;
 }
 
 export interface BackendPageInfo {
@@ -149,6 +149,8 @@ export interface FetchAgentTimelineOptions {
   direction?: "tail";
   projection?: "projected";
   limit?: number;
+  /** Return entries whose seqEnd is strictly before this sequence number. */
+  beforeSeq?: number;
 }
 
 export interface BackendTimelineEntry {
@@ -207,6 +209,18 @@ export interface AgentModelDefinition {
   provider: string;
   description?: string;
   isDefault?: boolean;
+  /** Native wire protocol declared by the provider's model catalog. */
+  protocol?: "chat-completions" | "responses" | "messages";
+  /** Base URL the catalog declares for that protocol. */
+  apiBaseUrl?: string;
+  /** Whether the protocol can run the provider's hosted web search. */
+  supportsSearch?: boolean;
+  /** Thinking controls the model advertises. */
+  reasoning?: {
+    supported: boolean;
+    toggle?: boolean;
+    efforts?: string[];
+  };
 }
 
 export interface BackendProviderEntry {
@@ -238,8 +252,19 @@ export interface WriterBackend {
   setActiveAgent?(agentId: string | null): void;
   createAgent(options: CreateAgentOptions): Promise<BackendAgent>;
   archiveAgent(agentId: string): Promise<void>;
+  /** Optional: rename a conversation. Backends without a title API omit it. */
+  renameAgent?(agentId: string, title: string): Promise<void>;
   cancelAgent(agentId: string): Promise<void>;
   setAgentModel(agentId: string, model: string | null): Promise<void>;
+  /**
+   * Change who serves the next turns without replacing the agent. Backends that
+   * own their sessions (Local) implement this; others keep the provider bound to
+   * the session and switch via a new agent.
+   */
+  setAgentRouting?(agentId: string, routing: {
+    provider?: string;
+    model?: string | null;
+  }): Promise<void>;
   /**
    * Optional: an id the backend will also store for the message. When present,
    * the optimistic row, the live echo and history all share one key, so a
@@ -254,6 +279,10 @@ export interface WriterBackend {
   fetchAgentTimeline(agentId: string, options?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline>;
   listDirectory(cwd: string, path: string): Promise<BackendDirectory>;
   readFile(cwd: string, path: string): Promise<BackendFile>;
+  /** Optional local-only file management. */
+  createDirectory?(cwd: string, path: string): Promise<void>;
+  moveEntry?(cwd: string, from: string, to: string): Promise<void>;
+  trashEntry?(cwd: string, path: string): Promise<void>;
   getProvidersSnapshot(options?: { cwd?: string }): Promise<BackendProvidersSnapshot>;
   respondToPermission(agentId: string, requestId: string, response: BackendPermissionResponse): Promise<void>;
   /** Subscriptions survive transport reconnects until the returned disposer is called. */

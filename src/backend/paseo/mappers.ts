@@ -95,9 +95,9 @@ export function mapWorkspace(entry: FetchWorkspacesEntry): BackendWorkspaceEntry
     title: entry.title ?? null,
     name: entry.name,
     workspaceDirectory: entry.workspaceDirectory ?? entry.projectRootPath,
-    projectRootPath: entry.projectRootPath,
-    projectCustomName: entry.projectCustomName,
-    projectDisplayName: entry.projectDisplayName,
+    rootPath: entry.projectRootPath,
+    customName: entry.projectCustomName,
+    displayName: entry.projectDisplayName,
   };
 }
 

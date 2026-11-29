@@ -77,12 +77,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm,
     borderRadius: 999,
-    backgroundColor: "rgba(24,24,27,0.92)",
+    backgroundColor: THEME.colors.toastBackground,
   },
   text: {
     fontSize: 13,
     lineHeight: 18,
     textAlign: "center",
-    color: "#fff",
+    color: THEME.colors.toastText,
   },
 });

@@ -6,15 +6,17 @@ import { SettingsPane } from "../../src/settings/SettingsPane";
 import { ConnectionForm } from "../../src/settings/ConnectionForm";
 import { Icon } from "../../src/components/Icon";
 import { THEME } from "../../src/styles/theme";
+import { useI18n } from "../../src/i18n";
 
 // Dedicated Settings screen. The FileTree sidebar footer and the desktop file
 // pane gear both route here with `router.push("/writer/settings")`. It hosts the
 // same app settings as the workspace sheet's Settings tab, plus the full-page
 // connection form so desktop has one entry for both.
 export default function WriterSettingsScreen() {
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  // The empty projects list sends people straight to the form with ?add=1, so
+  // The empty workspace list sends people straight to the form with ?add=1, so
   // its "Add connection" button lands on the fields rather than this list.
   const { add } = useLocalSearchParams<{ add?: string }>();
   const [addingConnection, setAddingConnection] = useState(add === "1");
@@ -34,7 +36,7 @@ export default function WriterSettingsScreen() {
         <TouchableOpacity
           onPress={goBack}
           hitSlop={8}
-          accessibilityLabel={addingConnection ? "Back to settings" : "Back"}
+          accessibilityLabel={addingConnection ? t("workspace.backToSettings") : t("common.back")}
           style={styles.backBtn}
         >
           <Text style={styles.backGlyph}>‹</Text>
@@ -43,7 +45,7 @@ export default function WriterSettingsScreen() {
           {addingConnection ? null : (
             <Icon name="settings" size={16} color={THEME.colors.textSecondary} />
           )}
-          <Text style={styles.title}>{addingConnection ? "Add connection" : "Settings"}</Text>
+          <Text style={styles.title}>{addingConnection ? t("workspace.addConnection") : t("common.settings")}</Text>
         </View>
         <View style={styles.backBtn} />
       </View>
@@ -62,7 +64,7 @@ export default function WriterSettingsScreen() {
             />
           </ScrollView>
         ) : (
-          <SettingsPane onAddConnection={() => setAddingConnection(true)} />
+          <SettingsPane />
         )}
       </View>
     </View>

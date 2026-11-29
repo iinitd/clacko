@@ -3,7 +3,13 @@ import { Slot } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { StyleSheet, Platform } from "react-native";
+import { AppState, Appearance, StyleSheet, Platform } from "react-native";
+import { usePreferencesStore } from "../src/stores/preferences-store";
+import { flushCatalogCache } from "../src/stores/backend-catalog-store";
+import { flushDocumentCache } from "../src/stores/document-cache-store";
+import { flushFilesPreview } from "../src/stores/files-store";
+import { flushPersistedState } from "../src/stores/persist-storage";
+import { flushTranscriptCache } from "../src/stores/transcript-cache-store";
 import { THEME } from "../src/styles/theme";
 
 /**
@@ -16,7 +22,8 @@ function injectGlobalStyles() {
   if (Platform.OS !== "web") return;
   if (typeof document === "undefined") return;
 
-  const id = "puff-global-styles";
+  document.getElementById("puff-global-styles")?.remove();
+  const id = "clacko-global-styles";
   if (document.getElementById(id)) return;
 
   const style = document.createElement("style");
@@ -32,7 +39,7 @@ function injectGlobalStyles() {
       overscroll-behavior: none;
       /* Match the app's main background so the safe-area / overscroll regions
          don't flash a different (default) colour than the content. */
-      background-color: ${THEME.colors.background};
+      background-color: ${String(THEME.colors.background)};
     }
     /* Keep every app-owned scroll region scrollable, but stop it from handing
        boundary motion to Safari's viewport (rubber-band / pull-to-refresh). */
@@ -199,6 +206,38 @@ export default function RootLayout() {
   useEffect(() => {
     injectGlobalStyles();
     return installMobileOverscrollGuard();
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const applyAppearance = (preference: "system" | "light" | "dark") => {
+      try {
+        Appearance.setColorScheme(preference === "system" ? "unspecified" : preference);
+      } catch {
+        // Older runtimes may not expose the override.
+      }
+    };
+    applyAppearance(usePreferencesStore.getState().appearance);
+    const unsubscribeAppearance = usePreferencesStore.subscribe((state, previous) => {
+      if (state.appearance !== previous.appearance) applyAppearance(state.appearance);
+    });
+    return unsubscribeAppearance;
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      // Config writes are debounced; persist the last edit before iOS can
+      // suspend the app.
+      if (state !== "active") {
+        void flushPersistedState();
+        void flushCatalogCache();
+        void flushTranscriptCache();
+        void flushFilesPreview();
+        void flushDocumentCache();
+      }
+    });
+    return () => subscription.remove();
   }, []);
 
   return (

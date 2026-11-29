@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,14 +9,23 @@ import {
 import type { BackendDirectoryEntry } from "../backend";
 import { useConnectionStore } from "../stores/connection-store";
 import { Icon } from "../components/Icon";
+import { RingSpinner } from "../components/RingSpinner";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
-interface AddProjectPaneProps {
-  sourceLabel: string;
+interface AddWorkspacePaneProps {
   connectionId: string | null;
   /** Browsing starts here; the user can walk upward from it. */
   rootCwd: string | null;
+  /** Display name for the starting folder, e.g. the default "Home" workspace. */
+  rootLabel?: string | null;
+  /** Topmost folder that may be browsed; going above it is disabled. */
+  boundaryCwd?: string | null;
+  /** Display name for the boundary folder, e.g. "Home". */
+  boundaryLabel?: string | null;
+  /** Label for the confirm button; defaults to "Use this folder". */
+  selectLabel?: string | null;
   onSelect: (cwd: string, label: string) => void;
   bottomInset?: number;
 }
@@ -45,17 +53,21 @@ function parentAbsolute(path: string): string | null {
 }
 
 /**
- * Folder browser for adding a working directory. It is a pane rather than a
- * dialog: the projects sheet hosts it, and its own header provides the way
- * back, so the two never stack.
+ * Folder browser for adding a workspace. The Workspace sheet presents it as its
+ * own native page sheet, so this pane only owns the folder list and the confirm
+ * action; the sheet header carries the title and the close button.
  */
-export function AddProjectPane({
-  sourceLabel,
+export function AddWorkspacePane({
   connectionId,
   rootCwd,
+  rootLabel,
+  boundaryCwd,
+  boundaryLabel,
+  selectLabel,
   onSelect,
   bottomInset = 0,
-}: AddProjectPaneProps) {
+}: AddWorkspacePaneProps) {
+  const { t } = useI18n();
   const [browseRoot, setBrowseRoot] = useState<string | null>(rootCwd);
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<BackendDirectoryEntry[]>([]);
@@ -87,8 +99,9 @@ export function AddProjectPane({
       );
     } catch (cause) {
       if (current !== generation.current) return;
+      // Keep the last good listing so a failed "go up" does not blank the
+      // browser; the error explains why the move was refused.
       setError(cause instanceof Error ? cause.message : "Could not read this folder.");
-      setEntries([]);
     } finally {
       if (current === generation.current) setLoading(false);
     }
@@ -105,14 +118,36 @@ export function AddProjectPane({
     };
   }, [connectionId, rootCwd, load]);
 
-  const currentLabel = path ? basename(path) : browseRoot ? basename(browseRoot) : "";
   const currentAbsolute = browseRoot ? joinAbsolute(browseRoot, path) : null;
-  const canGoUp = Boolean(browseRoot) && (path.length > 0 || parentAbsolute(browseRoot!) !== null);
+  const normalizePath = (value: string) => value.replace(/\/+$/, "");
+  const atBoundary = Boolean(
+    currentAbsolute &&
+    boundaryCwd &&
+    normalizePath(currentAbsolute) === normalizePath(boundaryCwd),
+  );
+  const atRoot = Boolean(
+    currentAbsolute &&
+    rootCwd &&
+    normalizePath(currentAbsolute) === normalizePath(rootCwd),
+  );
+  const currentLabel = atBoundary && boundaryLabel
+    ? boundaryLabel
+    : atRoot && rootLabel
+      ? rootLabel
+      : path
+        ? basename(path)
+        : browseRoot
+          ? basename(browseRoot)
+          : "";
+  const canGoUp =
+    Boolean(browseRoot) &&
+    !atBoundary &&
+    (path.length > 0 || parentAbsolute(browseRoot!) !== null);
   const canSelect =
     Boolean(browseRoot) && !loading && !error && (path.length > 0 || browseRoot !== rootCwd);
 
   function goUp() {
-    if (!browseRoot || loading) return;
+    if (!browseRoot || loading || atBoundary) return;
     if (path) {
       void load(browseRoot, parentPath(path));
       return;
@@ -125,7 +160,7 @@ export function AddProjectPane({
     return (
       <View style={styles.emptyState}>
         <Text style={styles.stateText}>
-          Open a project on this connection first, then add folders inside it.
+          {t("files.openWorkspaceFirst")}
         </Text>
       </View>
     );
@@ -136,10 +171,7 @@ export function AddProjectPane({
       <View style={styles.headerBand}>
         <View style={styles.pathBody}>
           <Text style={styles.pathTitle} numberOfLines={1}>
-            {currentLabel || "Folder"}
-          </Text>
-          <Text style={styles.pathText} numberOfLines={1}>
-            {sourceLabel}
+            {currentLabel || t("files.folder")}
           </Text>
         </View>
       </View>
@@ -156,12 +188,12 @@ export function AddProjectPane({
             onPressIn={() => hapticTap("light")}
             disabled={loading}
             accessibilityRole="button"
-            accessibilityLabel="Go to parent folder"
+            accessibilityLabel={t("files.goParent")}
           >
             <View style={styles.rowIcon}>
               <Icon name="chevron-up" size={15} color={THEME.colors.textMuted} />
             </View>
-            <Text style={[styles.rowText, styles.parentText]}>Parent folder</Text>
+            <Text style={[styles.rowText, styles.parentText]}>{t("files.parentFolder")}</Text>
           </Pressable>
         ) : null}
         {entries.map((entry) => (
@@ -172,7 +204,7 @@ export function AddProjectPane({
             onPressIn={() => hapticTap("light")}
             disabled={loading}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${entry.name}`}
+            accessibilityLabel={t("files.openEntry", { name: entry.name })}
           >
             <View style={styles.rowIcon}>
               <Icon name="folder" size={16} color={THEME.colors.textSecondary} />
@@ -185,21 +217,19 @@ export function AddProjectPane({
         ))}
         {loading ? (
           <View style={styles.stateRow}>
-            <ActivityIndicator size="small" color={THEME.colors.primary} />
-            <Text style={styles.stateText}>Loading folders…</Text>
+            <RingSpinner size={14} color={THEME.colors.primary} />
+            <Text style={styles.stateText}>{t("files.loadingFolders")}</Text>
           </View>
         ) : null}
         {!loading && !error && entries.length === 0 ? (
-          <Text style={styles.stateText}>No subfolders here.</Text>
+          <Text style={styles.stateText}>{t("files.emptyFolder")}</Text>
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: THEME.spacing.md + bottomInset }]}>
         <Text style={styles.selection}>
-          {currentAbsolute
-            ? currentAbsolute
-            : "Open a subfolder, or go up to choose another folder."}
+          {currentAbsolute ? currentAbsolute : t("files.selectionHint")}
         </Text>
         <Pressable
           style={({ pressed }) => [
@@ -214,10 +244,12 @@ export function AddProjectPane({
           }}
           disabled={!canSelect}
           accessibilityRole="button"
-          accessibilityLabel={canSelect ? `Add ${currentLabel} as a project` : "Select a folder first"}
+          accessibilityLabel={canSelect
+            ? (selectLabel ?? t("files.addAsWorkspace", { name: currentLabel }))
+            : t("files.selectFolder")}
         >
           <Text style={[styles.selectButtonText, !canSelect && styles.selectButtonTextDisabled]}>
-            Use this folder
+            {selectLabel ?? t("files.useThisFolder")}
           </Text>
         </Pressable>
       </View>
@@ -248,16 +280,11 @@ const styles = StyleSheet.create({
   pathBody: {
     flex: 1,
     minWidth: 0,
-    gap: 1,
   },
   pathTitle: {
     fontSize: 16,
     letterSpacing: 0.2,
     color: THEME.colors.text,
-  },
-  pathText: {
-    fontSize: 12,
-    color: THEME.colors.textMuted,
   },
   list: {
     flex: 1,

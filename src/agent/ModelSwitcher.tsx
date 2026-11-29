@@ -6,18 +6,26 @@ import {
   TouchableOpacity,
   Modal,
   ScrollView,
-  ActivityIndicator,
+  Switch,
 } from "react-native";
 import { useSessionStore } from "../stores/session-store";
+import { useConnectionStore } from "../stores/connection-store";
 import { useProvidersStore } from "../stores/providers-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { THEME } from "../styles/theme";
+import { useI18n, type MessageKey } from "../i18n";
+import { useLocalApiReady } from "../stores/connection-store";
 import { useShallow } from "zustand/react/shallow";
 import { hapticTap } from "../components/PressableRow";
+import { RingSpinner } from "../components/RingSpinner";
 
 export interface ProviderModelSelection {
   provider: string;
   model: string | null;
+  reasoning?: {
+    enabled: boolean;
+    effort?: string;
+  };
 }
 
 interface ProviderModelPickerModalProps {
@@ -50,6 +58,7 @@ export function ProviderModelPickerModal({
   onCancel,
   onConfirm,
 }: ProviderModelPickerModalProps) {
+  const { t } = useI18n();
   const {
     entries: allEntries,
     loading,
@@ -67,6 +76,7 @@ export function ProviderModelPickerModal({
   );
   const [draftProvider, setDraftProvider] = useState(initialProvider ?? "");
   const [draftModel, setDraftModel] = useState<string | null>(initialModel);
+  const [draftReasoning, setDraftReasoning] = useState<{ enabled: boolean; effort?: string } | null>(null);
 
   const readyEntries = useMemo(
     () => allEntries.filter((entry) => entry.available),
@@ -85,6 +95,25 @@ export function ProviderModelPickerModal({
     void loadProviders({ cwd: cwd ?? undefined });
   }, [cwd, initialModel, initialProvider, loadProviders, visible]);
 
+  const selectedModel = draftModels.find((candidate) => candidate.id === draftModel);
+  const reasoningMeta = selectedModel?.reasoning;
+  const efforts = reasoningMeta?.efforts ?? [];
+
+  // Seed the thinking controls from the saved choice for this model, falling
+  // back to "off" so a model that needs replayed thinking blocks is opt-in.
+  useEffect(() => {
+    if (!visible) return;
+    const saved = draftModel
+      ? usePreferencesStore.getState().modelReasoning[draftModel]
+      : undefined;
+    setDraftReasoning(
+      reasoningMeta?.supported
+        ? { enabled: saved?.enabled ?? false, effort: saved?.effort ?? efforts[0] }
+        : null,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftModel, draftProvider, visible, reasoningMeta?.supported]);
+
   // A new-session picker may open before the provider snapshot arrives. Once
   // it does, keep a valid ready provider selected and seed its default model.
   useEffect(() => {
@@ -92,19 +121,27 @@ export function ProviderModelPickerModal({
     if (readyEntries.some((entry) => entry.provider === draftProvider)) return;
     const first = readyEntries[0]!;
     setDraftProvider(first.provider);
-    setDraftModel(first.models.find((candidate) => candidate.isDefault)?.id ?? null);
+    setDraftModel(first.models[0]?.id ?? null);
   }, [allowProviderChange, draftProvider, readyEntries, visible]);
+
+  // The picker lists exactly what the provider returned, so a missing selection
+  // falls back to the first real model instead of a synthetic "default" row.
+  useEffect(() => {
+    if (!visible || draftModel || draftModels.length === 0) return;
+    setDraftModel(draftModels[0]!.id);
+  }, [draftModels, draftModel, visible]);
 
   function selectProvider(nextProvider: string) {
     if (!allowProviderChange || busy) return;
     const entry = allEntries.find((candidate) => candidate.provider === nextProvider);
     if (!entry?.available) return;
     setDraftProvider(nextProvider);
-    setDraftModel(entry.models.find((candidate) => candidate.isDefault)?.id ?? null);
+    setDraftModel(entry.models[0]?.id ?? null);
   }
 
   const canConfirm =
     Boolean(draftProvider) &&
+    Boolean(draftModel) &&
     !loading &&
     !providersError &&
     !busy &&
@@ -141,10 +178,10 @@ export function ProviderModelPickerModal({
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.sectionLabel}>Provider</Text>
+          <Text style={styles.sectionLabel}>{t("model.provider")}</Text>
           {allowProviderChange ? (
             loading && allEntries.length === 0 ? (
-              <ActivityIndicator color={THEME.colors.primary} />
+              <RingSpinner size={16} color={THEME.colors.primary} />
             ) : (
               <View style={styles.chipRow}>
                 {displayedEntries.map((entry) => {
@@ -164,7 +201,7 @@ export function ProviderModelPickerModal({
                       }}
                     >
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                        {entry.label}
+                        {entry.label === "Built-in" ? t("connection.builtIn") : entry.label}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -173,23 +210,15 @@ export function ProviderModelPickerModal({
             )
           ) : (
             <View style={styles.lockedProvider}>
-              <Text style={styles.lockedProviderText}>{lockedProviderLabel}</Text>
-              <Text style={styles.lockedHint}>Fixed for this session</Text>
+              <Text style={styles.lockedProviderText}>
+                {lockedProviderLabel === "Built-in" ? t("connection.builtIn") : lockedProviderLabel}
+              </Text>
+              <Text style={styles.lockedHint}>{t("model.fixed")}</Text>
             </View>
           )}
 
-          <Text style={styles.sectionLabel}>Model</Text>
+          <Text style={styles.sectionLabel}>{t("chat.model")}</Text>
           <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
-            <TouchableOpacity
-              style={[styles.modelRow, draftModel === null && styles.modelRowActive]}
-              disabled={busy || !draftProvider}
-              onPress={() => {
-                hapticTap("selection");
-                setDraftModel(null);
-              }}
-            >
-              <Text style={styles.modelLabel}>Provider default</Text>
-            </TouchableOpacity>
             {draftModels.map((candidate) => {
               const active = draftModel === candidate.id;
               return (
@@ -213,6 +242,54 @@ export function ProviderModelPickerModal({
             })}
           </ScrollView>
 
+          {reasoningMeta?.supported ? (
+            <>
+              <View style={styles.reasoningRow}>
+                <Text style={styles.sectionLabel}>{t("model.thinking")}</Text>
+                <Switch
+                  value={draftReasoning?.enabled ?? false}
+                  onValueChange={(enabled) => {
+                    hapticTap("selection");
+                    setDraftReasoning((current) => ({
+                      enabled,
+                      effort: current?.effort ?? efforts[0],
+                    }));
+                  }}
+                  trackColor={{ true: THEME.colors.primary, false: THEME.colors.border }}
+                  thumbColor={THEME.colors.onPrimary}
+                  accessibilityLabel={t("model.thinking")}
+                />
+              </View>
+              {draftReasoning?.enabled && efforts.length > 0 ? (
+                <>
+                  <Text style={styles.sectionLabel}>{t("model.effort")}</Text>
+                  <View style={styles.chipRow}>
+                    {efforts.map((effort) => {
+                      const active = draftReasoning.effort === effort;
+                      return (
+                        <TouchableOpacity
+                          key={effort}
+                          style={[styles.chip, active && styles.chipActive]}
+                          disabled={busy}
+                          onPress={() => {
+                            hapticTap("selection");
+                            setDraftReasoning((current) => current
+                              ? { ...current, effort }
+                              : { enabled: true, effort });
+                          }}
+                        >
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                            {effortLabel(t, effort)}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
+            </>
+          ) : null}
+
           {error || providersError ? (
             <Text style={styles.error}>{error ?? providersError}</Text>
           ) : null}
@@ -225,18 +302,24 @@ export function ProviderModelPickerModal({
                 onCancel();
               }}
             >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
+              <Text style={styles.cancelButtonText}>{t("common.cancel")}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.confirmButton, !canConfirm && styles.confirmButtonDisabled]}
               disabled={!canConfirm}
               onPress={() => {
                 hapticTap("medium");
-                void onConfirm({ provider: draftProvider, model: draftModel });
+                void onConfirm({
+                  provider: draftProvider,
+                  model: draftModel,
+                  reasoning: reasoningMeta?.supported
+                    ? draftReasoning ?? undefined
+                    : undefined,
+                });
               }}
             >
               {busy ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <RingSpinner size={16} color={THEME.colors.onPrimary} trackColor={THEME.colors.onPrimaryTrack} />
               ) : (
                 <Text style={styles.confirmButtonText}>{confirmLabel}</Text>
               )}
@@ -250,13 +333,18 @@ export function ProviderModelPickerModal({
 
 // Existing sessions may change model in place, but their provider is immutable.
 export function ModelSwitcher() {
+  const { t } = useI18n();
+  const localApiReady = useLocalApiReady();
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
   const cwd = useSessionStore((state) => state.cwd);
   const setModel = useSessionStore((state) => state.setModel);
+  const setRouting = useSessionStore((state) => state.setRouting);
+  const localBackend = useConnectionStore((state) => state.client?.kind === "local");
   const entries = useProvidersStore((state) => state.entries);
   const setLastProvider = usePreferencesStore((state) => state.setLastProvider);
   const setLastModel = usePreferencesStore((state) => state.setLastModel);
+  const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -271,12 +359,19 @@ export function ModelSwitcher() {
     setError(null);
     setBusy(true);
     try {
-      await setModel(selection.model);
-      setLastProvider(provider);
+      if (localBackend && selection.provider !== provider) {
+        await setRouting(selection.provider, selection.model);
+      } else {
+        await setModel(selection.model);
+      }
+      setLastProvider(selection.provider);
       setLastModel(selection.model);
+      if (selection.model && selection.reasoning) {
+        setModelReasoning(selection.model, selection.reasoning);
+      }
       setOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to switch model");
+      setError(err instanceof Error ? err.message : t("model.failed"));
     } finally {
       setBusy(false);
     }
@@ -285,16 +380,16 @@ export function ModelSwitcher() {
   return (
     <>
       <TouchableOpacity
-        style={styles.trigger}
+        style={[styles.trigger, !localApiReady && styles.triggerDisabled]}
         onPress={() => {
           hapticTap("light");
           setError(null);
           setOpen(true);
         }}
-        disabled={!provider}
+        disabled={!provider || !localApiReady}
       >
         <Text style={styles.triggerText} numberOfLines={1}>
-          {provider ?? "provider"} · {currentModelLabel}
+          {provider ?? t("model.providerFallback")} · {currentModelLabel}
         </Text>
         <Text style={styles.triggerChevron}>▾</Text>
       </TouchableOpacity>
@@ -303,9 +398,9 @@ export function ModelSwitcher() {
         visible={open}
         initialProvider={provider}
         initialModel={model}
-        allowProviderChange={false}
-        title="Change model"
-        confirmLabel="Apply"
+        allowProviderChange={localBackend}
+        title={t("chat.changeModel")}
+        confirmLabel={t("chat.apply")}
         cwd={cwd}
         busy={busy}
         error={error}
@@ -314,6 +409,18 @@ export function ModelSwitcher() {
       />
     </>
   );
+}
+
+function effortLabel(t: (key: MessageKey) => string, effort: string): string {
+  switch (effort) {
+    case "none": return t("model.effortNone");
+    case "low": return t("model.effortLow");
+    case "medium": return t("model.effortMedium");
+    case "high": return t("model.effortHigh");
+    case "xhigh": return t("model.effortXHigh");
+    case "max": return t("model.effortMax");
+    default: return effort;
+  }
 }
 
 const styles = StyleSheet.create({
@@ -329,6 +436,9 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.backgroundSecondary,
     maxWidth: 220,
   },
+  triggerDisabled: {
+    opacity: 0.45,
+  },
   triggerText: {
     fontSize: 14,
     color: THEME.colors.textSecondary,
@@ -340,7 +450,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
+    backgroundColor: THEME.colors.overlay,
     justifyContent: "center",
     alignItems: "center",
     padding: THEME.spacing.lg,
@@ -403,7 +513,7 @@ const styles = StyleSheet.create({
     color: THEME.colors.text,
   },
   chipTextActive: {
-    color: "#fff",
+    color: THEME.colors.onPrimary,
     fontWeight: "600",
   },
   lockedProvider: {
@@ -452,6 +562,11 @@ const styles = StyleSheet.create({
     color: THEME.colors.textMuted,
     marginTop: 2,
   },
+  reasoningRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
   dialogActions: {
     flexDirection: "row",
     justifyContent: "flex-end",
@@ -483,7 +598,7 @@ const styles = StyleSheet.create({
   confirmButtonText: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#fff",
+    color: THEME.colors.onPrimary,
   },
   error: {
     fontSize: 15,

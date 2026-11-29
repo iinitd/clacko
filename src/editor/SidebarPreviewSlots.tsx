@@ -1,6 +1,6 @@
 import { createPluginContext } from "../content/plugin-context";
 // Plugin-driven slot in the Files sidebar. Each registered preview plugin
-// whose scope is "project" or "workspace" gets a row at the top of the
+// whose scope is "root" or "working-copy" gets a row at the top of the
 // tree listing its instances; tapping an instance opens it through the
 // plugin's own `open()` entry point. Plugins with scope "file" do not
 // render here — they are reached by tapping a file in the tree below.
@@ -11,7 +11,7 @@ import { createPluginContext } from "../content/plugin-context";
 // `usePluginInstances` hook.
 
 import { useCallback, useLayoutEffect, useState } from "react";
-import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { listPreviewPlugins, type PreviewPlugin, type PreviewInstance } from "../plugins";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
 import { useContentStore } from "../content/content-store";
@@ -19,14 +19,17 @@ import { useFilesStore } from "../stores/files-store";
 import { useSessionStore } from "../stores/session-store";
 import { useConnectionStore } from "../stores/connection-store";
 import { Icon } from "../components/Icon";
+import { RingSpinner } from "../components/RingSpinner";
 import { PressableRow } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 interface Props {
   onOpened?: () => void;
 }
 
 export function SidebarPreviewSlots({ onOpened }: Props) {
+  const { t } = useI18n();
   // The registry is populated at import time; a plain snapshot is enough —
   // there is no live mutation after startup.
   const plugins = listPreviewPlugins().filter((p) => p.scope !== "file");
@@ -46,7 +49,7 @@ export function SidebarPreviewSlots({ onOpened }: Props) {
   return (
     <View style={visiblePluginIds.size > 0 ? styles.section : undefined}>
       {visiblePluginIds.size > 0 ? (
-        <Text style={styles.sectionTitle}>Previews</Text>
+        <Text style={styles.sectionTitle}>{t("previews.section")}</Text>
       ) : null}
       {plugins.map((plugin) => (
         <PluginSlot
@@ -113,7 +116,7 @@ function PluginSlot({
         <View style={styles.inner}>
           <View style={styles.iconBadge}>
             {busyKey === first.key ? (
-              <ActivityIndicator size="small" color={THEME.colors.primary} style={styles.spinner} />
+              <RingSpinner size={14} color={THEME.colors.primary} />
             ) : (
               <Icon name="target" size={15} color={THEME.colors.primary} />
             )}
@@ -141,7 +144,7 @@ function PluginSlot({
             <View style={styles.inner}>
               <View style={styles.iconBadge}>
                 {busyKey === instance.key ? (
-                  <ActivityIndicator size="small" color={THEME.colors.primary} style={styles.spinner} />
+                  <RingSpinner size={14} color={THEME.colors.primary} />
                 ) : (
                   <Icon name="target" size={15} color={THEME.colors.primary} />
                 )}
@@ -192,8 +195,8 @@ const styles = StyleSheet.create({
   },
   rowActive: {
     backgroundColor: THEME.colors.surface,
-    borderColor: "#d6dee7",
-    shadowColor: "#0f172a",
+    borderColor: THEME.colors.border,
+    shadowColor: THEME.colors.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 4,
@@ -213,10 +216,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: THEME.colors.surface,
-  },
-  spinner: {
-    width: 15,
-    transform: [{ scale: 0.72 }],
   },
   label: {
     fontSize: 15,

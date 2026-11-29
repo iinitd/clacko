@@ -16,13 +16,38 @@ import { useConnectionStore } from "../stores/connection-store";
 import { useContentStore } from "../content/content-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { THEME } from "../styles/theme";
-import { buildSharedDocumentHtml } from "./shared-document-shell";
+import { t } from "../i18n";
+import {
+  buildSharedDocumentHtml,
+  SHARED_DOCUMENT_SHELL_VERSION,
+} from "./shared-document-shell";
+import { resolveDocumentLink } from "./document-link";
+import { openWorkspaceDocument } from "./open-document";
+import { showToast } from "../components/Toast";
 import {
   extractPlantUmlPlaceholders,
   renderPlantUmlPlaceholderHtml,
 } from "./plantuml-preview";
 import { getPlugin } from "../plugins/registry";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
+import { useResolvedAppearance } from "../styles/use-appearance";
+
+function copyTextToClipboard(text: string) {
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(text).catch(() => {
+      // The async clipboard can be blocked outside a secure context.
+    });
+    return;
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  document.execCommand("copy");
+  document.body.removeChild(area);
+}
 
 function postCommand(
   iframe: HTMLIFrameElement | null,
@@ -73,10 +98,11 @@ export function SharedHtmlRendererWeb({
   const [changedCount, setChangedCount] = useState(0);
   const isStreaming = useSessionStore((s) => s.isStreaming);
 
+  const appearance = useResolvedAppearance();
   const html = useMemo(
-    () => buildSharedDocumentHtml(useEditorStore.getState().content),
+    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance === "dark"),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [externalContentVersion],
+    [externalContentVersion, SHARED_DOCUMENT_SHELL_VERSION, appearance],
   );
   const plantUmlPlaceholders = useMemo(
     () => extractPlantUmlPlaceholders(useEditorStore.getState().content),
@@ -128,6 +154,7 @@ export function SharedHtmlRendererWeb({
         path?: string;
         kind?: string;
         url?: string;
+        href?: string;
         blockIds?: string[];
         count?: number;
         edge?: string;
@@ -180,6 +207,26 @@ export function SharedHtmlRendererWeb({
         }
         case "external":
           if (typeof msg.url === "string") window.open(msg.url, "_blank", "noopener,noreferrer");
+          break;
+        case "openFile": {
+          const href = typeof msg.href === "string" ? msg.href : "";
+          const path = resolveDocumentLink(documentPath ?? "", href);
+          const cwd = useFilesStore.getState().cwd;
+          if (path && cwd) {
+            void openWorkspaceDocument(cwd, path).catch(() => {
+              showToast("Could not open linked file");
+            });
+          }
+          break;
+        }
+        case "codeCopyReady":
+          console.log("[copy] code blocks", msg.count);
+          break;
+        case "copyCode":
+          console.log("[copy] requested", typeof msg.text === "string" ? msg.text.length : 0);
+          if (typeof msg.text === "string" && msg.text.length > 0) {
+            copyTextToClipboard(msg.text);
+          }
           break;
         case "edgeSwipe":
           if (msg.edge === "left") onRequestFiles?.();
@@ -313,11 +360,11 @@ export function SharedHtmlRendererWeb({
       <View style={styles.previewArea}>
         <iframe
           ref={iframeRef}
-          key={externalContentVersion}
+          key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
           title={documentTitle || "Document Preview"}
           srcDoc={html}
           sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
-          style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: "#fafafa" }}
+          style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(THEME.colors.backgroundSecondary) }}
         />
         <ChangedBlockCursor
           count={changedCount}
@@ -329,7 +376,7 @@ export function SharedHtmlRendererWeb({
             style={StyleSheet.absoluteFill}
             onPress={() => setTocOpen(false)}
             accessibilityRole="button"
-            accessibilityLabel="Close outline"
+            accessibilityLabel={t("chat.closeOutline")}
           >
             <View style={styles.tocScrim} />
           </Pressable>
@@ -360,7 +407,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(15,23,42,0.18)",
+    backgroundColor: THEME.colors.overlaySoft,
   },
   previewArea: {
     flex: 1,

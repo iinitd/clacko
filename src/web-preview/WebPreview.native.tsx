@@ -70,13 +70,13 @@ export function WebPreview({ hideInlineCommentBar, active = true }: WebPreviewPr
   );
 }
 const styles = StyleSheet.create({
-  container: { flex: 1, minHeight: 0, backgroundColor: "#fff" },
+  container: { flex: 1, minHeight: 0, backgroundColor: THEME.colors.background },
   muted: {
     fontSize: 14,
     color: THEME.colors.textMuted,
     textAlign: "center",
   },
-  error: { padding: 6, color: THEME.colors.error, backgroundColor: "#fff1f2", fontSize: 13 },
+  error: { padding: 6, color: THEME.colors.error, backgroundColor: THEME.colors.errorSoft, fontSize: 13 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },
-  webview: { flex: 1, backgroundColor: "#fff" },
+  webview: { flex: 1, backgroundColor: THEME.colors.background },
 });

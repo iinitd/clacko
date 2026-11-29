@@ -48,7 +48,7 @@ export class OpenClawModels {
 
   async snapshot(scope?: { agentId: string; sessionKey?: string }): Promise<BackendProvidersSnapshot> {
     const roster = await this.fetchProfiles();
-    // cwd resolves to an execution profile. Empty projects must choose that
+    // cwd resolves to an execution profile. Empty workspaces must choose that
     // owner rather than the last profile used elsewhere on the gateway.
     const profiles = scope ? roster.filter((profile) => profile.id === scope.agentId) : roster;
     if (scope && !profiles.length) throw new Error(`OpenClaw profile ${scope.agentId} is no longer configured.`);

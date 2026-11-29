@@ -22,7 +22,7 @@ function workspaceFiles(client: WriterBackend, cwd: string, workspaceId: string 
       if (!workspaceId) return [];
       const workspace = (await client.fetchWorkspaces()).entries.find((entry) => entry.id === workspaceId);
       return workspace
-        ? [workspace.title, workspace.name, workspace.projectCustomName].filter((label): label is string => typeof label === "string")
+        ? [workspace.title, workspace.name, workspace.customName].filter((label): label is string => typeof label === "string")
         : [];
     },
   };

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator,
 } from "react-native";
 import { useFilesStore, type FileNode } from "../stores/files-store";
 import { useEditorStore } from "../stores/editor-store";
@@ -16,10 +15,13 @@ import { useRouter } from "expo-router";
 import { useContentStore } from "../content/content-store";
 import { Icon } from "../components/Icon";
 import { PressableRow } from "../components/PressableRow";
+import { RingSpinner } from "../components/RingSpinner";
 import { WorkspacePane } from "./WorkspacePane";
 import { openWorkspaceDocument } from "./open-document";
 import { SidebarPreviewSlots } from "./SidebarPreviewSlots";
 import { startVisibilityAwarePoller } from "../utils/visibility-poller";
+import { useI18n } from "../i18n";
+import { useLocalFileActions } from "./use-local-file-actions";
 
 // Re-export so legacy callers (editor-web/native refresh, agent banners) keep
 // working. The real implementation lives in open-document.ts.
@@ -74,6 +76,12 @@ const OPENABLE = new Set([
   ".mjs",
   ".cjs",
   ".jsonc",
+  ".epub",
+  ".ibooks",
+  ".mobi",
+  ".azw",
+  ".azw3",
+  ".prc",
   ".png",
   ".jpg",
   ".jpeg",
@@ -101,6 +109,7 @@ interface RowProps {
   onOpenFile: (node: FileNode) => void;
   onSelectFolder?: (path: string) => void;
   selectedFolder?: string | null;
+  onLongPress?: (node: FileNode) => void;
 }
 
 const TreeRow = memo(function TreeRow({
@@ -110,6 +119,7 @@ const TreeRow = memo(function TreeRow({
   onOpenFile,
   onSelectFolder,
   selectedFolder,
+  onLongPress,
 }: RowProps) {
   const toggleDirectory = useFilesStore((state) => state.toggleDirectory);
   const isDir = node.kind === "directory";
@@ -128,14 +138,16 @@ const TreeRow = memo(function TreeRow({
               : toggleDirectory(node.path)
             : openable && onOpenFile(node)
         }
-        disabled={!isDir && !openable}
+        disabled={!isDir && !openable && !onLongPress}
+        onLongPress={onLongPress ? () => onLongPress(node) : undefined}
+        delayLongPress={350}
         haptic="selection"
       >
         <View style={[styles.rowInner, { paddingLeft: depth * 14 + THEME.spacing.md }]}>
           <View style={styles.rowDisclosure}>
             {isDir ? (
               node.loading ? (
-                <ActivityIndicator size="small" color={THEME.colors.textMuted} />
+                <RingSpinner size={14} color={THEME.colors.textMuted} />
               ) : (
                 <Icon
                   name={node.expanded ? "chevron-down" : "chevron-right"}
@@ -154,7 +166,7 @@ const TreeRow = memo(function TreeRow({
                   ? THEME.colors.textSecondary
                   : openable
                     ? THEME.colors.textMuted
-                    : "rgba(148,163,184,0.5)"
+                    : THEME.colors.iconDisabled
               }
             />
           </View>
@@ -181,6 +193,7 @@ const TreeRow = memo(function TreeRow({
               onOpenFile={onOpenFile}
               onSelectFolder={onSelectFolder}
               selectedFolder={selectedFolder}
+              onLongPress={onLongPress}
             />
           ))
         : null}
@@ -190,27 +203,28 @@ const TreeRow = memo(function TreeRow({
 
 export const FileTree = memo(function FileTree({
   onFileOpened,
+  onWorkspaceSwitched,
   showHeader = true,
-  addProjectOpen = false,
-  onAddProjectOpenChange,
   onAddConnection,
+  onEditConnection,
   bottomInset = 0,
   mode,
   onSelectFolder,
   selectedFolder,
 }: {
   onFileOpened?: () => void;
+  // Switching the open workspace is a context change, not a file open: the host
+  // keeps whichever tab (file/chat) the reader was on.
+  onWorkspaceSwitched?: () => void;
   // Pin the sidebar to one pane (the mobile drawers each show a single one) and
-  // hide the tab strip; without it the tree keeps its own Files/Projects tabs.
-  mode?: "files" | "projects";
+  // hide the tab strip; without it the tree keeps its own Files/Workspace tabs.
+  mode?: "files" | "workspaces";
   // The mobile overlay supplies its own header, so it hides the built-in one.
   showHeader?: boolean;
-  // The host draws the header for the add-project browser.
-  addProjectOpen?: boolean;
-  onAddProjectOpenChange?: (open: boolean) => void;
-  // Passed through to the empty projects list so a first-time setup can add a
+  // Passed through to the empty workspace list so a first-time setup can add a
   // server from where it has nothing to list yet.
   onAddConnection?: () => void;
+  onEditConnection?: (connectionId: string) => void;
   // Honor the safe-area bottom inset for the pinned footer.
   bottomInset?: number;
   // When set, tapping a folder selects it instead of expanding it in place —
@@ -218,12 +232,26 @@ export const FileTree = memo(function FileTree({
   onSelectFolder?: (path: string) => void;
   selectedFolder?: string | null;
 } = {}) {
-  const cwd = useFilesStore((state) => state.cwd);
-  const root = useFilesStore((state) => state.root);
+  const { t } = useI18n();
+  const liveCwd = useFilesStore((state) => state.cwd);
+  const liveRoot = useFilesStore((state) => state.root);
   const rootLoading = useFilesStore((state) => state.rootLoading);
   const error = useFilesStore((state) => state.error);
+  const previewCwd = useFilesStore((state) => state.previewCwd);
+  const previewRoot = useFilesStore((state) => state.previewRoot);
   const expandToFile = useFilesStore((s) => s.expandToFile);
   const refreshVisibleDirectories = useFilesStore((s) => s.refreshVisibleDirectories);
+  const fileActions = useLocalFileActions({
+    cwd: liveCwd ?? previewCwd,
+    onChanged: () => void refreshVisibleDirectories(),
+  });
+  // The last tree stays visible while the app reconnects. It is read-only until
+  // the live root arrives; clicks are ignored instead of hitting no client.
+  const showingPreview = previewRoot.length > 0 &&
+    liveRoot.length === 0 &&
+    (!liveCwd || previewCwd === liveCwd);
+  const cwd = showingPreview ? previewCwd : liveCwd;
+  const root = showingPreview ? previewRoot : liveRoot;
   const rootReady = root.length > 0;
   const documentPath = useEditorStore((state) => state.documentPath);
   // The in-flight revise target is scoped per-workspace, so the sidebar's
@@ -247,31 +275,33 @@ export const FileTree = memo(function FileTree({
   const agentEditingTitle = reviseTarget?.documentTitle ?? null;
   const agentEditingCwd = reviseTarget?.cwd ?? null;
 
-  // Keep the selected tab across drawer remounts, projects and app restarts.
+  // Keep the selected tab across drawer remounts, workspaces and app restarts.
   const storedTab = usePreferencesStore((state) => state.sidebarTab);
   const setTab = usePreferencesStore((state) => state.setSidebarTab);
-  const tab = mode ?? storedTab;
+  // Treat anything that is not "files" as the workspace tab, so a stored
+  // preference from before the rename still lands somewhere valid.
+  const tab = mode ?? (storedTab === "files" ? "files" : "workspaces");
 
   // Reveal the currently-open document by expanding its ancestor directories,
   // so the tree opens focused on the active file rather than fully collapsed.
   // Re-runs whenever the open file changes or the root finishes loading.
   useEffect(() => {
-    if (!documentPath || !rootReady) return;
+    if (showingPreview || !documentPath || !rootReady) return;
     expandToFile(documentPath);
-  }, [documentPath, rootReady, expandToFile]);
+  }, [documentPath, rootReady, expandToFile, showingPreview]);
 
   // Keep the visible parts of the tree fresh so external file renames appear
   // without requiring the user to collapse/reopen directories or reconnect.
   useEffect(() => {
-    if (!cwd || tab !== "files") return;
+    if (showingPreview || !cwd || tab !== "files") return;
     return startVisibilityAwarePoller(
       refreshVisibleDirectories,
       FILE_TREE_REFRESH_MS,
     );
-  }, [cwd, refreshVisibleDirectories, tab]);
+  }, [cwd, refreshVisibleDirectories, tab, showingPreview]);
 
   const handleOpenFile = useCallback(async (node: FileNode) => {
-    if (!cwd) return;
+    if (!cwd || showingPreview) return;
     setOpenError(null);
     try {
       await openWorkspaceDocument(cwd, node.path);
@@ -279,25 +309,36 @@ export const FileTree = memo(function FileTree({
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : "Failed to open file");
     }
-  }, [cwd, onFileOpened]);
+  }, [cwd, onFileOpened, showingPreview]);
 
   return (
     <View style={styles.container}>
       {showHeader ? (
         <View style={styles.header}>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            {cwd ? cwd.split("/").filter(Boolean).slice(-1)[0] || cwd : "Files"}
+            {cwd ? cwd.split("/").filter(Boolean).slice(-1)[0] || cwd : t("common.files")}
           </Text>
           {rootLoading ? (
-            <ActivityIndicator size="small" color={THEME.colors.primary} />
+            <RingSpinner size={14} color={THEME.colors.primary} />
           ) : (
-            <TouchableOpacity
-              onPress={() => router.push("/writer/settings")}
-              hitSlop={8}
-              accessibilityLabel="Settings"
-            >
-              <Icon name="settings" size={18} color={THEME.colors.textSecondary} />
-            </TouchableOpacity>
+            <View style={styles.headerActions}>
+              {fileActions.canManage && tab === "files" ? (
+                <TouchableOpacity
+                  onPress={() => fileActions.openNewFolder("")}
+                  hitSlop={8}
+                  accessibilityLabel={t("files.newFolder")}
+                >
+                  <Icon name="plus" size={18} color={THEME.colors.textSecondary} />
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                onPress={() => router.push("/writer/settings")}
+                hitSlop={8}
+                accessibilityLabel={t("common.settings")}
+              >
+                <Icon name="settings" size={18} color={THEME.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
           )}
         </View>
       ) : null}
@@ -310,28 +351,27 @@ export const FileTree = memo(function FileTree({
           activeOpacity={0.7}
         >
           <Text style={[styles.tabLabel, tab === "files" && styles.tabLabelActive]}>
-            Files
+            {t("common.files")}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
-          onPress={() => setTab("projects")}
-          style={[styles.tab, tab === "projects" && styles.tabActive]}
+          onPress={() => setTab("workspaces")}
+          style={[styles.tab, tab === "workspaces" && styles.tabActive]}
           activeOpacity={0.7}
         >
-          <Text style={[styles.tabLabel, tab === "projects" && styles.tabLabelActive]}>
-            Projects
+          <Text style={[styles.tabLabel, tab === "workspaces" && styles.tabLabelActive]}>
+            {t("common.workspace")}
           </Text>
         </TouchableOpacity>
       </View>
       )}
 
-      {tab === "projects" ? (
+      {tab === "workspaces" ? (
         <WorkspacePane
           bottomInset={bottomInset}
-          onSwitched={onFileOpened}
-          addProjectOpen={addProjectOpen}
-          onAddProjectOpenChange={onAddProjectOpenChange}
+          onSwitched={onWorkspaceSwitched ?? onFileOpened}
           onAddConnection={onAddConnection}
+          onEditConnection={onEditConnection}
         />
       ) : (
         <ScrollView style={styles.tree} contentContainerStyle={styles.treeContent}>
@@ -349,13 +389,13 @@ export const FileTree = memo(function FileTree({
                 }
               }}
               haptic="light"
-              accessibilityLabel={`Open ${agentEditingTitle ?? "the document being edited by the agent"}`}
+              accessibilityLabel={`${t("files.openAgentDocument")}: ${agentEditingTitle ?? agentEditingPath}`}
             >
               <View style={styles.agentEditingInner}>
-                <ActivityIndicator size="small" color={THEME.colors.primary} style={styles.plannerSpinner} />
+                <RingSpinner size={14} color={THEME.colors.primary} />
                 <View style={styles.agentEditingBody}>
                   <Text style={styles.agentEditingLabel} numberOfLines={1}>
-                    AI editing
+                    {t("files.aiEditing")}
                   </Text>
                   <Text style={styles.agentEditingTitle} numberOfLines={1}>
                     {agentEditingTitle ?? agentEditingPath}
@@ -368,7 +408,7 @@ export const FileTree = memo(function FileTree({
           {error ? (
             <Text style={styles.error}>{error}</Text>
           ) : root.length === 0 && !rootLoading ? (
-            <Text style={styles.empty}>No files in this workspace.</Text>
+            <Text style={styles.empty}>{t("files.noFilesWorkspace")}</Text>
           ) : (
             root.map((node) => (
               <TreeRow
@@ -379,13 +419,14 @@ export const FileTree = memo(function FileTree({
                 onOpenFile={handleOpenFile}
                 onSelectFolder={onSelectFolder}
                 selectedFolder={selectedFolder}
+                onLongPress={fileActions.canManage ? fileActions.openMenu : undefined}
               />
             ))
           )}
           {openError ? <Text style={styles.error}>{openError}</Text> : null}
         </ScrollView>
       )}
-
+      {fileActions.dialogs}
     </View>
   );
 });
@@ -406,6 +447,11 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: THEME.colors.border,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
   headerTitle: {
     fontSize: 15,
@@ -493,19 +539,11 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: THEME.colors.text,
   },
-  // Shared spinner sizing for the agent-editing row (plugin slots have their
-  // own copy to avoid cross-file style coupling).
-  plannerSpinner: {
-    width: 16,
-    transform: [{ scale: 0.72 }],
-  },
   rowSelected: {
     backgroundColor: THEME.colors.surface,
-    borderColor: THEME.colors.border,
   },
   rowActive: {
-    backgroundColor: "rgba(255, 255, 255, 0.62)",
-    borderColor: "rgba(148, 163, 184, 0.28)",
+    backgroundColor: THEME.colors.surface,
   },
   rowInner: {
     flexDirection: "row",

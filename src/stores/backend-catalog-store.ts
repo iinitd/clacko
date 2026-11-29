@@ -1,7 +1,9 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect } from "react";
 import { create } from "zustand";
 import type { BackendAgentEntry, BackendWorkspaceEntry, WriterBackend } from "../backend";
 import { useConnectionStore, type BackendConnection } from "./connection-store";
+import { useAgentActivityStore } from "./agent-activity-store";
 import { startVisibilityAwarePoller } from "../utils/visibility-poller";
 
 /** Discovery belongs to its source connection; backend IDs remain unchanged. */
@@ -25,6 +27,123 @@ interface BackendCatalogStore {
 const clients = new Map<string, WriterBackend>();
 const inFlight = new Map<string, { client: WriterBackend; promise: Promise<void> }>();
 
+// The catalog is the workspace list. Persisting it lets the list render the
+// workspaces and sessions from the previous launch while connections are still
+// waking up, instead of showing an empty sidebar.
+const CACHE_KEY = "clacko-catalog-cache";
+let cacheTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cacheableEntries(entries: BackendCatalogEntry[]): BackendCatalogEntry[] {
+  return entries.map((entry) => ({
+    ...entry,
+    workspacesError: null,
+    sessionsError: null,
+    workspacesLoaded: true,
+    sessionsLoaded: true,
+  }));
+}
+
+async function saveCatalogCache(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
+      entries: cacheableEntries(useBackendCatalogStore.getState().entries),
+    }));
+  } catch {
+    // The cache is an optimization; a failed write must not affect the app.
+  }
+}
+
+function scheduleCatalogCacheSave(): void {
+  if (cacheTimer) clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => {
+    cacheTimer = null;
+    void saveCatalogCache();
+  }, 800);
+}
+
+/** Flush the workspace cache, e.g. when the app goes to the background. */
+export async function flushCatalogCache(): Promise<void> {
+  if (cacheTimer) {
+    clearTimeout(cacheTimer);
+    cacheTimer = null;
+  }
+  await saveCatalogCache();
+}
+
+/** Whether two catalog session lists carry the same row data. */
+function sameSessions(previous: BackendAgentEntry[], next: BackendAgentEntry[]): boolean {
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < previous.length; index += 1) {
+    const a = previous[index]!.agent;
+    const b = next[index]!.agent;
+    if (
+      a.id !== b.id ||
+      a.updatedAt !== b.updatedAt ||
+      a.status !== b.status ||
+      a.title !== b.title ||
+      a.cwd !== b.cwd ||
+      a.archivedAt !== b.archivedAt
+    ) return false;
+  }
+  return true;
+}
+
+function isValidCachedEntry(value: unknown): value is BackendCatalogEntry {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Partial<BackendCatalogEntry>;
+  return typeof entry.connectionId === "string" &&
+    Array.isArray(entry.workspaces) &&
+    Array.isArray(entry.sessions);
+}
+
+async function loadCatalogCache(): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { entries?: unknown };
+    if (!Array.isArray(parsed.entries)) return;
+    const cached = parsed.entries
+      .filter(isValidCachedEntry)
+      .map((entry) => ({
+        ...entry,
+        workspacesError: null,
+        sessionsError: null,
+        workspacesLoaded: true,
+        sessionsLoaded: true,
+      }));
+    if (cached.length === 0) return;
+    useBackendCatalogStore.setState((state) => ({
+      entries: mergeCachedEntries(state.entries, cached),
+    }));
+  } catch {
+    // A corrupt cache falls back to an empty list and a fresh fetch.
+  }
+}
+
+function mergeCachedEntries(
+  current: BackendCatalogEntry[],
+  cached: BackendCatalogEntry[],
+): BackendCatalogEntry[] {
+  const byId = new Map(cached.map((entry) => [entry.connectionId, entry]));
+  const merged = current.map((entry) => {
+    const previous = byId.get(entry.connectionId);
+    byId.delete(entry.connectionId);
+    if (!previous) return entry;
+    // Keep data that is already loaded. Empty startup rows are filled from the
+    // cache so workspaces are visible before the first refresh returns.
+    if (entry.workspaces.length > 0 || entry.sessions.length > 0) return entry;
+    return {
+      ...previous,
+      label: entry.label || previous.label,
+      endpoint: entry.endpoint || previous.endpoint,
+      workspacesError: null,
+      sessionsError: null,
+    };
+  });
+  for (const leftover of byId.values()) merged.push(leftover);
+  return merged;
+}
+
 function emptyEntry(connection: BackendConnection): BackendCatalogEntry {
   return { connectionId: connection.id, label: connection.label,
     endpoint: connection.mode === "relay" ? "Relay" : connection.endpoint,
@@ -46,11 +165,12 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
     const ids = new Set(connections.map((connection) => connection.id));
     for (const id of clients.keys()) if (!ids.has(id)) clients.delete(id);
     const entries = connections.map((connection) => {
-      const entry = clients.get(connection.id) === connection.client
-        ? oldEntries.find((row) => row.connectionId === connection.id) : undefined;
+      // Keep the previous catalog row across reconnects. The cached/fresh
+      // workspaces stay visible while this client is still connecting.
+      const entry = oldEntries.find((row) => row.connectionId === connection.id);
       clients.set(connection.id, connection.client);
-      return entry && entry.label === connection.label ? entry : entry
-        ? { ...entry, label: connection.label } : emptyEntry(connection);
+      if (!entry) return emptyEntry(connection);
+      return entry.label === connection.label ? entry : { ...entry, label: connection.label };
     });
     // Saved servers that are not live right now (disconnected, or still waking
     // up) keep a row too. The workspace list is where a server is opened, so it
@@ -59,19 +179,25 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
     const savedConnections = useConnectionStore.getState().savedConnections;
     for (const saved of savedConnections) {
       if (ids.has(saved.id)) continue;
-      entries.push({
-        connectionId: saved.id,
-        label: saved.label,
-        endpoint: saved.mode === "relay" ? "Relay" : saved.endpoint,
-        workspaces: [],
-        sessions: [],
-        workspacesLoaded: true,
-        sessionsLoaded: true,
-        workspacesError: null,
-        sessionsError: null,
-      });
+      const previous = oldEntries.find((row) => row.connectionId === saved.id);
+      entries.push(previous
+        ? (previous.label === saved.label ? previous : { ...previous, label: saved.label })
+        : {
+            connectionId: saved.id,
+            label: saved.label,
+            endpoint: saved.mode === "relay" ? "Relay" : saved.endpoint,
+            workspaces: [],
+            sessions: [],
+            workspacesLoaded: true,
+            sessionsLoaded: true,
+            workspacesError: null,
+            sessionsError: null,
+          });
     }
-    if (entries.length !== oldEntries.length || entries.some((entry, index) => entry !== oldEntries[index])) set({ entries });
+    if (entries.length !== oldEntries.length || entries.some((entry, index) => entry !== oldEntries[index])) {
+      set({ entries });
+      scheduleCatalogCacheSave();
+    }
   },
   refresh: async (connectionId, options) => {
     get().syncConnections();
@@ -112,7 +238,16 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
               if (cursor && seenCursors.has(cursor)) throw new Error("Session pagination did not advance");
               if (cursor) seenCursors.add(cursor);
             } while (cursor);
-            update({ sessions, sessionsLoaded: true, sessionsError: null });
+            // The poll usually re-reads an unchanged list. Replacing the array
+            // would re-render every session list for nothing, so compare first.
+            const unchanged = Boolean(currentEntry?.sessionsLoaded) &&
+              sameSessions(currentEntry?.sessions ?? [], sessions);
+            if (!unchanged) {
+              useAgentActivityStore.getState().noteSessions(connection.id, sessions, true);
+              update({ sessions, sessionsLoaded: true, sessionsError: null });
+            } else if (currentEntry?.sessionsError) {
+              update({ sessionsError: null });
+            }
           } catch (error) { update({ sessionsLoaded: true, sessionsError: message(error, "Could not load sessions") }); }
         })());
         await Promise.all(tasks);
@@ -128,6 +263,10 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
   },
 }));
 
+// Start reading the cache immediately so a sheet opened during startup already
+// has workspaces to show.
+void loadCatalogCache();
+
 /** Keep the visible catalog current across all online backends. */
 export function useBackendCatalog({ enabled = true }: { enabled?: boolean } = {}): { entries: BackendCatalogEntry[]; loading: boolean } {
   const entries = useBackendCatalogStore((state) => state.entries);
@@ -142,6 +281,7 @@ export function useBackendCatalog({ enabled = true }: { enabled?: boolean } = {}
       stopUpdates.forEach((stop) => stop());
       stopUpdates = currentConnections.map((connection) => connection.client.onAgentUpdate((message) => {
         if (stopped || !useConnectionStore.getState().connections.some((item) => item.client === connection.client)) return;
+        useAgentActivityStore.getState().noteSessions(connection.id, [{ agent: message.agent }]);
         useBackendCatalogStore.setState((state) => ({ entries: state.entries.map((entry) => {
           if (entry.connectionId !== connection.id) return entry;
           const exists = entry.sessions.some((row) => row.agent.id === message.agentId);
@@ -162,7 +302,10 @@ export function useBackendCatalog({ enabled = true }: { enabled?: boolean } = {}
       useBackendCatalogStore.getState().syncConnections();
       if (changed) { bindUpdates(); void useBackendCatalogStore.getState().refresh(undefined, { workspaces: true }); }
     });
-    const stopPolling = startVisibilityAwarePoller(() => useBackendCatalogStore.getState().refresh(), 3000, { runImmediately: true });
+    // A safety net for sessions created by other clients: live updates handle
+    // this connection's own changes, so a slower poll is enough and keeps the
+    // foreground free of three-second list re-renders.
+    const stopPolling = startVisibilityAwarePoller(() => useBackendCatalogStore.getState().refresh(), 60_000, { runImmediately: true });
     return () => { stopped = true; stopConnection(); stopPolling(); stopUpdates.forEach((stop) => stop()); };
   }, [enabled]);
   return { entries, loading };

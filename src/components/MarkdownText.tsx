@@ -417,8 +417,9 @@ const styles = StyleSheet.create({
   codeSpan: {
     fontFamily: THEME.fonts.mono,
     fontSize: 14,
-    color: THEME.colors.primaryLight,
-    backgroundColor: "#f4f4f6",
+    color: THEME.colors.text,
+    backgroundColor: THEME.colors.surface,
+    borderRadius: 4,
   },
   heading: {
     fontWeight: "600",
@@ -432,7 +433,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: "#f4f4f6",
+    backgroundColor: THEME.colors.surface,
   },
   codeCopyButton: {
     position: "absolute",
@@ -443,11 +444,11 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(244,244,246,0.92)",
+    backgroundColor: THEME.colors.surfaceTranslucent,
     zIndex: 1,
   },
   codeCopyButtonPressed: {
-    backgroundColor: "#e8e8ec",
+    backgroundColor: THEME.colors.borderMuted,
   },
   codeLang: {
     marginBottom: 4,
@@ -459,7 +460,7 @@ const styles = StyleSheet.create({
     fontFamily: THEME.fonts.mono,
     fontSize: 13,
     lineHeight: 19,
-    color: THEME.colors.primaryLight,
+    color: THEME.colors.text,
   },
   codeTextWithCopy: {
     paddingRight: 2,
@@ -467,7 +468,7 @@ const styles = StyleSheet.create({
   quote: {
     paddingLeft: 10,
     borderLeftWidth: 2,
-    borderLeftColor: "#ececef",
+    borderLeftColor: THEME.colors.borderMuted,
   },
   listItem: {
     flexDirection: "row",
@@ -495,7 +496,7 @@ const styles = StyleSheet.create({
   },
   tableHead: {
     borderTopWidth: 0,
-    backgroundColor: "#f8f8f9",
+    backgroundColor: THEME.colors.surface,
   },
   tableCell: {
     flex: 1,

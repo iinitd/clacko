@@ -12,6 +12,7 @@
 
 import { marked } from "marked";
 import { highlightCode } from "./code-highlight";
+import { resolveDocumentLink } from "./document-link";
 
 marked.setOptions({
   gfm: true,
@@ -36,10 +37,21 @@ function buildPlantUmlPlaceholder(id: string, source: string): string {
   return `<div class="kel-plantuml kel-media-loading" data-kel-plantuml-id="${escapeAttr(id)}" data-kel-plantuml-source="${escapeAttr(encodeURIComponent(source))}" data-kel-plantuml-state="loading">PlantUML preview</div>`;
 }
 
-function createMarkdownRenderer() {
+function createMarkdownRenderer(docPath: string) {
   const renderer = new marked.Renderer();
   const defaultCode = renderer.code.bind(renderer);
+  const defaultImage = renderer.image.bind(renderer);
   let plantUmlIndex = 0;
+
+  renderer.image = (token) => {
+    const href = token.href || "";
+    if (!href) return defaultImage(token);
+    const resolved = resolveDocumentLink(docPath, href);
+    if (!resolved) return defaultImage(token);
+    const alt = escapeAttr(token.text || "");
+    const title = token.title ? ` title="${escapeAttr(token.title)}"` : "";
+    return `<img src="kel-file:${escapeAttr(resolved)}" alt="${alt}"${title} />`;
+  };
 
   renderer.code = (token) => {
     const lang = token.lang?.trim().toLowerCase();
@@ -246,6 +258,7 @@ export function normalizeLarkTags(input: string): string {
 
 const MARKDOWN_EXTS = new Set([".md", ".markdown", ".mdx"]);
 const HTML_EXTS = new Set([".html", ".htm"]);
+const TEXT_EXTS = new Set([".txt", ".text"]);
 
 function extname(path: string): string {
   const dot = path.lastIndexOf(".");
@@ -265,7 +278,7 @@ function wrapTablesForPreview(html: string): string {
 
 // Core pipeline: normalize custom tags then let marked handle Markdown + inline
 // raw HTML. Used for both file loading and AI-produced revisions.
-export function markdownToHtml(src: string): string {
+export function markdownToHtml(src: string, docPath = ""): string {
   const body = stripFrontmatter(src);
   const normalized = normalizeLarkTags(body);
   // A lark pull working copy is already block XML/HTML. Sending it through a
@@ -274,7 +287,7 @@ export function markdownToHtml(src: string): string {
   if (isLarkWorkingCopySource(src)) return wrapTablesForPreview(normalized);
   const html = marked.parse(normalized, {
     async: false,
-    renderer: createMarkdownRenderer(),
+    renderer: createMarkdownRenderer(docPath),
   });
   return wrapTablesForPreview(typeof html === "string" ? html : String(html));
 }
@@ -357,11 +370,17 @@ export function fileContentToHtml(path: string, raw: string): string {
   const ext = extname(path);
   // Even pure-HTML files may contain Lark custom tags, so normalize first.
   if (HTML_EXTS.has(ext)) return wrapTablesForPreview(normalizeLarkTags(raw));
+  if (TEXT_EXTS.has(ext)) {
+    const preview = raw.length > 400_000
+      ? `${raw.slice(0, 400_000)}\n\n… truncated for preview`
+      : raw;
+    return `<div style="white-space:pre-wrap;font-size:16px;line-height:1.72;">${escapeHtml(preview)}</div>`;
+  }
   if (CODE_EXTS.has(ext)) return codeFileToHtml(path, raw);
-  if (MARKDOWN_EXTS.has(ext)) return markdownToHtml(raw);
+  if (MARKDOWN_EXTS.has(ext)) return markdownToHtml(raw, path);
   // Unknown extension: still try the mixed pipeline; it degrades to plain
   // paragraphs for tag-free text.
-  return markdownToHtml(raw);
+  return markdownToHtml(raw, path);
 }
 
 export interface DocumentHeading {

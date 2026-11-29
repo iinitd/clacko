@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Icon } from "./Icon";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 
 /**
  * A small text prompt. React Native's Alert.prompt is iOS-only, and the action
@@ -20,7 +21,7 @@ export function PromptDialog({
   message,
   placeholder,
   initialValue = "",
-  confirmLabel = "Save",
+  confirmLabel,
   randomize,
   onCancel,
   onSubmit,
@@ -36,6 +37,8 @@ export function PromptDialog({
   onCancel: () => void;
   onSubmit: (value: string) => void;
 }) {
+  const { t } = useI18n();
+  const resolvedConfirmLabel = confirmLabel ?? t("common.save");
   const [value, setValue] = useState(initialValue);
 
   useEffect(() => {
@@ -66,7 +69,7 @@ export function PromptDialog({
                 style={({ pressed }) => [styles.dice, pressed && styles.actionPressed]}
                 onPress={() => setValue(randomize())}
                 accessibilityRole="button"
-                accessibilityLabel="Pick a random name"
+                accessibilityLabel={t("connection.namePlaceholder")}
               >
                 <Icon name="dice" size={18} color={THEME.colors.textSecondary} />
               </Pressable>
@@ -78,7 +81,7 @@ export function PromptDialog({
               onPress={onCancel}
               accessibilityRole="button"
             >
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={styles.cancelText}>{t("common.cancel")}</Text>
             </Pressable>
             <Pressable
               style={({ pressed }) => [
@@ -89,7 +92,7 @@ export function PromptDialog({
               onPress={() => onSubmit(value)}
               accessibilityRole="button"
             >
-              <Text style={styles.confirmText}>{confirmLabel}</Text>
+              <Text style={styles.confirmText}>{resolvedConfirmLabel}</Text>
             </Pressable>
           </View>
         </View>
@@ -104,7 +107,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: THEME.spacing.xl,
-    backgroundColor: "rgba(15,23,42,0.32)",
+    backgroundColor: THEME.colors.overlay,
   },
   card: {
     width: "100%",
@@ -177,6 +180,6 @@ const styles = StyleSheet.create({
   confirmText: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#fff",
+    color: THEME.colors.onPrimary,
   },
 });

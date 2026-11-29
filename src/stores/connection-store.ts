@@ -1,20 +1,34 @@
 import { Platform } from "react-native";
+import { APP_DATA_SCHEMA_VERSION } from "../storage/schema";
 import { create } from "zustand";
 import { persist, subscribeWithSelector } from "zustand/middleware";
 import type { WriterBackend, ConnectionState, BackendPermissionRequest } from "../backend";
-import { connectWithTimeout, connectViaRelay, connectOpenClawGateway, connectOpenCodeServer, redeemOpenCodePairLink } from "../backend";
+import {
+  connectWithTimeout,
+  connectViaRelay,
+  connectOpenClawGateway,
+  connectOpenCodeServer,
+  getBackendService,
+  redeemOpenCodePairLink,
+} from "../backend";
 import { createDemoBackend } from "../backend/demo";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 import { persistStorage } from "./persist-storage";
 import { activateBackendContext, resetBackendViews } from "./backend-context";
 
-export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "demo";
+export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "demo" | "local";
 
 /** A sample workspace that ships with the app so a fresh install is explorable. */
 const DEMO_ENDPOINT = "demo://welcome";
 const DEMO_CONTEXT_KEY = "demo:welcome";
 const DEMO_ALIAS = "Sample workspace";
+
+/** Built-in harness: local files plus a model API key, no server. */
+function localEndpoint(baseUrl: string): string {
+  const base = baseUrl.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  return `local://${base || "harness"}`;
+}
 
 export interface BackendConnection {
   id: string;
@@ -27,6 +41,13 @@ export interface BackendConnection {
   serverVersion: string | null;
 }
 
+export interface LocalProviderKey {
+  apiKey: string;
+  baseUrl?: string;
+  /** Per-group switch; absent means enabled. */
+  enabled?: boolean;
+}
+
 export interface SavedBackendConnection {
   id: string;
   /** User-chosen name; the UI falls back to a generated one when empty. */
@@ -37,18 +58,22 @@ export interface SavedBackendConnection {
   password?: string;
   token?: string;
   username?: string;
+  localSearchApiKey?: string;
+  localProviders?: LocalProviderKey[];
+  /** The auto-created local workspace; its name and identity are fixed. */
+  builtIn?: boolean;
   autoConnect: boolean;
 }
 
-const LEGACY_DIRECT_DAEMON_URL = "ws://localhost:6767/ws";
+const FALLBACK_DIRECT_DAEMON_URL = "ws://localhost:6767/ws";
 const DEFAULT_CONNECTION_MODE: ConnectionMode = "direct";
 
 function browserDirectDaemonUrl(): string {
   if (Platform.OS !== "web" || typeof window === "undefined") {
-    return LEGACY_DIRECT_DAEMON_URL;
+    return FALLBACK_DIRECT_DAEMON_URL;
   }
   const hostname = window.location.hostname;
-  if (!hostname) return LEGACY_DIRECT_DAEMON_URL;
+  if (!hostname) return FALLBACK_DIRECT_DAEMON_URL;
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
   const host = hostname.includes(":") ? `[${hostname}]` : hostname;
   return `${protocol}://${host}:6767/ws`;
@@ -72,6 +97,10 @@ function defaultOpenCodeUrl(): string {
 
 function endpointContextKey(mode: ConnectionMode, endpoint: string): string {
   if (mode === "demo") return DEMO_CONTEXT_KEY;
+  // The built-in Local harness is one workspace. Its model-API base URL is
+  // configuration, not identity: keying by it made every API change look like a
+  // different backend and dropped the remembered session.
+  if (mode === "local") return "local:harness";
   if (mode === "relay") return `paseo:relay:${bytesToHex(sha256(utf8ToBytes(endpoint.trim())))}`;
   const url = new URL(endpoint);
   if (mode === "openclaw") {
@@ -92,14 +121,25 @@ function connectionId(contextKey: string): string {
 
 function connectionLabel(mode: ConnectionMode, endpoint: string): string {
   if (mode === "demo") return "Built-in · Sample workspace";
+  if (mode === "local") {
+    const host = endpoint.replace(/^local:\/\//, "").split("/")[0];
+    return host && host !== "harness" ? `Built-in · ${host}` : "Built-in";
+  }
   if (mode === "relay") return "Paseo relay";
   const label = mode === "openclaw" ? "OpenClaw" : mode === "opencode" ? "OpenCode" : "Paseo";
   return `${label} · ${new URL(endpoint).host}`;
 }
 
-function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "password" | "pairingLink" | "gatewayUrl" | "gatewayToken" | "opencodeUrl" | "opencodeUsername" | "opencodePassword" | "alias">): SavedBackendConnection {
+export function isBuiltInLocalConnection(
+  entry: Pick<SavedBackendConnection, "mode" | "builtIn">,
+): boolean {
+  return entry.mode === "local" && entry.builtIn === true;
+}
+
+function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "password" | "pairingLink" | "gatewayUrl" | "gatewayToken" | "opencodeUrl" | "opencodeUsername" | "opencodePassword" | "localSearchApiKey" | "localProviders" | "alias">, builtIn = false): SavedBackendConnection {
   const { mode } = state;
-  const endpoint = (mode === "openclaw" ? state.gatewayUrl
+  const endpoint = (mode === "local" ? localEndpoint((state.localProviders ?? [])[0]?.baseUrl ?? "")
+    : mode === "openclaw" ? state.gatewayUrl
     : mode === "opencode" ? state.opencodeUrl
     : mode === "relay" ? state.pairingLink
     : state.daemonUrl).trim();
@@ -115,6 +155,11 @@ function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "passw
     ...(mode === "opencode" ? {
       password: state.opencodePassword,
       username: state.opencodeUsername,
+    } : {}),
+    ...(mode === "local" ? {
+      localSearchApiKey: state.localSearchApiKey,
+      localProviders: state.localProviders,
+      ...(builtIn ? { builtIn: true } : {}),
     } : {}),
     autoConnect: true,
   };
@@ -147,6 +192,8 @@ interface ConnectionStore {
   opencodeUsername: string;
   opencodePassword: string;
   opencodePairLink: string;
+  localSearchApiKey: string;
+  localProviders: LocalProviderKey[];
   alias: string;
   activeMode: ConnectionMode | null;
   activeEndpoint: string | null;
@@ -171,8 +218,11 @@ interface ConnectionStore {
   setOpenCodeUsername: (username: string) => void;
   setOpenCodePassword: (password: string) => void;
   setOpenCodePairLink: (link: string) => void;
+  setLocalSearchApiKey: (key: string) => void;
+  setLocalProviders: (providers: LocalProviderKey[]) => void;
   setAlias: (alias: string) => void;
   setConnectionAlias: (id: string, alias: string) => void;
+  updateConnectionFromForm: (id: string) => Promise<void>;
   connect: () => Promise<void>;
   activateConnection: (id: string) => Promise<void>;
   disconnect: (id?: string) => Promise<void>;
@@ -219,6 +269,7 @@ export const useConnectionStore = create<ConnectionStore>()(
             await activateBackendContext(connection.contextKey,
               connection.client.kind === "openclaw" ? "openclaw"
                 : connection.client.kind === "opencode" ? "opencode"
+                : connection.client.kind === "local" ? "local"
                 : "paseo");
             if (!isCurrent()) throw new Error("Backend connection was disconnected during activation");
             const current = get().connections.find((entry) => entry.id === id)!;
@@ -238,7 +289,10 @@ export const useConnectionStore = create<ConnectionStore>()(
             : profile.mode === "openclaw" ? (profile.token ?? "") === (known?.token ?? "")
             : profile.mode === "opencode" ? (profile.password ?? "") === (known?.password ?? "") &&
               (profile.username ?? "") === (known?.username ?? "")
-            : true;
+            : profile.mode === "local"
+              ? JSON.stringify(profile.localProviders ?? []) === JSON.stringify(known?.localProviders ?? []) &&
+                (profile.localSearchApiKey ?? "") === (known?.localSearchApiKey ?? "")
+              : true;
           if (existing && (existingStatus === "connected" || existingStatus === "connecting" || (existingStatus !== "disposed" && credentialsMatch))) {
             if (existingStatus !== "connected" && existingStatus !== "connecting") {
               const retryGeneration = generations.get(existing.id);
@@ -262,6 +316,17 @@ export const useConnectionStore = create<ConnectionStore>()(
               const demo = createDemoBackend();
               await demo.connect();
               candidate = demo;
+            } else if (profile.mode === "local") {
+              const service = getBackendService("local");
+              if (!service) throw new Error("The local harness backend is not registered.");
+              const local = service.create({
+                // A disabled key group stays saved but is not offered to the
+                // model picker or used for chat.
+                providers: (profile.localProviders ?? []).filter((provider) => provider.enabled !== false),
+                searchApiKey: profile.localSearchApiKey ?? "",
+              });
+              await local.connect();
+              candidate = local;
             } else if (profile.mode === "openclaw") {
               candidate = await connectOpenClawGateway({ url: profile.endpoint, token: profile.token ?? "" });
             } else if (profile.mode === "opencode") {
@@ -356,6 +421,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           opencodeUsername: "opencode",
           opencodePassword: "",
           opencodePairLink: "",
+          localSearchApiKey: "",
+          localProviders: [],
           alias: "",
           activeMode: null,
           activeEndpoint: null,
@@ -363,7 +430,7 @@ export const useConnectionStore = create<ConnectionStore>()(
           connectionState: { status: "idle" },
           serverVersion: null,
           lastConnectedOk: false,
-          demoEnabled: true,
+          demoEnabled: false,
           hasHydrated: false,
 
           setMode: (mode) => set((state) => ({ mode, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
@@ -376,28 +443,45 @@ export const useConnectionStore = create<ConnectionStore>()(
           setOpenCodeUsername: (opencodeUsername) => set((state) => ({ opencodeUsername, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setOpenCodePassword: (opencodePassword) => set((state) => ({ opencodePassword, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setOpenCodePairLink: (opencodePairLink) => set((state) => ({ opencodePairLink, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
+          setLocalSearchApiKey: (localSearchApiKey) => set((state) => ({ localSearchApiKey, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
+          setLocalProviders: (localProviders) => set((state) => ({ localProviders, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setAlias: (alias) => set({ alias }),
           setConnectionAlias: (id, alias) =>
             set((state) => ({
               savedConnections: state.savedConnections.map((entry) =>
-                entry.id === id ? { ...entry, alias: alias.trim() || undefined } : entry,
+                entry.id === id && !isBuiltInLocalConnection(entry)
+                  ? { ...entry, alias: alias.trim() || undefined }
+                  : entry,
               ),
             })),
-          _setHydrated: () =>
-            set((state) => {
-              const shouldMigrateLegacyWebDefault =
-                Platform.OS === "web" &&
-                state.daemonUrl === LEGACY_DIRECT_DAEMON_URL &&
-                DEFAULT_DIRECT_DAEMON_URL !== LEGACY_DIRECT_DAEMON_URL;
+          updateConnectionFromForm: async (id) => {
+            const existing = get().savedConnections.find((entry) => entry.id === id);
+            const builtIn = existing ? isBuiltInLocalConnection(existing) : false;
+            const profile = {
+              ...savedProfile(get(), builtIn),
+              id,
+              ...(builtIn ? { alias: "Clacko" } : {}),
+              autoConnect: true,
+            };
+            set((state) => ({
+              savedConnections: state.savedConnections.some((entry) => entry.id === id)
+                ? state.savedConnections.map((entry) => entry.id === id ? profile : entry)
+                : [...state.savedConnections, profile],
+              lastConnectedOk: true,
+            }));
+            if (
+              get().activeConnectionId === id ||
+              get().connections.some((entry) => entry.id === id)
+            ) {
+              await get().connectSaved(id);
+            }
+          },
 
-              return {
-                daemonUrl: shouldMigrateLegacyWebDefault
-                  ? DEFAULT_DIRECT_DAEMON_URL
-                  : state.daemonUrl,
-                hasHydrated: true,
-                lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect),
-              };
-            }),
+          _setHydrated: () =>
+            set((state) => ({
+              hasHydrated: true,
+              lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect),
+            })),
 
           connect: async () => {
             const selection = ++selectionGeneration;
@@ -435,6 +519,10 @@ export const useConnectionStore = create<ConnectionStore>()(
           disconnect: async (requestedId) => {
             const id = requestedId ?? get().activeConnectionId;
             if (!id) return;
+            const targetMode = get().connections.find((entry) => entry.id === id)?.mode
+              ?? get().savedConnections.find((entry) => entry.id === id)?.mode;
+            // The built-in local workspace is always present.
+            if (targetMode === "local") return;
             nextGeneration(id);
             selectionGeneration++;
             const connection = get().connections.find((entry) => entry.id === id);
@@ -516,7 +604,7 @@ export const useConnectionStore = create<ConnectionStore>()(
               set((state) => ({
                 savedConnections: state.savedConnections.map((entry) => {
                   if (entry.id !== id) return entry;
-                  const alias = !entry.alias || entry.alias === "Puff" ? DEMO_ALIAS : entry.alias;
+                  const alias = entry.alias || DEMO_ALIAS;
                   return { ...entry, alias, label: connectionLabel("demo", DEMO_ENDPOINT) };
                 }),
               }));
@@ -536,35 +624,40 @@ export const useConnectionStore = create<ConnectionStore>()(
                   if (get().hasHydrated) { unsubscribe(); resolve(); }
                 });
               }
-              // A fresh install starts inside a sample workspace instead of a
-              // connection form, so the product can be explored immediately.
-              if (get().demoEnabled && get().savedConnections.length === 0) {
-                set((state) => ({
-                  savedConnections: [
-                    ...state.savedConnections,
-                    {
-                      id: connectionId(DEMO_CONTEXT_KEY),
-                      alias: DEMO_ALIAS,
-                      label: "Built-in · Sample workspace",
-                      mode: "demo" as const,
-                      endpoint: DEMO_ENDPOINT,
-                      autoConnect: true,
-                    },
-                  ],
-                }));
+              // Labels are derived from mode + endpoint; keep saved rows in sync
+              // with the current naming without storing a second source of truth.
+              let savedConnections = get().savedConnections.map((entry) => {
+                try {
+                  return { ...entry, label: connectionLabel(entry.mode, entry.endpoint) };
+                } catch {
+                  return entry;
+                }
+              });
+              if (!savedConnections.some((entry) => entry.mode === "local")) {
+                const endpoint = localEndpoint("");
+                savedConnections = [
+                  {
+                    id: connectionId(endpointContextKey("local", endpoint)),
+                    alias: "Clacko",
+                    builtIn: true,
+                    label: connectionLabel("local", endpoint),
+                    mode: "local" as const,
+                    endpoint,
+                    localSearchApiKey: "",
+                    localProviders: [],
+                    autoConnect: true,
+                  },
+                  ...savedConnections,
+                ];
               }
-              const demoId = connectionId(DEMO_CONTEXT_KEY);
-              set((state) => ({
-                savedConnections: state.savedConnections.map((entry) => {
-                  if (entry.id !== demoId) return entry;
-                  const alias = !entry.alias || entry.alias === "Puff" ? DEMO_ALIAS : entry.alias;
-                  return {
-                    ...entry,
-                    alias,
-                    label: connectionLabel("demo", DEMO_ENDPOINT),
-                  };
-                }),
-              }));
+              const storedLocal = savedConnections.find((entry) => entry.mode === "local");
+              set({
+                savedConnections,
+                demoEnabled: false,
+                ...((get().localProviders ?? []).length === 0 && storedLocal?.localProviders?.length
+                  ? { localProviders: storedLocal.localProviders }
+                  : {}),
+              });
               const preferredId = get().activeConnectionId;
               const selection = selectionGeneration;
               const profiles = get().savedConnections.filter((entry) => entry.autoConnect);
@@ -594,35 +687,9 @@ export const useConnectionStore = create<ConnectionStore>()(
         };
       },
       {
-        name: "puff-connection",
+        name: "clacko-connection",
         storage: persistStorage,
-        version: 1,
-        migrate: (persisted) => {
-          const legacy = persisted as Partial<ConnectionStore>;
-          const daemonUrl = Platform.OS === "web" && legacy.daemonUrl === LEGACY_DIRECT_DAEMON_URL
-            ? DEFAULT_DIRECT_DAEMON_URL : legacy.daemonUrl ?? DEFAULT_DIRECT_DAEMON_URL;
-          let savedConnections = legacy.savedConnections ?? [];
-          let activeConnectionId = legacy.activeConnectionId ?? null;
-          if (!legacy.savedConnections && legacy.lastConnectedOk) {
-            try {
-              const profile = savedProfile({
-                mode: legacy.mode ?? DEFAULT_CONNECTION_MODE,
-                daemonUrl,
-                password: legacy.password ?? "",
-                pairingLink: legacy.pairingLink ?? "",
-                gatewayUrl: legacy.gatewayUrl ?? defaultGatewayUrl(),
-                gatewayToken: legacy.gatewayToken ?? "",
-                opencodeUrl: legacy.opencodeUrl ?? defaultOpenCodeUrl(),
-                opencodeUsername: legacy.opencodeUsername ?? "opencode",
-                opencodePassword: legacy.opencodePassword ?? "",
-                alias: legacy.alias ?? "",
-              });
-              savedConnections = [profile];
-              activeConnectionId = profile.id;
-            } catch { /* An invalid legacy endpoint stays available in the draft form. */ }
-          }
-          return { ...legacy, daemonUrl, savedConnections, activeConnectionId };
-        },
+        version: APP_DATA_SCHEMA_VERSION,
         // Persist draft inputs, saved profiles and the selected profile identity.
         // The live client and transient connection state must never be
         // serialized.
@@ -637,6 +704,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           opencodeUrl: state.opencodeUrl,
           opencodeUsername: state.opencodeUsername,
           opencodePassword: state.opencodePassword,
+          localSearchApiKey: state.localSearchApiKey,
+          localProviders: state.localProviders,
           lastConnectedOk: state.lastConnectedOk,
           demoEnabled: state.demoEnabled,
           savedConnections: state.savedConnections,
@@ -649,3 +718,14 @@ export const useConnectionStore = create<ConnectionStore>()(
     ),
   ),
 );
+
+
+/** Whether the active local workspace has a usable model API configuration. */
+export function useLocalApiReady(): boolean {
+  return useConnectionStore((state) => {
+    const saved = state.savedConnections.find((entry) => entry.id === state.activeConnectionId);
+    if (saved?.mode !== "local") return true;
+    return (saved.localProviders ?? []).some((provider) =>
+      provider.enabled !== false && Boolean(provider.apiKey?.trim()));
+  });
+}

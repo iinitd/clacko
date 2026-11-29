@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { persistStorage } from "./persist-storage";
 import { normalizeWorkspaceCwd } from "./workspace-session-key";
+import { APP_DATA_SCHEMA_VERSION } from "../storage/schema";
 
 // Builds a stable key for per-document state (currently scroll offset) that is
 // unique across workspaces and document paths.
@@ -9,11 +10,11 @@ export function docScrollKey(cwd: string, path: string): string {
   return `${cwd}::${path}`;
 }
 
-// Key for a project the user removed from the sidebar list. Connections are
+// Key for a workspace the user removed from the sidebar list. Connections are
 // keyed too, so hiding a directory on one backend leaves the same path alone on
 // another. Hiding is local: the backend keeps listing the directory and its
 // sessions stay on the server.
-export function hiddenProjectKey(connectionId: string, cwd: string): string {
+export function hiddenWorkspaceKey(connectionId: string, cwd: string): string {
   return `${connectionId}:${normalizeWorkspaceCwd(cwd)}`;
 }
 
@@ -58,6 +59,9 @@ export const DEFAULT_AGENT_PROMPT =
   "You are a versatile agent in this workspace for coding, writing, and creating. Help with code, documents, ideas, and files as needed, and use the available context to give clear, practical results.";
 
 /** The default template for file comments; editable in Settings. */
+export type LanguagePreference = "system" | "en" | "zh";
+export type AppearancePreference = "system" | "light" | "dark";
+
 export const DEFAULT_COMMENT_PROMPT = `File: {filename}
 
 Selected text:
@@ -73,6 +77,9 @@ const MAX_RECENT_SESSIONS = 8;
 export interface BackendPreferences {
   lastProvider: string | null;
   lastModel: string | null;
+  // Thinking controls chosen in the model picker, keyed by model id. The local
+  // harness reads them on every run.
+  modelReasoning: Record<string, { enabled: boolean; effort?: string }>;
   lastCwd: string;
   lastWorkspaceId: string | null;
   lastDocumentByCwd: Record<string, string>;
@@ -88,6 +95,7 @@ function emptyBackendPreferences(): BackendPreferences {
   return {
     lastProvider: null,
     lastModel: null,
+    modelReasoning: {},
     lastCwd: "",
     lastWorkspaceId: null,
     lastDocumentByCwd: {},
@@ -104,6 +112,7 @@ function backendPreferences(state: PreferencesStore): BackendPreferences {
   return {
     lastProvider: state.lastProvider,
     lastModel: state.lastModel,
+    modelReasoning: state.modelReasoning,
     lastCwd: state.lastCwd,
     lastWorkspaceId: state.lastWorkspaceId,
     lastDocumentByCwd: state.lastDocumentByCwd,
@@ -120,15 +129,22 @@ function backendPreferences(state: PreferencesStore): BackendPreferences {
 // provider/model or re-type a working directory on every launch. Persisted via
 // the same cross-platform storage adapter as the connection store.
 interface PreferencesStore {
-  sidebarTab: "files" | "projects";
-  setSidebarTab: (tab: "files" | "projects") => void;
-  collapsedProjectSources: Record<string, boolean>;
-  toggleProjectSource: (connectionId: string) => void;
+  language: LanguagePreference;
+  setLanguage: (language: LanguagePreference) => void;
+  appearance: AppearancePreference;
+  setAppearance: (appearance: AppearancePreference) => void;
+  sidebarTab: "files" | "workspaces";
+  setSidebarTab: (tab: "files" | "workspaces") => void;
+  collapsedWorkspaceSources: Record<string, boolean>;
+  toggleWorkspaceSource: (connectionId: string) => void;
   activeBackendKey: string | null;
   preferencesByBackend: Record<string, BackendPreferences>;
-  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode") => void;
+  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "local") => void;
   lastProvider: string | null;
   lastModel: string | null;
+  // Thinking controls chosen in the model picker, keyed by model id. The local
+  // harness reads them on every run.
+  modelReasoning: Record<string, { enabled: boolean; effort?: string }>;
   lastCwd: string;
   lastWorkspaceId: string | null;
   // Prompts the user can tune. The agent prompt is sent when a session is
@@ -152,9 +168,9 @@ interface PreferencesStore {
   recentWorkspaces: RecentWorkspace[];
   // Sessions the user connected before, most-recent first, for one-tap restore.
   recentSessions: RecentSession[];
-  // Projects removed from the sidebar list, keyed by hiddenProjectKey(). Local
+  // Workspaces removed from the sidebar list, keyed by hiddenWorkspaceKey(). Local
   // only: the rows disappear here, while the backend and its sessions stay put.
-  hiddenProjects: Record<string, boolean>;
+  hiddenWorkspaces: Record<string, boolean>;
   // Previously discovered web-preview root path, keyed by workspace ID (or by
   // normalized cwd when no workspace id is available). "" means "preview lives
   // at cwd root"; "__none__" means "no preview exists" — both are legitimate
@@ -164,6 +180,7 @@ interface PreferencesStore {
 
   setLastProvider: (provider: string | null) => void;
   setLastModel: (model: string | null) => void;
+  setModelReasoning: (modelId: string, value: { enabled: boolean; effort?: string }) => void;
   setLastCwd: (cwd: string) => void;
   setLastWorkspaceId: (workspaceId: string | null) => void;
   setLastDocument: (cwd: string, path: string) => void;
@@ -180,8 +197,8 @@ interface PreferencesStore {
   togglePinWorkspace: (workspace: RecentWorkspace) => void;
   addRecentSession: (session: RecentSession) => void;
   removeRecentSession: (agentId: string) => void;
-  hideProject: (connectionId: string, cwd: string) => void;
-  showProject: (connectionId: string, cwd: string) => void;
+  hideWorkspace: (connectionId: string, cwd: string) => void;
+  showWorkspace: (connectionId: string, cwd: string) => void;
   webPreviewRootForKey: (key: string) => string | null;
   setWebPreviewRootForKey: (key: string, root: string | null) => void;
   _setHydrated: () => void;
@@ -190,24 +207,29 @@ interface PreferencesStore {
 export const usePreferencesStore = create<PreferencesStore>()(
   persist(
     (set, get) => ({
+      language: "system",
+      setLanguage: (language) => set({ language }),
+      appearance: "system",
+      setAppearance: (appearance) => set({ appearance }),
       sidebarTab: "files",
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       agentPrompt: DEFAULT_AGENT_PROMPT,
       commentPrompt: DEFAULT_COMMENT_PROMPT,
       setAgentPrompt: (agentPrompt) => set({ agentPrompt }),
       setCommentPrompt: (commentPrompt) => set({ commentPrompt }),
-      collapsedProjectSources: {},
-      toggleProjectSource: (connectionId) => set((state) => ({
-        collapsedProjectSources: {
-          ...state.collapsedProjectSources,
-          [connectionId]: !state.collapsedProjectSources[connectionId],
+      collapsedWorkspaceSources: {},
+      toggleWorkspaceSource: (connectionId) => set((state) => ({
+        collapsedWorkspaceSources: {
+          ...state.collapsedWorkspaceSources,
+          [connectionId]: !state.collapsedWorkspaceSources[connectionId],
         },
       })),
       activeBackendKey: null,
       preferencesByBackend: {},
       lastProvider: null,
       lastModel: null,
-      lastCwd: "/tmp/puff",
+      modelReasoning: {},
+      lastCwd: "/tmp/clacko",
       lastWorkspaceId: null,
       lastDocumentByCwd: {},
       scrollByDocument: {},
@@ -215,7 +237,7 @@ export const usePreferencesStore = create<PreferencesStore>()(
       queuedMessagesByAgent: {},
       recentWorkspaces: [],
       recentSessions: [],
-      hiddenProjects: {},
+      hiddenWorkspaces: {},
       webPreviewRootCache: {},
       hasHydrated: false,
 
@@ -224,22 +246,29 @@ export const usePreferencesStore = create<PreferencesStore>()(
           if (state.activeBackendKey === key) return state;
           const contexts = { ...state.preferencesByBackend };
           const current = backendPreferences(state);
-          if (state.activeBackendKey) {
-            contexts[state.activeBackendKey] = current;
-          } else {
-            // Existing installations have Paseo preferences without an endpoint key.
-            contexts.legacyPaseo = current;
-          }
-          const next = contexts[key] ??
-            (kind === "paseo" && contexts.legacyPaseo
-              ? contexts.legacyPaseo
-              : emptyBackendPreferences());
-          if (kind === "paseo" && !contexts[key]) delete contexts.legacyPaseo;
+          if (state.activeBackendKey) contexts[state.activeBackendKey] = current;
+          // Local used to be keyed by its model-API base URL. Prefer a legacy
+          // local slice that still remembers a session, so switching the URL
+          // keeps the history instead of opening a blank workspace.
+          const legacyLocal = kind === "local"
+            ? Object.entries(contexts)
+                .filter(([candidate]) => candidate.startsWith("local:"))
+                .map(([, slice]) => slice)
+                .sort((a, b) =>
+                  Object.keys(b.agentIdByWorkspaceKey).length -
+                  Object.keys(a.agentIdByWorkspaceKey).length)[0]
+            : undefined;
+          const existing = contexts[key];
+          const next = existing && Object.keys(existing.agentIdByWorkspaceKey).length > 0
+            ? existing
+            : legacyLocal ?? existing ?? emptyBackendPreferences();
           return { ...next, activeBackendKey: key, preferencesByBackend: contexts };
         }),
 
       setLastProvider: (lastProvider) => set({ lastProvider }),
       setLastModel: (lastModel) => set({ lastModel }),
+      setModelReasoning: (modelId, value) =>
+        set((state) => ({ modelReasoning: { ...state.modelReasoning, [modelId]: value } })),
       setLastCwd: (lastCwd) => set({ lastCwd }),
       setLastWorkspaceId: (lastWorkspaceId) => set({ lastWorkspaceId }),
       setLastDocument: (cwd, path) =>
@@ -352,18 +381,18 @@ export const usePreferencesStore = create<PreferencesStore>()(
         set((state) => ({
           recentSessions: state.recentSessions.filter((session) => session.agentId !== agentId),
         })),
-      hideProject: (connectionId, cwd) =>
+      hideWorkspace: (connectionId, cwd) =>
         set((state) => {
-          const key = hiddenProjectKey(connectionId, cwd);
-          if (state.hiddenProjects[key]) return state;
-          return { hiddenProjects: { ...state.hiddenProjects, [key]: true } };
+          const key = hiddenWorkspaceKey(connectionId, cwd);
+          if (state.hiddenWorkspaces[key]) return state;
+          return { hiddenWorkspaces: { ...state.hiddenWorkspaces, [key]: true } };
         }),
-      showProject: (connectionId, cwd) =>
+      showWorkspace: (connectionId, cwd) =>
         set((state) => {
-          const key = hiddenProjectKey(connectionId, cwd);
-          if (!state.hiddenProjects[key]) return state;
-          const { [key]: _shown, ...hiddenProjects } = state.hiddenProjects;
-          return { hiddenProjects };
+          const key = hiddenWorkspaceKey(connectionId, cwd);
+          if (!state.hiddenWorkspaces[key]) return state;
+          const { [key]: _shown, ...hiddenWorkspaces } = state.hiddenWorkspaces;
+          return { hiddenWorkspaces };
         }),
       webPreviewRootForKey: (key) => {
         const value = get().webPreviewRootCache[key];
@@ -380,8 +409,11 @@ export const usePreferencesStore = create<PreferencesStore>()(
       _setHydrated: () => set({ hasHydrated: true }),
     }),
     {
-      name: "puff-preferences",
+      name: "clacko-preferences",
       storage: persistStorage,
+      version: APP_DATA_SCHEMA_VERSION,
+      // The old file had no explicit version; this only lifts the envelope.
+      migrate: (persisted) => persisted as PreferencesStore,
       onRehydrateStorage: () => (state) => {
         state?._setHydrated();
       },

@@ -1,6 +1,8 @@
 import { memo, useMemo, useState } from "react";
 import { Image, Pressable, View, Text, StyleSheet } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { THEME } from "../styles/theme";
+import { useI18n } from "../i18n";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { HalfSheet } from "../components/HalfSheet";
 import { ActivityDot } from "../components/TypingDots";
@@ -58,38 +60,161 @@ function toolHeaderText(item: ToolCallItem): string {
   return item.name;
 }
 
-function toolBodyText(item: ToolCallItem): string {
-  const lines: string[] = [];
-  lines.push(`Tool: ${item.name}`);
-  lines.push(`Status: ${item.status}`);
-  if (item.detail?.trim()) lines.push(`Detail: ${item.detail.trim()}`);
-  if (item.input !== undefined) {
-    try {
-      const input = item.input as unknown;
-      if (input && typeof input === "object" && !Array.isArray(input)) {
-        const entries = Object.entries(input as Record<string, unknown>);
-        if (entries.length > 0) {
-          lines.push("Input:");
-          for (const [key, value] of entries) {
-            if (value === undefined || value === null || value === "") continue;
-            const text =
-              typeof value === "string"
-                ? value
-                : typeof value === "number" || typeof value === "boolean"
-                  ? String(value)
-                  : JSON.stringify(value);
-            lines.push(`${key}: ${text}`);
-          }
-        }
-      } else if (typeof input === "string" && input.trim()) {
-        lines.push(`Input: ${input}`);
-      }
-    } catch {
-      // Ignore non-serializable tool input.
-    }
-  }
-  return lines.join("\n");
+type ToolPart = {
+  key: string;
+  value: string;
+  kind: "code" | "inline" | "text";
+};
+
+const CODE_KEYS = new Set([
+  "command",
+  "cmd",
+  "content",
+  "newstring",
+  "oldstring",
+  "patch",
+  "diff",
+  "code",
+  "source",
+  "script",
+]);
+const INLINE_KEYS = new Set([
+  "filepath",
+  "path",
+  "file",
+  "filename",
+  "directory",
+  "cwd",
+  "pattern",
+  "query",
+  "url",
+  "glob",
+  "include",
+  "exclude",
+]);
+const PROSE_KEYS = new Set(["description", "message", "reason", "explanation", "prompt"]);
+
+function normalizeKey(key: string): string {
+  return key.toLowerCase().replace(/[_-]/g, "");
 }
+
+function formatToolValue(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") return value.trim() ? value : null;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function toolParts(item: ToolCallItem): ToolPart[] {
+  const parts: ToolPart[] = [];
+  const name = item.name.trim() || "Tool";
+  const detail = item.detail?.trim();
+  // Only needed when the long-name header falls back to "Tool".
+  if (name.length > 10 && detail) {
+    parts.push({ key: "Detail", value: detail, kind: "text" });
+  }
+
+  const input = item.input;
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+      const text = formatToolValue(value);
+      if (text === null) continue;
+      const normalized = normalizeKey(key);
+      let kind: ToolPart["kind"] = "text";
+      if (typeof value === "object") kind = "code";
+      else if (CODE_KEYS.has(normalized)) kind = "code";
+      else if (INLINE_KEYS.has(normalized)) kind = "inline";
+      else if (PROSE_KEYS.has(normalized)) kind = "text";
+      else if (text.includes("\n")) kind = "code";
+      parts.push({ key, value: text, kind });
+    }
+    return parts;
+  }
+
+  const text = formatToolValue(input);
+  if (text !== null) {
+    const code = typeof input !== "string" || text.includes("\n");
+    parts.push({ key: "", value: text, kind: code ? "code" : "text" });
+  }
+  return parts;
+}
+
+function ToolCodeBlock({ label, code }: { label: string; code: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  return (
+    <View style={styles.codeBlock}>
+      <View style={styles.codeHeader}>
+        {label ? <Text style={styles.codeLabel}>{label}</Text> : <View style={styles.codeHeaderSpacer} />}
+        <PressableRow
+          style={styles.codeCopy}
+          onPress={() => {
+            hapticTap("light");
+            void Clipboard.setStringAsync(code).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1400);
+            });
+          }}
+          haptic="light"
+          scale={false}
+          accessibilityRole="button"
+          accessibilityLabel={copied ? t("chat.codeCopied") : t("chat.copyCode")}
+        >
+          <Icon
+            name={copied ? "check" : "copy"}
+            size={13}
+            color={copied ? THEME.colors.success : THEME.colors.textMuted}
+          />
+        </PressableRow>
+      </View>
+      <SelectableText text={code} style={styles.codeText} />
+    </View>
+  );
+}
+
+function ToolStepBody({ item }: { item: ToolCallItem }) {
+  const parts = toolParts(item);
+  if (parts.length === 0) {
+    return (
+      <SelectableText
+        text="No additional input."
+        style={[styles.stepBody, styles.stepBodyMuted]}
+      />
+    );
+  }
+  return (
+    <View style={styles.stepBodyWrap}>
+      {parts.map((part, index) =>
+        part.kind === "code" ? (
+          <ToolCodeBlock
+            key={`${part.key}-${index}`}
+            label={part.key}
+            code={part.value}
+          />
+        ) : part.kind === "inline" ? (
+          <SelectableText
+            key={`${part.key}-${index}`}
+            text={part.key ? `${part.key}: ${part.value}` : part.value}
+            style={styles.inlineLine}
+          />
+        ) : (
+          <SelectableText
+            key={`${part.key}-${index}`}
+            text={part.key ? `${part.key}: ${part.value}` : part.value}
+            style={styles.plainLine}
+          />
+        ),
+      )}
+    </View>
+  );
+}
+
+// Shared column width for the step label and its body indentation.
+const STEP_LABEL_WIDTH = 92;
 
 const ActivityStepHeader = memo(function ActivityStepHeader({
   item,
@@ -102,11 +227,20 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useI18n();
   const isThought = item.kind === "thought";
   const isTool = item.kind === "tool_call";
-  const text = isThought ? item.text.trim() || "…" : toolHeaderText(item);
+  const toolName = isTool ? item.name.trim() || t("chat.tool") : t("chat.tool");
+  // A long tool id would just ellipsize in the fixed label column. Put the
+  // generic "Tool" on the left and use the right side for the full name.
+  const longToolName = isTool && toolName.length > 10;
+  const text = isThought
+    ? item.text.trim() || "…"
+    : longToolName
+      ? toolName
+      : toolHeaderText(item);
   const failed = isTool && item.status === "failed";
-  const label = isThought ? "Thinking" : isTool && (item.name === "shell" || item.name === "bash") ? "Shell" : "Tool";
+  const label = isThought ? t("chat.thinking") : longToolName ? t("chat.tool") : toolName;
   return (
     <Pressable
       style={({ pressed }) => [
@@ -119,10 +253,16 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
       onPressIn={() => hapticTap("light")}
       onPress={onToggle}
       accessibilityRole="button"
-      accessibilityLabel={open ? "Collapse activity step" : "Expand activity step"}
+      accessibilityLabel={`${isThought ? t("chat.thinking") : toolName}. ${
+        open ? t("chat.collapseStep") : t("chat.expandStep")
+      }`}
       accessibilityState={{ expanded: open }}
     >
-      <Text style={[styles.stepLabel, failed ? styles.stepFailed : null]}>
+      <Text
+        style={[styles.stepLabel, failed ? styles.stepFailed : null]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+      >
         {label}
       </Text>
       <Text
@@ -152,6 +292,7 @@ export const ActivityRow = memo(function ActivityRow({
   items: ActivityItem[];
   streaming?: boolean;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const latest = items[items.length - 1]!;
   // The row is live while the turn runs, and also while the newest step itself
@@ -186,7 +327,7 @@ export const ActivityRow = memo(function ActivityRow({
         haptic="light"
         scale={false}
         accessibilityRole="button"
-        accessibilityLabel="Show agent activity"
+        accessibilityLabel={t("chat.showActivity")}
       >
         <View style={styles.activityHeader}>
           <ActivityDot
@@ -194,18 +335,19 @@ export const ActivityRow = memo(function ActivityRow({
             color={
               latest.kind === "tool_call" && latest.status === "failed"
                 ? THEME.colors.error
-                : "#c6c6ce"
+                : THEME.colors.activityMuted
             }
           />
           <Text style={styles.activityLabel} numberOfLines={1}>
             {headerLabel}
           </Text>
           {items.length > 1 ? (
-            <Text style={styles.activityMeta}>{items.length} steps</Text>
+            <Text style={styles.activityMeta}>{t("chat.steps", { count: items.length })}</Text>
           ) : null}
         </View>
         {preview ? (
           <View style={styles.activityQuote}>
+            <View style={styles.activityQuoteBar} />
             <Text style={styles.activityPreview} numberOfLines={2}>
               {preview}
             </Text>
@@ -214,7 +356,7 @@ export const ActivityRow = memo(function ActivityRow({
       </PressableRow>
       <HalfSheet
         visible={open}
-        title="Activity"
+        title={t("chat.activity")}
         onClose={() => setOpen(false)}
         scrollToEndOnOpen
         // Header and body are separate children, two per step, so the headers
@@ -223,10 +365,6 @@ export const ActivityRow = memo(function ActivityRow({
       >
         {items.flatMap((item, index) => {
           const expanded = manualOpen[item.id] ?? item.id === autoOpenId;
-          const bodyText =
-            item.kind === "thought"
-              ? item.text.trim() || "…"
-              : toolBodyText(item);
           return [
             <ActivityStepHeader
               key={`${item.id}-header`}
@@ -238,11 +376,15 @@ export const ActivityRow = memo(function ActivityRow({
               }}
             />,
             expanded ? (
-              <SelectableText
-                key={`${item.id}-body`}
-                text={bodyText}
-                style={styles.stepBody}
-              />
+              item.kind === "thought" ? (
+                <SelectableText
+                  key={`${item.id}-body`}
+                  text={item.text.trim() || "…"}
+                  style={styles.stepBody}
+                />
+              ) : (
+                <ToolStepBody key={`${item.id}-body`} item={item} />
+              )
             ) : (
               <View key={`${item.id}-body`} />
             ),
@@ -254,6 +396,7 @@ export const ActivityRow = memo(function ActivityRow({
 });
 
 const AssistantBubble = memo(function AssistantBubble({ text }: { text: string }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const plain = useMemo(() => markdownPlainText(text), [text]);
   return (
@@ -284,6 +427,7 @@ const UserBubble = memo(function UserBubble({
   text: string;
   images?: string[];
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const hasText = text.trim().length > 0;
@@ -311,7 +455,7 @@ const UserBubble = memo(function UserBubble({
                   setViewerIndex(index);
                 }}
                 accessibilityRole="imagebutton"
-                accessibilityLabel={`Open image ${index + 1} of ${images.length}`}
+                accessibilityLabel={t("chat.openImage", { index: index + 1, count: images.length })}
               >
                 <Image
                   source={{ uri }}
@@ -385,7 +529,7 @@ const styles = StyleSheet.create({
   },
   userMessage: {
     alignSelf: "flex-end",
-    backgroundColor: "#ececef",
+    backgroundColor: THEME.colors.chatUserBubble,
     borderBottomRightRadius: THEME.radii.sm,
   },
   userImages: {
@@ -410,10 +554,10 @@ const styles = StyleSheet.create({
     // measures unreliably when the bubble's width depends on its own text, and
     // a stale measurement wraps a reply into a narrow column.
     alignSelf: "stretch",
-    backgroundColor: THEME.colors.background,
+    backgroundColor: THEME.colors.chatAssistantBubble,
     borderBottomLeftRadius: THEME.radii.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e1e7ed",
+    borderColor: THEME.colors.border,
   },
   assistantText: {
     color: THEME.colors.text,
@@ -445,8 +589,18 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginLeft: 6,
     paddingLeft: THEME.spacing.sm + 4,
-    borderLeftWidth: 2,
-    borderLeftColor: "#ececef",
+  },
+  // Same colour as the muted preview text, faded here instead of owning a
+  // theme token of its own.
+  activityQuoteBar: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 2,
+    borderRadius: 1,
+    backgroundColor: THEME.colors.textSubtle,
+    opacity: 0.35,
   },
   activityHeader: {
     flexDirection: "row",
@@ -482,13 +636,13 @@ const styles = StyleSheet.create({
   },
   activityPreview: {
     // One step lighter than the muted token: the preview is context, not copy.
-    color: "#b3b3bc",
+    color: THEME.colors.textSubtle,
     fontSize: 14,
     lineHeight: 19,
   },
   errorMessage: {
     alignSelf: "flex-start",
-    backgroundColor: "#fef2f2",
+    backgroundColor: THEME.colors.errorSoft,
   },
   errorText: {
     color: THEME.colors.error,
@@ -512,7 +666,7 @@ const styles = StyleSheet.create({
   },
   // Fixed width so every step's content starts on the same column.
   stepLabel: {
-    width: 62,
+    width: STEP_LABEL_WIDTH,
     fontSize: 12,
     fontWeight: "600",
     color: THEME.colors.textMuted,
@@ -528,9 +682,67 @@ const styles = StyleSheet.create({
   },
   // Sits on the content column, not under the label.
   stepBody: {
-    marginLeft: 62 + THEME.spacing.sm,
+    marginLeft: STEP_LABEL_WIDTH + THEME.spacing.sm,
     marginTop: -2,
     paddingBottom: 10,
+    fontSize: 14,
+    lineHeight: 22,
+    color: THEME.colors.text,
+  },
+  stepBodyMuted: {
+    color: THEME.colors.textMuted,
+  },
+  stepBodyWrap: {
+    marginLeft: STEP_LABEL_WIDTH + THEME.spacing.sm,
+    marginTop: -2,
+    paddingBottom: 10,
+    gap: 8,
+  },
+  codeBlock: {
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.backgroundSecondary,
+  },
+  codeHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  codeHeaderSpacer: {
+    flex: 1,
+  },
+  codeLabel: {
+    flex: 1,
+    fontFamily: THEME.fonts.mono,
+    fontSize: 10,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    color: THEME.colors.textMuted,
+  },
+  codeCopy: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  codeText: {
+    fontFamily: THEME.fonts.mono,
+    fontSize: 12,
+    lineHeight: 18,
+    color: THEME.colors.text,
+  },
+  inlineLine: {
+    fontFamily: THEME.fonts.mono,
+    fontSize: 12,
+    lineHeight: 18,
+    color: THEME.colors.text,
+  },
+  plainLine: {
     fontSize: 14,
     lineHeight: 22,
     color: THEME.colors.text,

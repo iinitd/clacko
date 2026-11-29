@@ -1,7 +1,8 @@
 import { memo, useState } from "react";
 import { Alert, View, Text, TouchableOpacity, StyleSheet, TextInput } from "react-native";
 import { useSessionStore } from "../stores/session-store";
-import { useConnectionStore } from "../stores/connection-store";
+import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
+import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
 import {
   ComposerField,
   toBackendAttachments,
@@ -11,6 +12,7 @@ import {
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { isWeb } from "../constants/platform";
+import { useI18n } from "../i18n";
 
 export const ChatInput = memo(function ChatInput({
   // "standalone" (default) draws its own bordered footer for the desktop chat
@@ -20,6 +22,7 @@ export const ChatInput = memo(function ChatInput({
 }: {
   variant?: "standalone" | "embedded";
 } = {}) {
+  const { t } = useI18n();
   const sendMessage = useSessionStore((state) => state.sendMessage);
   const cancelAgent = useSessionStore((state) => state.cancelAgent);
   const isStreaming = useSessionStore((state) => state.isStreaming);
@@ -34,15 +37,29 @@ export const ChatInput = memo(function ChatInput({
   const pending = usePendingImages();
   const placeholder = useComposerPlaceholder();
   const backendKind = useConnectionStore((state) => state.client?.kind);
+  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const localApiReady = useLocalApiReady();
+  const hasLiveTranscript = useSessionStore((state) => state.tail.length > 0 || state.head.length > 0);
+  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const showingCachedTranscript =
+    !hasLiveTranscript &&
+    cachedTranscript !== null &&
+    (cachedTranscript.tail.length > 0 || cachedTranscript.head.length > 0) &&
+    (!agentId || cachedTranscript.agentId === agentId);
+  const canCompose =
+    Boolean(agentId) &&
+    connectionStatus === "connected" &&
+    localApiReady &&
+    !showingCachedTranscript;
   // Only the OpenCode backend accepts attachments. A turn in flight no longer
   // blocks picking one: the image waits in the queue with its message and goes
   // out when the run ends.
-  const canAttach = backendKind === "opencode" && !!agentId;
+  const canAttach = backendKind === "opencode" && canCompose;
 
   async function handleSend() {
     const trimmed = text.trim();
     const outgoing = toBackendAttachments(pending.images);
-    if ((!trimmed && !outgoing) || !agentId) return;
+    if ((!trimmed && !outgoing) || !canCompose) return;
 
     // Clear the composer first: the transcript shows the message as soon as
     // sendMessage starts, and an image upload keeps the request busy for a
@@ -59,9 +76,10 @@ export const ChatInput = memo(function ChatInput({
       // Put the draft and the images back so a failed send can be retried.
       setText(draft);
       pending.restore(images);
-      if (outgoing) {
-        Alert.alert("Image not sent", error instanceof Error ? error.message : "Try again.");
-      }
+      Alert.alert(
+        outgoing ? t("chat.messageImageNotSent") : t("chat.messageNotSent"),
+        error instanceof Error ? error.message : t("chat.tryAgain"),
+      );
     }
   }
 
@@ -95,7 +113,7 @@ export const ChatInput = memo(function ChatInput({
     <View style={variant === "embedded" ? styles.containerEmbedded : styles.container}>
       {queued.length > 0 ? (
         <View style={styles.queueList}>
-          <Text style={styles.queueTitle}>Queued</Text>
+          <Text style={styles.queueTitle}>{t("chat.queued")}</Text>
           {queued.map((q, index) => {
             const editing = editingQueuedId === q.id;
             return (
@@ -108,7 +126,7 @@ export const ChatInput = memo(function ChatInput({
                       onChangeText={setEditingQueuedText}
                       multiline
                       autoFocus
-                      placeholder="Edit queued message"
+                      placeholder={t("chat.editQueued")}
                       placeholderTextColor={THEME.colors.textMuted}
                     />
                   ) : (
@@ -121,7 +139,7 @@ export const ChatInput = memo(function ChatInput({
                           : "")}
                     </Text>
                   )}
-                  <Text style={styles.queueMeta}>{index === 0 ? "Next" : `#${index + 1}`}</Text>
+                  <Text style={styles.queueMeta}>{index === 0 ? t("chat.next") : `#${index + 1}`}</Text>
                 </View>
                 <View style={styles.queueActions}>
                   {editing ? (
@@ -136,9 +154,9 @@ export const ChatInput = memo(function ChatInput({
                           setEditingQueuedText("");
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel="Save queued message"
+                        accessibilityLabel={t("chat.saveQueued")}
                       >
-                        <Text style={styles.queueActionText}>Save</Text>
+                        <Text style={styles.queueActionText}>{t("common.save")}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.queueAction}
@@ -148,9 +166,9 @@ export const ChatInput = memo(function ChatInput({
                           setEditingQueuedText("");
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel="Cancel editing queued message"
+                        accessibilityLabel={t("chat.cancelQueued")}
                       >
-                        <Text style={styles.queueActionText}>Cancel</Text>
+                        <Text style={styles.queueActionText}>{t("common.cancel")}</Text>
                       </TouchableOpacity>
                     </>
                   ) : (
@@ -163,9 +181,9 @@ export const ChatInput = memo(function ChatInput({
                           setEditingQueuedText(q.text);
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel="Edit queued message"
+                        accessibilityLabel={t("chat.editQueued")}
                       >
-                        <Text style={styles.queueActionText}>Edit</Text>
+                        <Text style={styles.queueActionText}>{t("common.edit")}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.queueAction}
@@ -174,9 +192,9 @@ export const ChatInput = memo(function ChatInput({
                           void sendQueuedNow(q.id);
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel="Send queued message now"
+                        accessibilityLabel={t("chat.sendQueuedNow")}
                       >
-                        <Text style={styles.queueActionText}>Send now</Text>
+                        <Text style={styles.queueActionText}>{t("chat.sendNow")}</Text>
                       </TouchableOpacity>
                     </>
                   )}
@@ -191,7 +209,7 @@ export const ChatInput = memo(function ChatInput({
                       removeQueued(q.id);
                     }}
                     hitSlop={8}
-                    accessibilityLabel="Remove queued message"
+                    accessibilityLabel={t("chat.removeQueued")}
                   >
                     <Text style={styles.queueRemoveText}>×</Text>
                   </TouchableOpacity>
@@ -207,8 +225,8 @@ export const ChatInput = memo(function ChatInput({
         onChangeText={setText}
         onSend={handleSend}
         onKeyPress={handleKeyPress}
-        placeholder={placeholder}
-        editable={!!agentId}
+        placeholder={localApiReady ? placeholder : t("chat.apiOffPlaceholder")}
+        editable={canCompose}
         images={pending.images}
         onRemoveImage={pending.remove}
         onPickImage={canAttach ? pending.pick : undefined}
@@ -225,7 +243,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: THEME.colors.borderSoft,
     backgroundColor: THEME.colors.backgroundSecondary,
   },
   // Inside the dock: no chrome (the dock card owns the surface/border).
@@ -304,7 +322,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(148,163,184,0.2)",
+    backgroundColor: THEME.colors.iconDisabledSoft,
   },
   queueRemoveText: {
     fontSize: 17,

@@ -1,24 +1,101 @@
-import { Platform } from "react-native";
+import { DynamicColorIOS, Platform, type ColorValue } from "react-native";
+
+/**
+ * Central colour tokens. On iOS most tokens are DynamicColorIOS values, so the
+ * UI follows the light/dark appearance without re-creating styles.
+ *
+ * Borders are the exception: RN stores them as a CALayer CGColor, which is a
+ * snapshot of the resolved colour and does NOT follow a later appearance
+ * switch. Switching dark → light would therefore leave dark hairlines until a
+ * full reload. A translucent neutral has no light/dark side to resolve, and
+ * reads correctly on both a white and a near-black surface.
+ *
+ * Web and Android currently use the light value of every dynamic token.
+ */
+const dynamic = (light: string, dark: string): ColorValue =>
+  Platform.OS === "ios" ? DynamicColorIOS({ light, dark, highContrastLight: light, highContrastDark: dark }) : light;
+
+/** Mode-agnostic border colour: light grey on white, subtle edge on dark. */
+const rule = (alpha: number): string => `rgba(128,128,128,${alpha})`;
+
+/**
+ * The ring around a status dot, chosen to match the surface behind it. Border
+ * colours are snapshotted by RN (see above), so this stays a plain pair and the
+ * components pick one from the resolved appearance; using a DynamicColorIOS
+ * token here would leave the old appearance's ring after a live switch.
+ */
+export const STATUS_DOT_RING = { light: "#ffffff", dark: "#17171a" } as const;
 
 export const THEME = {
   colors: {
-    // Ink and paper, with a single indigo accent reserved for interaction.
-    primary: "#18181b",
-    primaryLight: "#3f3f46",
-    accent: "#5b5bd6",
-    accentSoft: "#eeeefe",
-    background: "#ffffff",
-    backgroundSecondary: "#fafafa",
-    surface: "#f4f4f5",
-    border: "#e2e2e7",
-    text: "#18181b",
-    textSecondary: "#71717a",
-    textMuted: "#a1a1aa",
-    annotation: "#fef08a",
-    annotationBorder: "#eab308",
-    success: "#22c55e",
-    error: "#ef4444",
-    warning: "#f59e0b",
+    primary: dynamic("#18181b", "#f5f5f6"),
+    primaryLight: dynamic("#3f3f46", "#d4d4d8"),
+    accent: dynamic("#5b5bd6", "#818cf8"),
+    accentSoft: dynamic("#eeeefe", "#1e1b4b"),
+    background: dynamic("#ffffff", "#17171a"),
+    backgroundSecondary: dynamic("#fafafa", "#1c1c20"),
+    surface: dynamic("#f4f4f5", "#29292e"),
+    border: rule(0.22),
+    borderSoft: rule(0.18),
+    borderMuted: rule(0.25),
+    text: dynamic("#18181b", "#e4e4e7"),
+    textSecondary: dynamic("#71717a", "#b0b0b8"),
+    textMuted: dynamic("#a1a1aa", "#85858e"),
+    textSubtle: dynamic("#b3b3bc", "#74747d"),
+    onPrimary: dynamic("#ffffff", "#121214"),
+    onAccent: dynamic("#ffffff", "#121214"),
+    annotation: dynamic("#fef08a", "#713f12"),
+    annotationBorder: dynamic("#eab308", "#facc15"),
+    // iOS selection tint: highlight, caret and drag handles follow this.
+    selectionTint: dynamic("#EAB308", "#FACC15"),
+    // A quoted passage carried into the composer. Dark mode uses the same
+    // translucent yellow the document paints over its page, so the chip and the
+    // highlight behind it read as one colour family.
+    quoteChip: dynamic("#fef08a", "rgba(250,204,21,0.48)"),
+    success: dynamic("#22c55e", "#4ade80"),
+    successSoft: dynamic("#ecfdf5", "#052e16"),
+    successBorder: dynamic("#86efac", "#166534"),
+    successText: dynamic("#065f46", "#86efac"),
+    successControl: dynamic("rgba(255,255,255,0.72)", "rgba(134,239,172,0.14)"),
+    error: dynamic("#ef4444", "#f87171"),
+    errorSoft: dynamic("#fef2f2", "#450a0a"),
+    errorBorder: dynamic("#fecaca", "#7f1d1d"),
+    errorText: dynamic("#b91c1c", "#fca5a5"),
+    warning: dynamic("#f59e0b", "#fbbf24"),
+    warningSoft: dynamic("#fef7d6", "#3f2d05"),
+    warningText: dynamic("#8a6100", "#fbbf24"),
+    overlay: dynamic("rgba(15,23,42,0.32)", "rgba(0,0,0,0.55)"),
+    overlaySoft: dynamic("rgba(15,23,42,0.18)", "rgba(0,0,0,0.45)"),
+    overlayStrong: dynamic("rgba(15,23,42,0.82)", "rgba(0,0,0,0.86)"),
+    pressed: dynamic("rgba(15,23,42,0.04)", "rgba(255,255,255,0.06)"),
+    pressedStrong: dynamic("rgba(15,23,42,0.06)", "rgba(255,255,255,0.09)"),
+    ripple: dynamic("rgba(24,24,27,0.06)", "rgba(255,255,255,0.1)"),
+    track: dynamic("rgba(118,118,128,0.09)", "rgba(120,120,128,0.24)"),
+    iconDisabled: dynamic("rgba(148,163,184,0.5)", "rgba(113,113,122,0.55)"),
+    iconDisabledSoft: dynamic("rgba(148,163,184,0.2)", "rgba(113,113,122,0.28)"),
+    iconDisabledMedium: dynamic("rgba(148,163,184,0.4)", "rgba(113,113,122,0.5)"),
+    spinnerTrack: dynamic("rgba(148,163,184,0.22)", "rgba(161,161,170,0.3)"),
+    activityMuted: dynamic("#c6c6ce", "#52525b"),
+    pinInactive: dynamic("rgba(161,161,170,0.55)", "rgba(161,161,170,0.45)"),
+    imageBackdrop: dynamic("#0f172a", "#000000"),
+    imageControl: dynamic("rgba(255,255,255,0.16)", "rgba(0,0,0,0.4)"),
+    imageControlBorder: dynamic("rgba(255,255,255,0.6)", "rgba(255,255,255,0.5)"),
+    textOnImage: dynamic("#ffffff", "#ffffff"),
+    toolText: dynamic("#475569", "#a1a1aa"),
+    toolTextStrong: dynamic("#334155", "#d4d4d8"),
+    toolWarning: dynamic("#a16207", "#fbbf24"),
+    toolWarningStrong: dynamic("#92400e", "#fcd34d"),
+    toolWarningDeep: dynamic("#713f12", "#fde68a"),
+    toastBackground: dynamic("rgba(24,24,27,0.92)", "rgba(42,42,46,0.96)"),
+    toastText: dynamic("#ffffff", "#f5f5f6"),
+    surfaceTranslucent: dynamic("rgba(244,244,246,0.92)", "rgba(35,35,38,0.92)"),
+    // Chat bubbles sit on the chat list's secondary background, so the
+    // assistant panel is lifted a step above it and the user bubble a step
+    // above that, instead of using pure black/white.
+    chatAssistantBubble: dynamic("#ffffff", "#232327"),
+    chatUserBubble: dynamic("#ececef", "#313138"),
+    onPrimaryTrack: dynamic("rgba(255,255,255,0.3)", "rgba(24,24,27,0.2)"),
+    shadow: dynamic("#18181b", "#000000"),
   },
   spacing: {
     xs: 4,

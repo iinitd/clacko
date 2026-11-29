@@ -1,6 +1,7 @@
 import { createPluginContext } from "../content/plugin-context";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { View, StyleSheet, Linking, Pressable } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { DocumentCommentBar } from "./DocumentCommentBar";
 import { DocumentToc } from "./DocumentToc";
@@ -16,7 +17,14 @@ import { useConnectionStore } from "../stores/connection-store";
 import { useContentStore } from "../content/content-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { THEME } from "../styles/theme";
-import { buildSharedDocumentHtml } from "./shared-document-shell";
+import { t } from "../i18n";
+import { showToast } from "../components/Toast";
+import {
+  buildSharedDocumentHtml,
+  SHARED_DOCUMENT_SHELL_VERSION,
+} from "./shared-document-shell";
+import { resolveDocumentLink } from "./document-link";
+import { openWorkspaceDocument } from "./open-document";
 import {
   extractPlantUmlPlaceholders,
   renderPlantUmlPlaceholderHtml,
@@ -24,6 +32,7 @@ import {
 import type { DocumentAssetPatch } from "./resolve-doc-images";
 import { getPlugin } from "../plugins/registry";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
+import { useResolvedAppearance } from "../styles/use-appearance";
 
 function injectCommand(webview: WebView | null, command: string, payload: Record<string, unknown> = {}) {
   const encoded = JSON.stringify({ command, ...payload }).replace(/</g, "\\u003c");
@@ -87,10 +96,11 @@ export function SharedHtmlRendererNative({
   const [changedCount, setChangedCount] = useState(0);
   const isStreaming = useSessionStore((s) => s.isStreaming);
 
+  const appearance = useResolvedAppearance();
   const html = useMemo(
-    () => buildSharedDocumentHtml(useEditorStore.getState().content),
+    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance === "dark"),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [externalContentVersion],
+    [externalContentVersion, SHARED_DOCUMENT_SHELL_VERSION, appearance],
   );
   const plantUmlPlaceholders = useMemo(
     () => extractPlantUmlPlaceholders(useEditorStore.getState().content),
@@ -142,6 +152,7 @@ export function SharedHtmlRendererNative({
         path?: string;
         kind?: string;
         url?: string;
+        href?: string;
         html?: string;
         blockIds?: string[];
         count?: number;
@@ -201,6 +212,29 @@ export function SharedHtmlRendererNative({
         }
         case "external":
           if (typeof msg.url === "string") void Linking.openURL(msg.url);
+          break;
+        case "openFile": {
+          const href = typeof msg.href === "string" ? msg.href : "";
+          const path = resolveDocumentLink(documentPath ?? "", href);
+          const cwd = useFilesStore.getState().cwd;
+          if (path && cwd) {
+            void openWorkspaceDocument(cwd, path).catch(() => {
+              showToast("Could not open linked file");
+            });
+          }
+          break;
+        }
+        case "codeCopyReady":
+          console.log("[copy] code blocks", msg.count);
+          break;
+        case "copyCode":
+          console.log("[copy] requested", typeof msg.text === "string" ? msg.text.length : 0);
+          if (typeof msg.text === "string") {
+            void Clipboard.setStringAsync(msg.text).then(
+              () => showToast("Copied"),
+              () => showToast("Could not copy code"),
+            );
+          }
           break;
         case "changedBlocks":
           if (typeof msg.count === "number") setChangedCount(msg.count);
@@ -336,10 +370,11 @@ export function SharedHtmlRendererNative({
       <View style={styles.previewArea}>
         <WebView
           ref={webviewRef}
-          key={externalContentVersion}
+          key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
           style={styles.webview}
           originWhitelist={["*"]}
-          source={{ html }}
+          {...({ tintColor: THEME.colors.selectionTint } as { tintColor: import("react-native").ColorValue })}
+        source={{ html }}
           onMessage={handleMessage}
           javaScriptEnabled
           onShouldStartLoadWithRequest={(request) => {
@@ -361,7 +396,7 @@ export function SharedHtmlRendererNative({
             style={StyleSheet.absoluteFill}
             onPress={() => setTocOpen(false)}
             accessibilityRole="button"
-            accessibilityLabel="Close outline"
+            accessibilityLabel={t("chat.closeOutline")}
           >
             <View style={styles.tocScrim} />
           </Pressable>
@@ -391,7 +426,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(15,23,42,0.18)",
+    backgroundColor: THEME.colors.overlaySoft,
   },
   previewArea: {
     flex: 1,
@@ -400,7 +435,7 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
-    backgroundColor: "#fafafa",
+    backgroundColor: THEME.colors.backgroundSecondary,
   },
   pluginToolbar: {
     flexDirection: "row",
