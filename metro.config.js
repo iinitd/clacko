@@ -7,6 +7,8 @@ const config = getDefaultConfig(projectRoot);
 // The EPUB reader ships epub.js as an asset and inlines it into the WebView
 // document, so reading works offline.
 config.resolver.assetExts.push("epubjs");
+// pdf.js is shipped for PDF text extraction inside a hidden WebView.
+config.resolver.assetExts.push("pdfjs");
 
 // Custom resolver to handle @getpaseo/* subpath exports that Metro can't resolve.
 // The published packages use "exports" maps with subpath patterns like
