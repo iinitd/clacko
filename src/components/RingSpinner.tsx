@@ -6,7 +6,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { THEME } from "../styles/theme";
+import { SPINNER_COLOR, SPINNER_MUTED, SPINNER_TRACK } from "../styles/theme";
+import { useResolvedAppearance } from "../styles/use-appearance";
 
 /**
  * The app's loading ring: a thin circle with the top and right arcs in the
@@ -15,17 +16,22 @@ import { THEME } from "../styles/theme";
  */
 export function RingSpinner({
   size = 14,
-  color = THEME.colors.primary,
-  trackColor = THEME.colors.spinnerTrack,
+  tone = "primary",
+  color,
+  trackColor,
   strokeWidth,
   style,
 }: {
   size?: number;
+  tone?: "primary" | "muted";
   color?: import("react-native").ColorValue;
   trackColor?: import("react-native").ColorValue;
   strokeWidth?: number;
   style?: StyleProp<ViewStyle>;
 }) {
+  const appearance = useResolvedAppearance();
+  const ringColor = color ?? (tone === "muted" ? SPINNER_MUTED[appearance] : SPINNER_COLOR[appearance]);
+  const ringTrack = trackColor ?? SPINNER_TRACK[appearance];
   const spin = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -53,9 +59,9 @@ export function RingSpinner({
           height: size,
           borderRadius: size / 2,
           borderWidth: width,
-          borderColor: trackColor,
-          borderTopColor: color,
-          borderRightColor: color,
+          borderColor: ringTrack,
+          borderTopColor: ringColor,
+          borderRightColor: ringColor,
           transform: [
             {
               rotate: spin.interpolate({

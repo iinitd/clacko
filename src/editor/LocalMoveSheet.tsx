@@ -172,7 +172,7 @@ export function LocalMoveSheet({
 
           {loading ? (
             <View style={styles.stateRow}>
-              <RingSpinner size={14} color={THEME.colors.primary} />
+              <RingSpinner size={14} />
               <Text style={styles.stateText}>{t("files.loadingFolders")}</Text>
             </View>
           ) : null}

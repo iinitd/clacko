@@ -181,7 +181,7 @@ export function ProviderModelPickerModal({
           <Text style={styles.sectionLabel}>{t("model.provider")}</Text>
           {allowProviderChange ? (
             loading && allEntries.length === 0 ? (
-              <RingSpinner size={16} color={THEME.colors.primary} />
+              <RingSpinner size={16} />
             ) : (
               <View style={styles.chipRow}>
                 {displayedEntries.map((entry) => {

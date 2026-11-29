@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
     // The document paints a highlighted passage with the annotation pair, so
     // the chip uses the same tint: pale yellow in light mode, and the page's
     // translucent yellow in dark mode, where a solid fill would read as brown.
-    backgroundColor: THEME.colors.quoteChip,
+    backgroundColor: THEME.colors.selectionFill,
     borderRadius: THEME.radii.full,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 5,

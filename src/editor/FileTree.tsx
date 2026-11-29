@@ -147,7 +147,7 @@ const TreeRow = memo(function TreeRow({
           <View style={styles.rowDisclosure}>
             {isDir ? (
               node.loading ? (
-                <RingSpinner size={14} color={THEME.colors.textMuted} />
+                <RingSpinner size={14} tone="muted" />
               ) : (
                 <Icon
                   name={node.expanded ? "chevron-down" : "chevron-right"}
@@ -319,7 +319,7 @@ export const FileTree = memo(function FileTree({
             {cwd ? cwd.split("/").filter(Boolean).slice(-1)[0] || cwd : t("common.files")}
           </Text>
           {rootLoading ? (
-            <RingSpinner size={14} color={THEME.colors.primary} />
+            <RingSpinner size={14} />
           ) : (
             <View style={styles.headerActions}>
               {fileActions.canManage && tab === "files" ? (
@@ -392,7 +392,7 @@ export const FileTree = memo(function FileTree({
               accessibilityLabel={`${t("files.openAgentDocument")}: ${agentEditingTitle ?? agentEditingPath}`}
             >
               <View style={styles.agentEditingInner}>
-                <RingSpinner size={14} color={THEME.colors.primary} />
+                <RingSpinner size={14} />
                 <View style={styles.agentEditingBody}>
                   <Text style={styles.agentEditingLabel} numberOfLines={1}>
                     {t("files.aiEditing")}

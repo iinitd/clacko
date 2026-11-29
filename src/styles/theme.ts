@@ -27,6 +27,19 @@ const rule = (alpha: number): string => `rgba(128,128,128,${alpha})`;
 export const STATUS_DOT_RING = { light: "#ffffff", dark: "#17171a" } as const;
 
 /**
+ * Spinner colours as resolved pairs. The ring is drawn with border colours,
+ * which React Native snapshots into a CALayer CGColor: a dynamic token would
+ * keep the appearance it was created in, leaving a near-black ring on a dark
+ * background.
+ */
+export const SPINNER_COLOR = { light: "#18181b", dark: "#f5f5f6" } as const;
+export const SPINNER_MUTED = { light: "#b3b3bc", dark: "#74747d" } as const;
+export const SPINNER_TRACK = {
+  light: "rgba(148,163,184,0.22)",
+  dark: "rgba(161,161,170,0.3)",
+} as const;
+
+/**
  * The WKWebView selection tint: text highlight, caret and drag handles.
  *
  * This travels to the native view as a prop, not as a style, and the view only
@@ -85,7 +98,6 @@ export const THEME = {
     iconDisabled: dynamic("rgba(148,163,184,0.5)", "rgba(113,113,122,0.55)"),
     iconDisabledSoft: dynamic("rgba(148,163,184,0.2)", "rgba(113,113,122,0.28)"),
     iconDisabledMedium: dynamic("rgba(148,163,184,0.4)", "rgba(113,113,122,0.5)"),
-    spinnerTrack: dynamic("rgba(148,163,184,0.22)", "rgba(161,161,170,0.3)"),
     activityMuted: dynamic("#c6c6ce", "#52525b"),
     pinInactive: dynamic("rgba(161,161,170,0.55)", "rgba(161,161,170,0.45)"),
     imageBackdrop: dynamic("#0f172a", "#000000"),

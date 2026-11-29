@@ -138,7 +138,7 @@ export function DirectoryColumn({
           <Text style={styles.title} numberOfLines={1}>
             {title}
           </Text>
-          {loading ? <RingSpinner size={14} color={THEME.colors.textMuted} /> : null}
+          {loading ? <RingSpinner size={14} tone="muted" /> : null}
         </View>
       </PressableRow>
       {error ? (
@@ -173,7 +173,7 @@ export function DirectoryColumn({
                     layout has to live on an inner view to stay horizontal. */}
                 <View style={styles.rowInner}>
                   {opening ? (
-                    <RingSpinner size={14} color={THEME.colors.textMuted} />
+                    <RingSpinner size={14} tone="muted" />
                   ) : (
                     <Icon
                       name={entry.kind === "directory" ? "folder" : "file"}

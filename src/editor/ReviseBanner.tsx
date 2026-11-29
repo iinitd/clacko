@@ -42,7 +42,7 @@ export function ReviseBanner({ onPress }: { onPress?: () => void }) {
       accessibilityRole={tappable ? "button" : undefined}
       accessibilityLabel={tappable ? t("chat.openAgentChat") : undefined}
     >
-      <RingSpinner size={14} color={THEME.colors.textSecondary} />
+      <RingSpinner size={14} />
       <View style={styles.body}>
         <Text style={styles.label} numberOfLines={2}>
           {label}

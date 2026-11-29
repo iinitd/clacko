@@ -47,7 +47,7 @@ function WorkspaceGridIcon({
   if (running) {
     return (
       <View style={styles.rowGlyph}>
-        <RingSpinner size={14} color={THEME.colors.primary} />
+        <RingSpinner size={14} />
       </View>
     );
   }
@@ -414,7 +414,7 @@ export function WorkspacePane({
       ]}>
       {loading && entries.length === 0 ? (
         <View style={styles.loadingState}>
-          <RingSpinner size={14} color={THEME.colors.textMuted} />
+          <RingSpinner size={14} tone="muted" />
         </View>
       ) : null}
       {sources.map(({ source, contextKey, workspaces }) => {
@@ -602,7 +602,7 @@ export function WorkspacePane({
               <View style={styles.sourceChildren}>
                 {!source.workspacesLoaded ? (
                   <View style={styles.groupLoading}>
-                    <RingSpinner size={14} color={THEME.colors.textMuted} />
+                    <RingSpinner size={14} tone="muted" />
                   </View>
                 ) : null}
 

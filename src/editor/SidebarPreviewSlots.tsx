@@ -116,7 +116,7 @@ function PluginSlot({
         <View style={styles.inner}>
           <View style={styles.iconBadge}>
             {busyKey === first.key ? (
-              <RingSpinner size={14} color={THEME.colors.primary} />
+              <RingSpinner size={14} />
             ) : (
               <Icon name="target" size={15} color={THEME.colors.primary} />
             )}
@@ -144,7 +144,7 @@ function PluginSlot({
             <View style={styles.inner}>
               <View style={styles.iconBadge}>
                 {busyKey === instance.key ? (
-                  <RingSpinner size={14} color={THEME.colors.primary} />
+                  <RingSpinner size={14} />
                 ) : (
                   <Icon name="target" size={15} color={THEME.colors.primary} />
                 )}

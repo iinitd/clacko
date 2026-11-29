@@ -6,6 +6,7 @@ import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
 import {
   ComposerField,
   toBackendAttachments,
+  useComposerName,
   useComposerPlaceholder,
   usePendingImages,
 } from "../components/ComposerField";
@@ -36,6 +37,7 @@ export const ChatInput = memo(function ChatInput({
   const [editingQueuedText, setEditingQueuedText] = useState("");
   const pending = usePendingImages();
   const placeholder = useComposerPlaceholder();
+  const composerName = useComposerName();
   const backendKind = useConnectionStore((state) => state.client?.kind);
   const connectionStatus = useConnectionStore((state) => state.connectionState.status);
   const localApiReady = useLocalApiReady();
@@ -225,7 +227,7 @@ export const ChatInput = memo(function ChatInput({
         onChangeText={setText}
         onSend={handleSend}
         onKeyPress={handleKeyPress}
-        placeholder={localApiReady ? placeholder : t("chat.apiOffPlaceholder")}
+        placeholder={localApiReady ? placeholder : t("chat.notConfigured", { name: composerName })}
         editable={canCompose}
         images={pending.images}
         onRemoveImage={pending.remove}

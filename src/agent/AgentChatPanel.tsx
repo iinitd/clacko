@@ -255,7 +255,7 @@ function AgentTranscript() {
       onEndReachedThreshold={0.35}
       ListFooterComponent={hasOlder ? (
         <View style={styles.olderHistory}>
-          <RingSpinner size={14} color={THEME.colors.textMuted} />
+          <RingSpinner size={14} tone="muted" />
         </View>
       ) : null}
       contentContainerStyle={styles.messageListContent}
@@ -636,7 +636,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             </TouchableOpacity>
             {isStreaming && (
               <>
-                <RingSpinner size={14} color={THEME.colors.primary} />
+                <RingSpinner size={14} />
                 <Text style={styles.streamingBadge}>{t("chat.writing")}</Text>
               </>
             )}
@@ -796,7 +796,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     >
                       <View style={styles.switcherStatus}>
                         {running ? (
-                          <RingSpinner size={14} color={THEME.colors.primary} />
+                          <RingSpinner size={14} />
                         ) : (
                           <View style={styles.switcherGlyph}>
                             <Icon

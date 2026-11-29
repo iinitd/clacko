@@ -22,7 +22,7 @@ export function WebPreviewRunBanner({ onPress }: WebPreviewRunBannerProps) {
       <Text style={styles.summary} numberOfLines={2}>
         {summary}
       </Text>
-      <RingSpinner size={14} color={THEME.colors.primary} />
+      <RingSpinner size={14} />
     </>
   );
   if (!onPress) {
