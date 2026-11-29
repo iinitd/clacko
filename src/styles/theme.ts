@@ -58,9 +58,9 @@ export const THEME = {
     annotation: dynamic("#fef08a", "#713f12"),
     annotationBorder: dynamic("#eab308", "#facc15"),
     // The signature yellow for "this is the selection": the quoted passage
-    // carried into the composer, and the active row in the session sheet. Dark
-    // mode uses the page's translucent yellow, which reads as the same tint
-    // instead of a solid brown block.
+    // carried into the composer. It is deliberately not used for row fills —
+    // a large block of it reads as brown in dark mode. Dark mode uses the
+    // page's translucent yellow so it matches the document highlight.
     selectionFill: dynamic("#fef08a", "rgba(250,204,21,0.48)"),
     success: dynamic("#22c55e", "#4ade80"),
     successSoft: dynamic("#ecfdf5", "#052e16"),
