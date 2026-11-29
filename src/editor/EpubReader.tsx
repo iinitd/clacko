@@ -157,6 +157,32 @@ const PAGE_HTML = `<!DOCTYPE html>
 
           rendition.on("rendered", hookViews);
           rendition.on("relocated", hookViews);
+
+          // Events inside the iframes proved unreliable, so also sample the
+          // selection: one cheap read every 400ms while a book is open.
+          var lastSelection = "";
+          setInterval(function () {
+            if (!rendition) return;
+            var list = rendition.getContents();
+            if (!list) return;
+            var views = Array.isArray(list) ? list : [list];
+            var text = "";
+            views.forEach(function (contents) {
+              try {
+                var selection = contents.window.getSelection();
+                var value = selection ? String(selection).trim() : "";
+                if (value) text = value;
+              } catch (error) {
+                // A view can be mid-teardown.
+              }
+            });
+            if (text && text !== lastSelection) {
+              lastSelection = text;
+              post({ type: "selection", text: text.slice(0, 600) });
+            } else if (!text) {
+              lastSelection = "";
+            }
+          }, 400);
         } catch (error) {
           post({ type: "error", message: "open: " + (error && error.message ? error.message : error) });
         }
