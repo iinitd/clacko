@@ -120,19 +120,25 @@ const PAGE_HTML = `<!DOCTYPE html>
             });
           });
 
-          // Each spine item renders into its own iframe, so the selection has to
-          // be watched per view.
+          rendition.on("selected", function (cfiRange, contents) {
+            try {
+              var selection = contents && contents.window ? contents.window.getSelection() : null;
+              var text = selection ? String(selection).trim() : "";
+              post({ type: "debug", message: "selected " + text.length });
+              if (text) post({ type: "selection", text: text.slice(0, 600) });
+            } catch (error) {
+              post({ type: "debug", message: "select error " + error });
+            }
+          });
+
+          // Fallback for selections that do not settle into epub.js' event.
           rendition.on("rendered", function (section, view) {
             var contents = view && view.contents;
             if (!contents) return;
-            var timer = null;
             contents.window.document.addEventListener("selectionchange", function () {
-              if (timer) clearTimeout(timer);
-              timer = setTimeout(function () {
-                var selection = contents.window.getSelection();
-                var text = selection ? String(selection).trim() : "";
-                if (text) post({ type: "selection", text: text.slice(0, 600) });
-              }, 60);
+              var selection = contents.window.getSelection();
+              var text = selection ? String(selection).trim() : "";
+              if (text) post({ type: "selection", text: text.slice(0, 600) });
             });
           });
         } catch (error) {
@@ -152,12 +158,21 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
+      var turning = false;
       window.kelTurn = function (delta) {
-        if (!rendition || !rendition.manager) return;
+        // A queued turn makes the next one feel laggy: drop taps until the
+        // current page has actually moved.
+        if (!rendition || !rendition.manager || turning) return;
+        turning = true;
+        function release() {
+          turning = false;
+        }
         try {
-          if (delta > 0) rendition.next();
-          else rendition.prev();
+          var moved = delta > 0 ? rendition.next() : rendition.prev();
+          if (moved && moved.then) moved.then(release, release);
+          else release();
         } catch (error) {
+          release();
           post({ type: "error", message: "turn: " + (error && error.message ? error.message : error) });
         }
       };
@@ -323,6 +338,7 @@ export function EpubReader() {
         setTotal(message.total ?? 1);
         setReady(true);
       } else if (message.type === "selection") {
+        console.log("[epub] selection", (message.text ?? "").slice(0, 40));
         setSelection(message.text?.trim() ? message.text.trim() : null);
       } else if (message.type === "ready") {
         console.log("[epub] rendered");
