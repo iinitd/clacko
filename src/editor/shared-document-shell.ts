@@ -419,14 +419,15 @@ const BRIDGE_SCRIPT = `
 // gesture so pages line up with the screen edges.
 const READER_CSS = `
   html, body { height: 100%; overflow: hidden; }
+  /* Horizontal swiping belongs to the host's tab pager, so the reader never
+     scrolls by touch; pages move only from the tap zones. `overflow: hidden`
+     still allows scripted scrolling and keeps `scrollWidth` reporting every
+     column. */
   #kel-flash {
     height: 100vh;
-    overflow-x: scroll;
+    overflow-x: hidden;
     overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
   }
-  #kel-flash::-webkit-scrollbar { display: none; }
   /* Columns overflow to the right; clipping them here would leave a single
      page. Override the document column (max-width: 820px, centred) so one
      column is exactly one screen wide. */
