@@ -20,7 +20,6 @@ import { useSessionStore } from "../stores/session-store";
 import { useConnectionStore } from "../stores/connection-store";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
-import { PressableRow } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 
