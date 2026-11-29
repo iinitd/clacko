@@ -58,10 +58,11 @@ export const THEME = {
     annotation: dynamic("#fef08a", "#713f12"),
     annotationBorder: dynamic("#eab308", "#facc15"),
     // The signature yellow for "this is the selection": the quoted passage
-    // carried into the composer. It is deliberately not used for row fills —
-    // a large block of it reads as brown in dark mode. Dark mode uses the
-    // page's translucent yellow so it matches the document highlight.
-    selectionFill: dynamic("#fef08a", "rgba(250,204,21,0.48)"),
+    // carried into the composer. Translucent in both appearances so it sits on
+    // the surface instead of covering it; dark mode carries a little more
+    // colour, because the same alpha reads weaker on a dark background. Never
+    // used for row fills — a large block of it reads as brown in dark mode.
+    selectionFill: dynamic("rgba(250,204,21,0.24)", "rgba(250,204,21,0.40)"),
     success: dynamic("#22c55e", "#4ade80"),
     successSoft: dynamic("#ecfdf5", "#052e16"),
     successBorder: dynamic("#86efac", "#166534"),
