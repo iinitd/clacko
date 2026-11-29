@@ -10,7 +10,7 @@ import { createPluginContext } from "../content/plugin-context";
 // All plugin-shaped data is read through the registry + the generic
 // `usePluginInstances` hook.
 
-import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { listPreviewPlugins, type PreviewPlugin, type PreviewInstance } from "../plugins";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
