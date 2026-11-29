@@ -88,7 +88,12 @@ const DEFAULT_MODEL = "gpt-4.1-mini";
 // The transcript may be very long; only a recent slice is sent to the model.
 // The full history stays in the session for the UI.
 const MODEL_CONTEXT_MAX_MESSAGES = 80;
-const MODEL_CONTEXT_MAX_CHARS = 220_000;
+// A character cap assumed Latin text, where four characters is roughly one
+// token. Chinese is closer to one token per character, so a 220k-character
+// window could exceed a 128k context. Budget in estimated tokens instead and
+// leave room for the answer.
+const MODEL_CONTEXT_MAX_TOKENS = 96_000;
+const TOKENS_PER_IMAGE = 1_600;
 
 // Images are the only attachment a model can read directly; anything else is
 // named in the text so the agent can open it with the file tools.
@@ -119,6 +124,53 @@ function userContent(
 }
 
 /**
+ * Rough token estimate without shipping a tokenizer: CJK characters are about
+ * one token each, everything else about four per token. Images are counted at a
+ * flat rate because their payload never needs to be measured byte by byte.
+ */
+function estimateTokens(value: string): number {
+  let wide = 0;
+  let narrow = 0;
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    const isWide =
+      (code >= 0x2e80 && code <= 0x9fff) ||
+      (code >= 0xac00 && code <= 0xd7af) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xff00 && code <= 0xffef);
+    if (isWide) wide += 1;
+    else narrow += 1;
+  }
+  return Math.ceil(wide + narrow / 4);
+}
+
+function estimateMessageTokens(message: ModelMessage): number {
+  if (typeof message.content === "string") return estimateTokens(message.content);
+  let total = 0;
+  for (const part of message.content) {
+    if (part.type === "text") total += estimateTokens(part.text);
+    else if (part.type === "image") total += TOKENS_PER_IMAGE;
+    else if (part.type === "tool-result") total += estimateTokens(JSON.stringify(part.output ?? ""));
+    else total += estimateTokens(JSON.stringify(part));
+  }
+  return total;
+}
+
+/** Tool output is the bulkiest and least useful part of an old turn. */
+function stubbedMessage(message: ModelMessage, note: string): ModelMessage {
+  if (typeof message.content === "string") return message;
+  if (!message.content.some((part) => part.type === "tool-result")) return message;
+  return {
+    ...message,
+    content: message.content.map((part) =>
+      part.type === "tool-result"
+        ? { ...part, output: { type: "text" as const, value: note } }
+        : part,
+    ),
+  } as ModelMessage;
+}
+
+/**
  * The window sent to the model. When it starts trimming, the first user turn is
  * reported back so the caller can restate the brief: dropping it silently made
  * long sessions behave as if the original task had never been given.
@@ -128,13 +180,8 @@ function recentMessages(messages: ModelMessage[]): {
   omitted: number;
   opening: string | null;
 } {
-  const size = (message: ModelMessage) =>
-    typeof message.content === "string"
-      ? message.content.length
-      : JSON.stringify(message.content).length;
-  const all = messages;
   const opening = (() => {
-    const first = all.find((message) => message.role === "user");
+    const first = messages.find((message) => message.role === "user");
     if (!first) return null;
     const text = typeof first.content === "string"
       ? first.content
@@ -145,22 +192,43 @@ function recentMessages(messages: ModelMessage[]): {
     return text.trim().slice(0, 2_000) || null;
   })();
 
-  if (messages.length <= MODEL_CONTEXT_MAX_MESSAGES) {
-    const total = messages.reduce((sum, message) => sum + size(message), 0);
-    if (total <= MODEL_CONTEXT_MAX_CHARS) return { messages, omitted: 0, opening };
+  const total = messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
+  if (messages.length <= MODEL_CONTEXT_MAX_MESSAGES && total <= MODEL_CONTEXT_MAX_TOKENS) {
+    return { messages, omitted: 0, opening };
   }
-  let chars = 0;
+
+  // Walk back from the newest message, then start on a user turn so a tool call
+  // and its result stay together.
   let start = messages.length;
+  let kept = 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
-    chars += size(message);
+    const size = estimateMessageTokens(message);
+    if (messages.length - index > 1 && (kept + size > MODEL_CONTEXT_MAX_TOKENS || messages.length - index > MODEL_CONTEXT_MAX_MESSAGES)) {
+      break;
+    }
+    kept += size;
     start = index;
-    if (messages.length - index >= MODEL_CONTEXT_MAX_MESSAGES || chars >= MODEL_CONTEXT_MAX_CHARS) break;
   }
-  // Start on a user turn so a tool call and its result stay together.
   while (start < messages.length && messages[start]?.role !== "user") start += 1;
   if (start >= messages.length) start = Math.max(0, messages.length - 1);
-  return { messages: messages.slice(start), omitted: start, opening };
+
+  let window = messages.slice(start);
+  let budget = window.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
+
+  // Still over budget (one huge user turn, or a giant tool result): drop the
+  // oldest tool output first, keeping the conversation itself intact.
+  if (budget > MODEL_CONTEXT_MAX_TOKENS) {
+    const stub = "[earlier tool output omitted to save context]";
+    for (let index = 0; index < window.length && budget > MODEL_CONTEXT_MAX_TOKENS; index += 1) {
+      const next = stubbedMessage(window[index]!, stub);
+      if (next === window[index]) continue;
+      budget -= estimateMessageTokens(window[index]!) - estimateMessageTokens(next);
+      window[index] = next;
+    }
+  }
+
+  return { messages: window, omitted: start, opening };
 }
 
 type ModelProtocol = "chat-completions" | "responses" | "messages";
