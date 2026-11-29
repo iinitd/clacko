@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   copyLocalEntry,
   isEbookPath,
+  isPdfPath,
   isTextPath,
   listLocalDirectory,
   makeLocalDirectory,
@@ -80,7 +81,7 @@ export function createLocalTools(options: {
   return {
     read_file: tool({
       description:
-        "Read a text file or an EPUB/MOBI ebook in the local workspace. Ebooks are converted to Markdown. Paths are relative to the workspace root. Large files are read in slices: the result names the total length and the offset to continue from.",
+        "Read a text file, an EPUB/MOBI ebook, or a PDF in the local workspace. Ebooks are converted to Markdown and PDFs to plain text. Paths are relative to the workspace root. Large files are read in slices: the result names the total length and the offset to continue from.",
       inputSchema: zodSchema(
         z.object({
           path: z.string().describe("Workspace-relative file path."),
@@ -95,11 +96,8 @@ export function createLocalTools(options: {
         }),
       ),
       execute: async ({ path, offset, limit }) => {
-        if (/\.pdf$/i.test(path)) {
-          return `${path} is a PDF. It is rendered by the viewer and its text is not readable by these tools, so ask the reader to paste the passage they mean, or to convert the PDF to text first.`;
-        }
-        if (!isTextPath(path) && !isEbookPath(path)) {
-          return `Not a text or ebook file: ${path}. Use list_directory to find the exact name, or move_file to rename a binary file.`;
+        if (!isTextPath(path) && !isEbookPath(path) && !isPdfPath(path)) {
+          return `Not a text, ebook, or PDF file: ${path}. Use list_directory to find the exact name, or move_file to rename a binary file.`;
         }
         const text = await attemptText(
           () => readSearchableText(cwd, path),

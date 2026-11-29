@@ -7,12 +7,13 @@ import {
   readDirectoryAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
-import { toByteArray } from "base64-js";
+import { fromByteArray, toByteArray } from "base64-js";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 import type { BackendDirectory, BackendDirectoryEntry, BackendFile } from "../types";
 import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
 import { APP_DATA_FORMAT, APP_DATA_SCHEMA_VERSION } from "../../storage/schema";
+import { extractPdfText } from "./pdf-text";
 
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git", ".expo", "Pods", "build", "dist", ".next"]);
@@ -23,6 +24,7 @@ const TEXT_EXTENSIONS = new Set([
   "lua", "sh", "bash", "zsh", "sql", "xml", "graphql", "css", "scss", "less",
 ]);
 const EBOOK_EXTENSIONS = new Set(["epub", "ibooks", "mobi", "azw", "azw3", "prc"]);
+const PDF_EXTENSIONS = new Set(["pdf"]);
 const ebookTextCache = new Map<string, string>();
 let ebookCacheChars = 0;
 // A full book can be several megabytes of Markdown. Keep a small, bounded
@@ -327,7 +329,7 @@ export async function walkLocalFiles(
         continue;
       }
       const ext = extension(entry.name);
-      if (TEXT_EXTENSIONS.has(ext) || EBOOK_EXTENSIONS.has(ext)) {
+      if (TEXT_EXTENSIONS.has(ext) || EBOOK_EXTENSIONS.has(ext) || PDF_EXTENSIONS.has(ext)) {
         found.push({ path: entry.path, name: entry.name });
       }
     }
@@ -344,16 +346,20 @@ export function isEbookPath(path: string): boolean {
   return EBOOK_EXTENSIONS.has(extension(path));
 }
 
+export function isPdfPath(path: string): boolean {
+  return PDF_EXTENSIONS.has(extension(path));
+}
+
 /**
  * Text the agent can search: normal text files, plus text extracted from EPUB
  * and MOBI-family ebooks. Ebook conversion is cached by path and file metadata
  * so repeated grep calls do not re-parse the whole book.
  */
-function ebookCacheUri(cwd: string, path: string): string {
+function ebookCacheUri(cwd: string, path: string, folder = "ebooks"): string {
   // Key by workspace-relative location so moving the container does not change
   // the cache key. The cache itself lives outside Documents and is disposable.
   const hash = bytesToHex(sha256(utf8ToBytes(`${localRelativeCwd(cwd)}\u0000${normalizeRelative(path)}`)));
-  return `${appCacheRoot()}/ebooks/${hash}.md`;
+  return `${appCacheRoot()}/${folder}/${hash}.md`;
 }
 
 async function readEbookCache(uri: string, size: number, modifiedAt: string): Promise<string | null> {
@@ -400,14 +406,15 @@ function cacheInMemory(key: string, markdown: string): void {
 
 export async function readSearchableText(cwd: string, path: string): Promise<string> {
   if (isTextPath(path)) return readLocalText(cwd, path);
-  if (!isEbookPath(path)) return "";
+  const pdf = isPdfPath(path);
+  if (!isEbookPath(path) && !pdf) return "";
 
   const file = await readLocalFile(cwd, path);
   const key = `${path}:${file.size}:${file.modifiedAt}`;
   const cached = ebookTextCache.get(key);
   if (cached !== undefined) return cached;
 
-  const cacheUri = ebookCacheUri(cwd, path);
+  const cacheUri = ebookCacheUri(cwd, path, pdf ? "pdfs" : "ebooks");
   const disk = await readEbookCache(cacheUri, file.size, file.modifiedAt).catch(() => null);
   if (disk !== null) {
     cacheInMemory(key, disk);
@@ -415,9 +422,11 @@ export async function readSearchableText(cwd: string, path: string): Promise<str
   }
 
   const ext = extension(path);
-  const markdown = ext === "epub" || ext === "ibooks"
-    ? await (await import("@mdgate/epub")).toMarkdown(file.bytes)
-    : await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
+  const markdown = pdf
+    ? await extractPdfText(fromByteArray(file.bytes))
+    : ext === "epub" || ext === "ibooks"
+      ? await (await import("@mdgate/epub")).toMarkdown(file.bytes)
+      : await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
   await writeEbookCache(cacheUri, file.size, file.modifiedAt, markdown).catch(() => {});
   cacheInMemory(key, markdown);
   return markdown;

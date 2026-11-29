@@ -231,6 +231,35 @@ function recentMessages(messages: ModelMessage[]): {
   return { messages: window, omitted: start, opening };
 }
 
+/**
+ * Some Anthropic-compatible providers stream thinking without a signature but
+ * still demand the block back on the next step. The SDK only replays a
+ * reasoning part that carries `providerOptions.anthropic.signature`, so an
+ * empty one is attached when the provider left it out. Real Anthropic always
+ * signs its thinking, so those blocks are sent untouched.
+ */
+function withThinkingSignatures(messages: ModelMessage[]): ModelMessage[] {
+  let changed = false;
+  const next = messages.map((message) => {
+    if (message.role !== "assistant" || !Array.isArray(message.content)) return message;
+    let touched = false;
+    const content = message.content.map((part) => {
+      if (part.type !== "reasoning") return part;
+      const existing = part.providerOptions?.anthropic as { signature?: unknown } | undefined;
+      if (existing?.signature != null) return part;
+      touched = true;
+      return {
+        ...part,
+        providerOptions: { ...part.providerOptions, anthropic: { ...existing, signature: "" } },
+      };
+    });
+    if (!touched) return message;
+    changed = true;
+    return { ...message, content };
+  });
+  return changed ? next : messages;
+}
+
 type ModelProtocol = "chat-completions" | "responses" | "messages";
 
 interface RawModelEntry {
@@ -841,11 +870,21 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       const providerOptions = anthropic && (thinking || effort)
         ? { anthropic: { ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}) } }
         : undefined;
+      const replayThinking = anthropic !== null && thinking?.type === "enabled";
       const result = streamText({
         model,
         ...(providerOptions ? { providerOptions } : {}),
         system: systemPrompt,
-        messages: window.messages,
+        messages: replayThinking ? withThinkingSignatures(window.messages) : window.messages,
+        ...(replayThinking
+          ? {
+              // The step after a tool call is where unsigned thinking used to
+              // vanish, so it is patched there too.
+              prepareStep: ({ messages }: { messages: ModelMessage[] }) => ({
+                messages: withThinkingSignatures(messages),
+              }),
+            }
+          : {}),
         // Without a ceiling a model can ramble until the provider cuts it off
         // mid-sentence. Chat-completions endpoints (DeepSeek among them) cap
         // max_tokens at 8k, so only the Messages path gets room above its

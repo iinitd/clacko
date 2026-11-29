@@ -54,6 +54,7 @@ import { getPlugin, listPreviewPlugins } from "../../src/plugins";
 import { discoverPluginInstances } from "../../src/plugins/plugin-instance-cache";
 import { measureStartupTrace, noteStartupTrace } from "../../src/utils/startup-trace";
 import { dismissKeyboard } from "../../src/utils/dismiss-keyboard";
+import { PdfTextHost } from "../../src/components/PdfTextHost";
 
 const COMPACT_BREAKPOINT = 576;
 const PHONE_PORTRAIT_MAX_SHORT_SIDE = 700;
@@ -324,6 +325,8 @@ export default function WriterSessionScreen() {
   return (
     <View style={styles.writerContainer}>
       <ToastHost />
+      {/* Offscreen, mounted only while a PDF is being read for the agent. */}
+      <PdfTextHost />
       {isCompact ? <MobileLayout screenWidth={screenWidth} topInset={insets.top} /> : (
         <View style={styles.splitContainer}>
           <View style={styles.filesPane}>
