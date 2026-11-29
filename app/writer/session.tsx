@@ -32,6 +32,7 @@ import { ContentPreview } from "../../src/content/ContentPreview";
 import { DocumentCommentBar } from "../../src/editor/DocumentCommentBar";
 import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
+import { SidebarPreviewSlots } from "../../src/editor/SidebarPreviewSlots";
 import { useLocalFileActions } from "../../src/editor/use-local-file-actions";
 import { useConnectionStore } from "../../src/stores/connection-store";
 import { useSessionStore } from "../../src/stores/session-store";
@@ -979,6 +980,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                         </View>
                       ) : null}
                       <View style={styles.filesBody}>
+                        <SidebarPreviewSlots
+                          onOpened={() => {
+                            closeWorkspaces();
+                            showDocument();
+                          }}
+                        />
                         {filesCwd ? (
                           <DirectoryColumn
                             cwd={filesCwd}
