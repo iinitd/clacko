@@ -10,7 +10,7 @@ import { createPluginContext } from "../content/plugin-context";
 // All plugin-shaped data is read through the registry + the generic
 // `usePluginInstances` hook.
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { listPreviewPlugins, type PreviewPlugin, type PreviewInstance } from "../plugins";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
@@ -32,16 +32,23 @@ export function SidebarPreviewSlots({ onOpened }: Props) {
   // The registry is populated at import time; a plain snapshot is enough —
   // there is no live mutation after startup.
   const plugins = listPreviewPlugins().filter((p) => p.scope !== "file");
+  const [visible, setVisible] = useState(false);
+  const onVisibilityChange = useCallback((hasInstances: boolean) => {
+    setVisible((current) => (current === hasInstances ? current : hasInstances));
+  }, []);
   if (plugins.length === 0) return null;
-  // The heading and the section's spacing are part of the sheet from the first
-  // frame. Waiting for discovery to report an instance made the first open look
-  // different from every later one, and hid the label the user needs to find the
-  // feature at all.
+  // A workspace with no preview shows no heading and no empty block; once one
+  // exists the section keeps the same shape on every later open.
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{t("previews.section")}</Text>
+    <View style={visible ? styles.section : undefined}>
+      {visible ? <Text style={styles.sectionTitle}>{t("previews.section")}</Text> : null}
       {plugins.map((plugin) => (
-        <PluginSlot key={plugin.id} plugin={plugin} onOpened={onOpened} />
+        <PluginSlot
+          key={plugin.id}
+          plugin={plugin}
+          onOpened={onOpened}
+          onVisibilityChange={onVisibilityChange}
+        />
       ))}
     </View>
   );
@@ -83,9 +90,11 @@ function PreviewRow({
 function PluginSlot({
   plugin,
   onOpened,
+  onVisibilityChange,
 }: {
   plugin: PreviewPlugin;
   onOpened?: () => void;
+  onVisibilityChange: (hasInstances: boolean) => void;
 }) {
   const instances = usePluginInstances(plugin.id);
   const activeContent = useContentStore((state) => state.active);
@@ -96,6 +105,9 @@ function PluginSlot({
   // the first open. Keyed by instance key so switching one instance does
   // not visually block another.
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    onVisibilityChange(instances.length > 0);
+  }, [instances.length, onVisibilityChange]);
   if (instances.length === 0 && !plugin.open) {
     // Plugin has no instances yet and no way to open — nothing to render.
     return null;
