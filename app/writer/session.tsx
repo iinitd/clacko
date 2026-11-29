@@ -531,9 +531,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   useEffect(() => {
     if (documentViewToken > 0) showDocument();
   }, [documentViewToken, showDocument]);
-  // A workspace switch only closes the sheet. The reader keeps the tab they
-  // were on; only opening a concrete file moves them back to the file page.
+  // A workspace switch closes the sheet and points the next open at Files: the
+  // reader has just chosen a workspace, so the files in it are what they want
+  // next, not the list they picked from.
   const handleWorkspaceSwitched = useCallback(() => {
+    setNavTab("files");
     closeWorkspaces();
   }, [closeWorkspaces]);
 
