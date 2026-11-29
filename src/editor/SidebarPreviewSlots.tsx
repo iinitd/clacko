@@ -171,6 +171,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 0.7,
     paddingHorizontal: THEME.spacing.md,
+    paddingTop: THEME.spacing.sm,
     paddingBottom: THEME.spacing.xs,
   },
   group: {
@@ -188,7 +189,7 @@ const styles = StyleSheet.create({
   },
   row: {
     marginBottom: THEME.spacing.xs,
-    marginHorizontal: THEME.spacing.xs,
+    marginHorizontal: THEME.spacing.md,
     borderRadius: 11,
     backgroundColor: THEME.colors.background,
     borderWidth: 1,
