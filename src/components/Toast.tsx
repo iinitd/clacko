@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   pill: {
-    maxWidth: 320,
+    maxWidth: "90%",
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm,
     borderRadius: 999,
