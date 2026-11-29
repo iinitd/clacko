@@ -583,6 +583,8 @@ const READER_SCRIPT = `
 
     relayout();
     window.addEventListener('resize', relayout);
+    // Images change the height of their block once they decode.
+    window.addEventListener('load', relayout);
     // Late font/image metrics change how much fits on a page.
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(relayout);
