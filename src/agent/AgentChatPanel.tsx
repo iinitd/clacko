@@ -332,8 +332,10 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const isStreaming = useSessionStore((state) => state.isStreaming);
   const agentStatus = useSessionStore((state) => state.agentStatus);
   // Cross-session status: the catalog keeps this current in the background.
-  // Finished sessions only feed the Workspaces icon dot, not a per-row label.
+  // Running sessions swap the row glyph for a spinner; a finished one leaves a
+  // dot on that row until the session is opened.
   const runningSessions = useAgentActivityStore((state) => state.running);
+  const completedSessions = useAgentActivityStore((state) => state.completedAt);
   const cwd = useSessionStore((state) => state.cwd);
   const workspaceId = useSessionStore((state) => state.workspaceId);
   const provider = useSessionStore((state) => state.provider);
@@ -770,6 +772,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                   const title = agent.title?.trim() || t("chat.untitledSession");
                   const activityKey = agentActivityKey(connectionId, agent.id);
                   const running = agent.status === "running" || Boolean(runningSessions[activityKey]);
+                  // A finished turn the reader has not opened yet. The active
+                  // session clears its mark on view, so it never shows one.
+                  const unread = !running && !active && Boolean(completedSessions[activityKey]);
                   return (
                     <TouchableOpacity
                       key={catalogItemKey(connectionId, `session:${agent.id}`)}
@@ -793,10 +798,14 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                         {running ? (
                           <RingSpinner size={14} color={THEME.colors.primary} />
                         ) : (
-                          <View style={[
-                            styles.switcherDot,
-                            active ? styles.switcherDotActive : styles.switcherDotIdle,
-                          ]} />
+                          <View style={styles.switcherGlyph}>
+                            <Icon
+                              name="chat"
+                              size={15}
+                              color={active ? THEME.colors.text : THEME.colors.textMuted}
+                            />
+                            {unread ? <View style={styles.switcherUnread} /> : null}
+                          </View>
                         )}
                       </View>
                       <View style={styles.switcherRowBody}>
@@ -1019,16 +1028,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  switcherDot: {
+  switcherGlyph: {
+    width: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  switcherUnread: {
+    position: "absolute",
+    top: 0,
+    right: 0,
     width: 6,
     height: 6,
     borderRadius: 3,
-  },
-  switcherDotActive: {
     backgroundColor: THEME.colors.success,
-  },
-  switcherDotIdle: {
-    backgroundColor: THEME.colors.border,
   },
   switcherLoadingText: {
     fontSize: 15,
