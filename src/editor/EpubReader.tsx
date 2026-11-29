@@ -52,18 +52,37 @@ const PAGE_HTML = `<!DOCTYPE html>
       }
 
       var rendition = null;
+      var pendingDark = false;
+
+      window.addEventListener("error", function (event) {
+        post({ type: "error", message: "script: " + (event && event.message ? event.message : "unknown") });
+      });
+      window.addEventListener("unhandledrejection", function (event) {
+        var reason = event && event.reason;
+        post({ type: "error", message: "rejected: " + (reason && reason.message ? reason.message : String(reason)) });
+      });
 
       window.kelApplyTheme = function (dark) {
+        pendingDark = dark;
         document.body.style.background = dark ? "#17171a" : "#fafafa";
-        if (!rendition) return;
-        rendition.themes.override("color", dark ? "#e4e4e7" : "#18181b", true);
-        rendition.themes.override("background", dark ? "#17171a" : "#fafafa", true);
+        // epub.js only has a manager once the first display has resolved.
+        if (!rendition || !rendition.manager) return;
+        try {
+          rendition.themes.override("color", dark ? "#e4e4e7" : "#18181b", true);
+          rendition.themes.override("background", dark ? "#17171a" : "#fafafa", true);
+        } catch (error) {
+          post({ type: "error", message: "theme: " + (error && error.message ? error.message : error) });
+        }
       };
 
       window.kelTurn = function (delta) {
-        if (!rendition) return;
-        if (delta > 0) rendition.next();
-        else rendition.prev();
+        if (!rendition || !rendition.manager) return;
+        try {
+          if (delta > 0) rendition.next();
+          else rendition.prev();
+        } catch (error) {
+          post({ type: "error", message: "turn: " + (error && error.message ? error.message : error) });
+        }
       };
 
       window.kelClearSelection = function () {
@@ -85,8 +104,12 @@ const PAGE_HTML = `<!DOCTYPE html>
           flow: "paginated",
           spread: "none",
         });
-        rendition.display();
-        post({ type: "ready" });
+        rendition.display().then(function () {
+          post({ type: "ready" });
+          window.kelApplyTheme(pendingDark);
+        }).catch(function (error) {
+          post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
+        });
 
         rendition.on("relocated", function (location) {
           var displayed = (location && location.start && location.start.displayed) || {};

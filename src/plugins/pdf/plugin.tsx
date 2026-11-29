@@ -80,6 +80,7 @@ function PdfRenderer() {
       allowFileAccessFromFileURLs
       allowUniversalAccessFromFileURLs
       setBuiltInZoomControls
+      allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
     />
   );
 }
