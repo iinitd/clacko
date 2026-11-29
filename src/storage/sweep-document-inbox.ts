@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
+import { useIntakeTraceStore } from "../stores/intake-trace-store";
 import { appWorkspaceRoot } from "./app-paths";
 import { documentInboxUri, importDocumentInbox } from "./document-inbox";
 
@@ -17,7 +18,9 @@ let inFlight: Promise<void> | null = null;
 
 // TEMP: narrow down where the open stops; remove once it works.
 function intakeDebug(message: string): void {
-  if (__DEV__) console.log(`[intake] ${message}`);
+  if (!__DEV__) return;
+  console.log(`[intake] ${message}`);
+  useIntakeTraceStore.getState().push(message);
 }
 
 function refreshFiles(): void {
