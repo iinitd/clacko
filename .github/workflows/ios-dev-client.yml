@@ -58,6 +58,8 @@ jobs:
       - name: Build dev client IPA
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # Tag pushes have no `inputs`, so the message must have a fallback.
+          BUILD_MESSAGE: ${{ inputs.message || 'Dev client build' }}
         run: |
           mkdir -p build
           set +e
@@ -66,7 +68,7 @@ jobs:
             --platform ios \
             --profile development \
             --non-interactive \
-            --message "${{ inputs.message }}" \
+            --message "$BUILD_MESSAGE" \
             --output build/ClackoDev.ipa 2>&1 | tee build/dev-build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
