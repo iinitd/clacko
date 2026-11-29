@@ -62,7 +62,7 @@ export const THEME = {
     // the surface instead of covering it; dark mode carries a little more
     // colour, because the same alpha reads weaker on a dark background. Never
     // used for row fills — a large block of it reads as brown in dark mode.
-    selectionFill: dynamic("rgba(250,204,21,0.24)", "rgba(250,204,21,0.40)"),
+    selectionFill: dynamic("rgba(250,204,21,0.14)", "rgba(250,204,21,0.26)"),
     success: dynamic("#22c55e", "#4ade80"),
     successSoft: dynamic("#ecfdf5", "#052e16"),
     successBorder: dynamic("#86efac", "#166534"),
