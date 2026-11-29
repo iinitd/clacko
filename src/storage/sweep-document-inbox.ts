@@ -23,15 +23,27 @@ function intakeDebug(message: string): void {
   useIntakeTraceStore.getState().push(message);
 }
 
+/**
+ * The workspace cwd is the app's own Documents directory only for the built-in
+ * Local backend. `connection.mode` cannot be used here: it is the mode currently
+ * selected in the connection form, not the active connection.
+ */
+function localWorkspaceCwd(): string | null {
+  const cwd = useFilesStore.getState().cwd;
+  if (!cwd) return null;
+  const root = appWorkspaceRoot().replace(/\/+$/, "");
+  const normalized = cwd.replace(/\/+$/, "");
+  return normalized === root || normalized.startsWith(`${root}/`) ? cwd : null;
+}
+
 function refreshFiles(): void {
   // Only the Local backend reads this file tree; a remote workspace would just
   // re-fetch an unrelated directory.
-  if (useConnectionStore.getState().mode === "local") {
-    const files = useFilesStore.getState();
-    void files.refreshVisibleDirectories();
-    // An open file sheet keeps its own list; this tells it to re-read.
-    files.bumpRefreshSignal();
-  }
+  if (!localWorkspaceCwd()) return;
+  const files = useFilesStore.getState();
+  void files.refreshVisibleDirectories();
+  // An open file sheet keeps its own list; this tells it to re-read.
+  files.bumpRefreshSignal();
 }
 
 function announce(count: number): void {
@@ -80,8 +92,7 @@ let pendingUnsubscribers: Array<() => void> = [];
 
 function workspaceReady(): boolean {
   const connection = useConnectionStore.getState();
-  const files = useFilesStore.getState();
-  return connection.mode === "local" && Boolean(connection.client) && Boolean(files.cwd);
+  return Boolean(connection.client) && Boolean(localWorkspaceCwd());
 }
 
 function clearPending(): void {
@@ -120,9 +131,7 @@ function queueOpen(path: string): void {
   ];
   pendingExpiry = setTimeout(() => {
     if (!pendingPath) return;
-    intakeDebug(
-      `timeout mode=${useConnectionStore.getState().mode} cwd=${useFilesStore.getState().cwd ?? "none"}`,
-    );
+    intakeDebug(`timeout cwd=${useFilesStore.getState().cwd ?? "none"}`);
     clearPending();
   }, 30_000);
 }
@@ -175,7 +184,7 @@ export async function openLastImportedDocument(): Promise<void> {
     return;
   }
   intakeDebug(
-    `resolved ${path} ready=${workspaceReady()} mode=${useConnectionStore.getState().mode} cwd=${useFilesStore.getState().cwd ?? "none"}`,
+    `resolved ${path} ready=${workspaceReady()} cwd=${useFilesStore.getState().cwd ?? "none"}`,
   );
   queueOpen(path);
 }
