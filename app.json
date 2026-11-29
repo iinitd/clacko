@@ -17,7 +17,7 @@
         },
         "NSLocalNetworkUsageDescription": "Clacko connects to agent servers running on your computer or local network, such as Paseo, OpenClaw, and OpenCode.",
         "UIFileSharingEnabled": true,
-        "LSSupportsOpeningDocumentsInPlace": true,
+        "LSSupportsOpeningDocumentsInPlace": false,
         "CFBundleDocumentTypes": [
           {
             "CFBundleTypeName": "Markdown Document",
