@@ -1,23 +1,11 @@
-import { readAsStringAsync, readDirectoryAsync, writeAsStringAsync } from "expo-file-system/legacy";
+import { readDirectoryAsync } from "expo-file-system/legacy";
 import { showToast } from "../components/Toast";
 import { t } from "../i18n";
-import { appWorkspaceRoot } from "./app-paths";
 import { useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
 import { documentInboxUri, importDocumentInbox } from "./document-inbox";
 
 let inFlight: Promise<void> | null = null;
-
-/** Shared with the native intake, visible in the Files app for diagnosis. */
-async function intakeLog(message: string): Promise<void> {
-  try {
-    const uri = `${appWorkspaceRoot()}/intake-log.txt`;
-    const existing = await readAsStringAsync(uri).catch(() => "");
-    await writeAsStringAsync(uri, `${existing}${new Date().toISOString()} [js] ${message}\n`);
-  } catch {
-    // Diagnostics must never break an import.
-  }
-}
 
 function refreshFiles(): void {
   // Only the Local backend reads this file tree; a remote workspace would just
@@ -70,8 +58,7 @@ export function sweepDocumentInbox(): Promise<void> {
  * valid, because that grant cannot survive the trip through JS. Nothing is left
  * to read here, so just refresh the tree and sweep anything the system staged.
  */
-export async function receiveDocumentUrl(url: string): Promise<void> {
-  await intakeLog(`url ${url}`);
+export async function receiveDocumentUrl(): Promise<void> {
   refreshFiles();
   await sweepDocumentInbox();
 }
