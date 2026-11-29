@@ -95,7 +95,11 @@ interface EditorStore {
   // is opened — display-only, no per-change confirm.
   changedBlockSigs: string[];
   applyNativeAssetPatch: ((patch: DocumentAssetPatch) => void | Promise<void>) | null;
+  // Bumped when a document was opened from outside the app, so the writer can
+  // bring the document page to the front instead of leaving the reader on chat.
+  documentViewToken: number;
 
+  showDocumentView: () => void;
   setContent: (html: string) => void;
   resetDocument: () => void;
   showEmptyDocument: () => void;
@@ -126,6 +130,7 @@ export const useEditorStore = create<EditorStore>()(
     content: "<h1>Untitled Document</h1><p>Start writing, or ask the AI to help you draft something.</p>",
     annotations: new Map(),
     documentPath: null,
+    documentViewToken: 0,
     documentTitle: null,
     externalContentVersion: 0,
     mode: "preview",
@@ -163,6 +168,8 @@ export const useEditorStore = create<EditorStore>()(
         content: EMPTY_DOCUMENT_HTML,
         externalContentVersion: state.externalContentVersion + 1,
       })),
+
+    showDocumentView: () => set((state) => ({ documentViewToken: state.documentViewToken + 1 })),
 
     openDocument: (path, title, html, editable = true) =>
       set((state) => ({

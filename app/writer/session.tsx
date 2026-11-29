@@ -500,6 +500,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     dismissKeyboard();
     goToPage(0);
   }, [goToPage]);
+  // A document handed over by another app opens itself; bring the document page
+  // forward so the reader sees what they just opened.
+  const documentViewToken = useEditorStore((state) => state.documentViewToken);
+  useEffect(() => {
+    if (documentViewToken > 0) showDocument();
+  }, [documentViewToken, showDocument]);
   // A workspace switch only closes the sheet. The reader keeps the tab they
   // were on; only opening a concrete file moves them back to the file page.
   const handleWorkspaceSwitched = useCallback(() => {

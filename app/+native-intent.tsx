@@ -13,7 +13,7 @@ export function redirectSystemPath({
   initial: boolean;
 }): string | null {
   if (/^(file|content|assets-library|ph):/i.test(path)) {
-    void handleOpenedDocument();
+    void handleOpenedDocument(path);
     return null;
   }
   return path;
