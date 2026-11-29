@@ -478,30 +478,31 @@ const READER_SCRIPT = `
     label.id = 'kel-reader-page';
     document.body.appendChild(label);
 
-    // Track the page as an integer instead of reading scrollLeft: a smooth
-    // scroll can be interrupted mid-flight, and rounding a half-scrolled offset
-    // lands between two columns.
+    // Track the page as an integer instead of reading scrollLeft: a scroll can
+    // be interrupted mid-flight, and rounding a half-scrolled offset lands
+    // between two columns.
     var page = 0;
+    var pageWidth = 0;
+    var pageCount = 1;
 
-    function width() {
-      return flash.clientWidth || window.innerWidth;
-    }
-
-    function total() {
-      return Math.max(1, Math.round(flash.scrollWidth / width()));
+    // Reading scrollWidth forces a layout of the whole column flow, so measure
+    // once per size change instead of on every tap.
+    function measure() {
+      pageWidth = flash.clientWidth || window.innerWidth;
+      pageCount = Math.max(1, Math.round(flash.scrollWidth / pageWidth));
     }
 
     function paint() {
-      label.textContent = (page + 1) + ' / ' + total();
+      label.textContent = (page + 1) + ' / ' + pageCount;
     }
 
     function goTo(next) {
-      page = Math.min(total() - 1, Math.max(0, next));
-      flash.scrollLeft = page * width();
+      page = Math.min(pageCount - 1, Math.max(0, next));
+      flash.scrollLeft = page * pageWidth;
       paint();
     }
 
-    function zone(id, delta) {
+    function bind(id, delta) {
       var el = document.createElement('div');
       el.id = id;
       el.className = 'kel-reader-zone';
@@ -512,22 +513,34 @@ const READER_SCRIPT = `
           event.stopPropagation();
         }
         var now = Date.now();
-        if (now - last < 250) return;
+        // The same tap can arrive as pointerup and again as click.
+        if (now - last < 120) return;
         last = now;
         goTo(page + delta);
       }
-      el.addEventListener('touchend', turn, { passive: false });
-      el.addEventListener('click', turn);
+      if (window.PointerEvent) {
+        el.addEventListener('pointerup', turn);
+      } else {
+        el.addEventListener('touchend', turn, { passive: false });
+        el.addEventListener('click', turn);
+      }
       document.body.appendChild(el);
     }
 
-    zone('kel-reader-prev', -1);
-    zone('kel-reader-next', 1);
+    bind('kel-reader-prev', -1);
+    bind('kel-reader-next', 1);
 
-    window.addEventListener('resize', function () {
+    function reset() {
+      measure();
       goTo(page);
-    });
+    }
+
+    // Fonts and images settle after first paint, which changes the flow width.
+    measure();
     paint();
+    requestAnimationFrame(reset);
+    setTimeout(reset, 400);
+    window.addEventListener('resize', reset);
   })();
 `;
 
