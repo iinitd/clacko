@@ -10,6 +10,7 @@ import { flushDocumentCache } from "../src/stores/document-cache-store";
 import { flushFilesPreview } from "../src/stores/files-store";
 import { flushPersistedState } from "../src/stores/persist-storage";
 import { flushTranscriptCache } from "../src/stores/transcript-cache-store";
+import { sweepDocumentInbox } from "../src/storage/sweep-document-inbox";
 import { THEME } from "../src/styles/theme";
 
 /**
@@ -203,6 +204,14 @@ function installMobileOverscrollGuard(): () => void {
 }
 
 export default function RootLayout() {
+  // iOS hands documents opened from other apps to `Documents/Inbox`. Move them
+  // into the workspace before the file tree loads, so the document the user
+  // just tapped is already there.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    void sweepDocumentInbox();
+  }, []);
+
   useEffect(() => {
     injectGlobalStyles();
     return installMobileOverscrollGuard();
@@ -227,6 +236,9 @@ export default function RootLayout() {
   useEffect(() => {
     if (Platform.OS === "web") return;
     const subscription = AppState.addEventListener("change", (state) => {
+      // Opening a document from another app foregrounds Clacko, so this is also
+      // when staged files land in the workspace.
+      if (state === "active") void sweepDocumentInbox();
       // Config writes are debounced; persist the last edit before iOS can
       // suspend the app.
       if (state !== "active") {

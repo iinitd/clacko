@@ -37,6 +37,7 @@ import { useSessionStore } from "../../src/stores/session-store";
 import { useAgentActivityStore } from "../../src/stores/agent-activity-store";
 import { useWriterOpeningStore } from "../../src/stores/writer-opening-store";
 import { restoreCachedDocument } from "../../src/stores/document-cache-store";
+import { sweepDocumentInbox } from "../../src/storage/sweep-document-inbox";
 import { useI18n } from "../../src/i18n";
 import { normalizeWorkspaceCwd } from "../../src/stores/workspace-session-key";
 import { useEditorStore } from "../../src/stores/editor-store";
@@ -420,6 +421,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
 
   const openFiles = useCallback(() => {
     dismissKeyboard();
+    // A document opened from another app may have landed since the last sweep.
+    void sweepDocumentInbox();
     // While reconnecting the cached tree only covers folders that were expanded
     // last time, so start at its root instead of an uncached subfolder.
     setFilesFolder(

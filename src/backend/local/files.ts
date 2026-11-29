@@ -150,7 +150,13 @@ export async function listLocalDirectory(cwd: string, path: string): Promise<Bac
     throw new Error("This folder is outside the app's local storage.");
   }
   const uri = resolveLocalPath(cwd, path);
-  const names = await readDirectoryAsync(uri);
+  // `Documents/Inbox` is where iOS stages documents opened from other apps.
+  // They are moved into the workspace on launch, so the staging folder must not
+  // show up as a user file.
+  const atWorkspaceRoot = uri.replace(/\/+$/, "") === localSandboxRoot();
+  const names = (await readDirectoryAsync(uri)).filter(
+    (name) => !(atWorkspaceRoot && name === "Inbox"),
+  );
   const entries: BackendDirectoryEntry[] = await Promise.all(
     names.map(async (name) => {
       const childUri = `${uri.replace(/\/+$/, "")}/${name}`;
