@@ -188,6 +188,7 @@ const styles = StyleSheet.create({
   },
   row: {
     marginBottom: THEME.spacing.xs,
+    marginHorizontal: THEME.spacing.xs,
     borderRadius: 11,
     backgroundColor: THEME.colors.background,
     borderWidth: 1,

@@ -134,7 +134,7 @@ export function DirectoryColumn({
         scale={false}
         accessibilityLabel={atRoot ? title : t("files.upOneFolder")}
       >
-        <View style={styles.headerInner}>
+        <View style={[styles.headerInner, !atRoot && styles.headerInnerNested]}>
           <View style={[styles.back, atRoot && styles.backHidden]}>
             <Icon name="chevron-right" size={15} color={THEME.colors.textSecondary} />
           </View>
@@ -217,15 +217,23 @@ const styles = StyleSheet.create({
   },
   // The whole header row is the touch target for going up one folder; the
   // arrow is only the visual affordance.
+  // One left inset for the sheet: the title, the folder icons, the preview rows
+  // and the preview cards all start at the same place.
   headerInner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: THEME.spacing.xs,
     minHeight: 44,
-    paddingHorizontal: THEME.spacing.sm,
+    paddingLeft: THEME.spacing.md,
+    paddingRight: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm,
   },
+  // Room for the back arrow, which is positioned absolutely.
+  headerInnerNested: {
+    paddingLeft: THEME.spacing.md + 30,
+  },
   back: {
+    position: "absolute",
+    left: THEME.spacing.sm,
     width: 26,
     height: 26,
     alignItems: "center",
