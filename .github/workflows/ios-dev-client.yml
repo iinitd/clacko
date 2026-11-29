@@ -79,6 +79,26 @@ jobs:
           fi
           exit "$status"
 
+      - name: Publish failure log
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p build/pages
+          if [ -f build/dev-build.log ]; then
+            tail -n 300 build/dev-build.log > build/pages/dev-error.txt
+          else
+            echo "no build log" > build/pages/dev-error.txt
+          fi
+          cd build/pages
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b ci-logs
+          git add dev-error.txt
+          git commit -q -m "CI error ${GITHUB_RUN_NUMBER}"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs
+
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
