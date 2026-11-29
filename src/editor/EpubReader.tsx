@@ -280,7 +280,8 @@ export function EpubReader() {
   const [selection, setSelection] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [toc, setToc] = useState<Array<{ label: string; href: string; level: number }>>([]);
-  const [tocOpen, setTocOpen] = useState(false);
+  const tocOpen = useEditorStore((state) => state.tocOpen);
+  const setTocOpen = useEditorStore((state) => state.setTocOpen);
   const title = useEditorStore((state) => state.documentTitle);
 
   // DocumentToc works on flat headings with an index; the book's navigation is

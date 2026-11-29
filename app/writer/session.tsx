@@ -411,6 +411,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const [page, setPage] = useState(0);
   // The conversation's session list dims the dock that lives outside the panel.
   const [chatSwitcherOpen, setChatSwitcherOpen] = useState(false);
+  // The outline lives inside the document view; the composer sits outside it, so
+  // this screen dims the composer to match.
+  const outlineOpen = useEditorStore((state) => state.tocOpen);
+  const setOutlineOpen = useEditorStore((state) => state.setTocOpen);
   const chatSwitcherControl = useRef<(() => void) | null>(null);
   const pageX = useRef(new Animated.Value(0)).current;
   const tabPillX = pageX.interpolate({
@@ -735,6 +739,16 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             ]}
           >
             <ChatInput variant="embedded" />
+            {outlineOpen ? (
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setOutlineOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.closeOutline")}
+              >
+                <View style={styles.dockScrim} />
+              </Pressable>
+            ) : null}
             {chatSwitcherOpen ? (
               <Pressable
                 style={StyleSheet.absoluteFill}
