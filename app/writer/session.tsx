@@ -398,6 +398,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const openDocumentPath = useEditorStore((state) => state.documentPath);
   const localBackend = useConnectionStore((state) => state.client?.kind === "local");
   const [filesRefreshToken, setFilesRefreshToken] = useState(0);
+  // Imports from outside the app bump this so the open file sheet re-lists.
+  const filesRefreshSignal = useFilesStore((state) => state.refreshSignal);
   const fileActions = useLocalFileActions({
     cwd: filesCwd,
     onChanged: () => setFilesRefreshToken((token) => token + 1),
@@ -659,9 +661,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             setSettingsOpen(true);
           }}
           haptic="light"
-          accessibilityLabel={t("common.settings")}
+          accessibilityLabel={t("common.me")}
         >
-          <Icon name="rows" size={19} color={THEME.colors.textSecondary} />
+          <Icon name="user" size={19} color={THEME.colors.textSecondary} />
         </PressableRow>
       </View>
 
@@ -941,7 +943,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                             path={filesFolder}
                             cachedEntries={cachedFiles}
                             activePath={openDocumentPath}
-                            refreshToken={filesRefreshToken}
+                            refreshToken={filesRefreshToken + filesRefreshSignal}
                             canManage={fileActions.canManage}
                             onEntryLongPress={fileActions.openMenu}
                             dialogs={fileActions.dialogs}

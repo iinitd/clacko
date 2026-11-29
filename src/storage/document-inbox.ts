@@ -84,11 +84,21 @@ export function importDocumentInbox(): Promise<number> {
  * when the URL already points inside the workspace there is nothing to do,
  * because the Inbox sweep covers it.
  */
+/**
+ * iOS reports the container as `/private/var/...` while expo-file-system calls
+ * it `/var/...`. Both point at the same file; comparing the raw strings would
+ * treat a document that already lives in the workspace as external.
+ */
+function canonicalPath(path: string): string {
+  return path.replace(/^\/private(?=\/var\/)/, "").replace(/\/+$/, "");
+}
+
 export async function importDocumentUrl(url: string): Promise<number> {
   if (!/^file:/i.test(url)) return 0;
   const root = appWorkspaceRoot();
-  const path = decodeURIComponent(url.replace(/^file:\/\//i, "")).replace(/\/+$/, "");
-  if (!path || path === root || path.startsWith(`${root}/`)) return 0;
+  const workspace = canonicalPath(root);
+  const path = canonicalPath(decodeURIComponent(url.replace(/^file:\/\//i, "")));
+  if (!path || path === workspace || path.startsWith(`${workspace}/`)) return 0;
 
   const name = path.split("/").pop() || "document";
   const used = new Set(await readDirectoryAsync(root).catch(() => [] as string[]));

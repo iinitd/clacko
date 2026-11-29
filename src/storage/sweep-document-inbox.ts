@@ -23,7 +23,10 @@ function refreshFiles(): void {
   // Only the Local backend reads this file tree; a remote workspace would just
   // re-fetch an unrelated directory.
   if (useConnectionStore.getState().mode === "local") {
-    void useFilesStore.getState().refreshVisibleDirectories();
+    const files = useFilesStore.getState();
+    void files.refreshVisibleDirectories();
+    // An open file sheet keeps its own list; this tells it to re-read.
+    files.bumpRefreshSignal();
   }
 }
 

@@ -32,7 +32,11 @@ interface FilesStore {
   previewCwd: string | null;
   previewRoot: FileNode[];
   previewConnectionId: string | null;
+  // Bumped when something outside the file sheet changes the workspace (a
+  // document imported from another app), so an open sheet re-lists itself.
+  refreshSignal: number;
 
+  bumpRefreshSignal: () => void;
   loadRoot: (cwd: string) => Promise<void>;
   toggleDirectory: (path: string) => Promise<void>;
   refreshVisibleDirectories: () => Promise<void>;
@@ -144,6 +148,9 @@ export const useFilesStore = create<FilesStore>()((set, get) => ({
   previewCwd: null,
   previewRoot: [],
   previewConnectionId: null,
+  refreshSignal: 0,
+
+  bumpRefreshSignal: () => set((state) => ({ refreshSignal: state.refreshSignal + 1 })),
 
   loadRoot: async (cwd: string) => {
     const generation = ++filesGeneration;
