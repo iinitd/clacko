@@ -36,7 +36,8 @@ export type IconName =
   | "list"
   | "sliders"
   | "rows"
-  | "archive";
+  | "archive"
+  | "user";
 
 interface IconProps {
   name: IconName;
@@ -185,6 +186,14 @@ export function Icon({
           <Polyline points="21 8 21 21 3 21 3 8" {...common} />
           <Rect x="1" y="3" width="22" height="5" rx="1" {...common} />
           <Line x1="10" y1="12" x2="14" y2="12" {...common} />
+        </>
+      ) : null}
+      {name === "user" ? (
+        <>
+          {/* Closed at the shoulders' base: an open arc left the glyph looking
+              cut off at the bottom. */}
+          <Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2z" {...common} />
+          <Circle cx="12" cy="7" r="4" {...common} />
         </>
       ) : null}
       {name === "rows" ? (
