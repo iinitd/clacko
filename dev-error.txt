@@ -1,0 +1,52 @@
+npm warn exec The following package was not found and will be installed: eas-cli@27.11.0
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+npm warn deprecated rimraf@2.4.5: Rimraf versions prior to v4 are no longer supported
+npm warn deprecated glob@6.0.4: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+npm warn deprecated http-call@5.3.0: Renamed to @heroku/http-call — please install @heroku/http-call instead.
+npm warn deprecated uuid@7.0.3: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
+npm warn deprecated uuid@8.3.2: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
+npm warn deprecated uuid@8.3.2: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
+npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+Resolved "development" environment for the build. Learn more: https://docs.expo.dev/eas/environment-variables/#setting-the-environment-for-your-builds
+No environment variables with visibility "Plain text" and "Sensitive" found for the "development" environment on EAS.
+Environment variables loaded from the "development" build profile "env" configuration: APP_VARIANT.
+
+- Incrementing buildNumber from 6 to 7.
+✔ Incremented buildNumber from 6 to 7.
+✔ Using remote iOS credentials (Expo server)
+
+Distribution Certificate is not validated for non-interactive builds.
+Skipping Provisioning Profile validation on Apple Servers because we aren't authenticated.
+
+Project Credentials Configuration
+
+Project                   @iinitd/writer
+Bundle Identifier         lol.milio.puff.dev
+                          
+Ad Hoc Configuration      
+                          
+Distribution Certificate  
+Serial Number             254F323492DE8293C605057278976EC8
+Expiration Date           Sat, 06 Nov 2027 17:36:43 UTC
+Apple Team                CH854588A4 (Kedun Mao (Individual))
+Updated                   22 days ago
+                          
+Provisioning Profile      
+Developer Portal ID       RWB58XAKN2
+Status                    active
+Expiration                Sat, 06 Nov 2027 17:36:43 UTC
+Apple Team                CH854588A4 (Kedun Mao (Individual))
+Provisioned devices       - iPhone (UDID: 00008160-000D785401A80036)
+                          - iPhone (UDID: 00008120-00166C4E26A0C01E)
+                          - iPhone (UDID: 00008160-001A20D808434036)
+Updated                   12 days ago
+                          
+All credentials are ready to build @iinitd/writer (lol.milio.puff.dev)
+
+- Computing project fingerprint
+⌛️ Computing the project fingerprint is taking longer than expected...
+⏩ To skip this step, set the environment variable: EAS_SKIP_AUTO_FINGERPRINT=1
+✔ Computed project fingerprint
+"message" is not allowed to be empty
+    Error: build command failed.
