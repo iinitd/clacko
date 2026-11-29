@@ -78,7 +78,7 @@ function PreviewRow({
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
-      style={[styles.row, active && styles.rowActive]}
+      style={[styles.row, active && styles.rowActive, pressed && styles.rowPressed]}
       onPress={onPress}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
@@ -87,7 +87,7 @@ function PreviewRow({
     >
       <View style={styles.inner}>
         <View style={styles.iconBadge}>{leading}</View>
-        <Text style={[styles.label, pressed && styles.labelPressed]} numberOfLines={1}>
+        <Text style={styles.label} numberOfLines={1}>
           {label}
         </Text>
       </View>
@@ -217,6 +217,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.border,
   },
+  rowPressed: {
+    backgroundColor: THEME.colors.surface,
+  },
   rowActive: {
     backgroundColor: THEME.colors.surface,
     borderColor: THEME.colors.border,
@@ -240,9 +243,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: THEME.colors.surface,
-  },
-  labelPressed: {
-    color: THEME.colors.textMuted,
   },
   label: {
     fontSize: 15,
