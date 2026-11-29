@@ -73,30 +73,21 @@ const PAGE_HTML = `<!DOCTYPE html>
       };
 
       window.kelBookDone = function () {
-        post({ type: "debug", message: "chunks " + chunks.length });
         try {
           var binary = atob(chunks.join(""));
           chunks = [];
-          post({ type: "debug", message: "decoded " + binary.length });
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           // Hand epub.js the buffer directly: a blob URL cannot be fetched from a
           // file:// page (null origin), which left the book "opening" forever.
-          post({ type: "debug", message: "bytes " + bytes.length });
           start(bytes.buffer);
         } catch (error) {
-          post({ type: "debug", message: "blob error " + (error && error.message ? error.message : error) });
         }
       };
 
       function start(input) {
-        post({ type: "debug", message: "start" });
-        setTimeout(function () {
-          post({ type: "debug", message: "watchdog rendition=" + Boolean(rendition) });
-        }, 4000);
         try {
           var book = ePub(input);
-          post({ type: "debug", message: "book created" });
           rendition = book.renderTo("viewer", {
             width: "100%",
             height: "100%",
@@ -120,43 +111,8 @@ const PAGE_HTML = `<!DOCTYPE html>
             });
           });
 
-          rendition.on("selected", function (cfiRange, contents) {
-            try {
-              var selection = contents && contents.window ? contents.window.getSelection() : null;
-              var text = selection ? String(selection).trim() : "";
-              post({ type: "debug", message: "selected " + text.length });
-              if (text) post({ type: "selection", text: text.slice(0, 600) });
-            } catch (error) {
-              post({ type: "debug", message: "select error " + error });
-            }
-          });
-
-          // Fallback: hook every iframe epub.js renders and report the length
-          // even when nothing is selected, so a missing event is visible.
-          function hookViews() {
-            var list = rendition ? rendition.getContents() : null;
-            if (!list) return;
-            var views = Array.isArray(list) ? list : [list];
-            views.forEach(function (contents) {
-              if (!contents || !contents.window) return;
-              var doc = contents.window.document;
-              if (!doc || doc.__kelHooked) return;
-              doc.__kelHooked = true;
-              var last = -1;
-              doc.addEventListener("selectionchange", function () {
-                var selection = contents.window.getSelection();
-                var text = selection ? String(selection).trim() : "";
-                if (text.length !== last) {
-                  last = text.length;
-                  post({ type: "debug", message: "selchange " + text.length });
-                }
-                if (text) post({ type: "selection", text: text.slice(0, 600) });
-              });
-            });
-          }
-
-          rendition.on("rendered", hookViews);
-          rendition.on("relocated", hookViews);
+          // epub.js renders each spine item into its own iframe; the polling
+          // loop below reads the selection from whichever one is current.
 
           // Events inside the iframes proved unreliable, so also sample the
           // selection: one cheap read every 400ms while a book is open.
@@ -272,7 +228,6 @@ export function EpubReader() {
     setError(null);
     setReady(false);
 
-    console.log("[epub] reading", { path });
     void (async () => {
       const file = await client.readFile(cwd, path);
       const raw = await bytesToBase64(file.bytes);
@@ -294,11 +249,9 @@ export function EpubReader() {
       await writeAsStringAsync(`${directory}/jszip.js`, await readAsStringAsync(jszip.localUri));
       await writeAsStringAsync(`${directory}/index.html`, PAGE_HTML);
 
-      console.log("[epub] page written", { directory, size: file.size, base64: base64.length });
       if (!cancelled) setUri(fileUri(`${directory}/index.html`));
     })().catch((failure: unknown) => {
       if (cancelled) return;
-      console.log("[epub] failed", failure instanceof Error ? failure.message : String(failure));
       setError(failure instanceof Error ? failure.message : "Could not open this book.");
     });
 
@@ -311,14 +264,11 @@ export function EpubReader() {
     const base64 = bookRef.current;
     if (!base64 || sentRef.current) return;
     sentRef.current = true;
-    let chunks = 0;
     for (let start = 0; start < base64.length; start += CHUNK_SIZE) {
       const chunk = base64.slice(start, start + CHUNK_SIZE);
       webviewRef.current?.injectJavaScript(`window.kelChunk(${JSON.stringify(chunk)}); true;`);
-      chunks += 1;
     }
     webviewRef.current?.injectJavaScript("window.kelBookDone(); true;");
-    console.log("[epub] sent", { chunks, length: base64.length });
   }, []);
 
   useEffect(() => {
@@ -365,28 +315,19 @@ export function EpubReader() {
         text?: string;
         message?: string;
       };
-      if (message.type === "debug") {
-        console.log("[epub] page:", message.message);
-        return;
-      }
       if (message.type === "ready-for-book") {
-        console.log("[epub] page asked for the book");
         sendBook();
         return;
       }
       if (message.type === "location") {
-        console.log("[epub] location", message.page, message.total);
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
         setReady(true);
       } else if (message.type === "selection") {
-        console.log("[epub] selection", (message.text ?? "").slice(0, 40));
         setSelection(message.text?.trim() ? message.text.trim() : null);
       } else if (message.type === "ready") {
-        console.log("[epub] rendered");
         setReady(true);
       } else if (message.type === "error") {
-        console.log("[epub] page error", message.message);
         setError(message.message ?? "Could not open this book.");
       }
     } catch {
