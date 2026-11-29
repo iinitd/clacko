@@ -45,7 +45,8 @@ export function sweepDocumentInbox(): Promise<void> {
 /**
  * Handles a document URL that iOS passed to the app. Most opens arrive as a
  * copy in `Documents/Inbox`; an open-in-place URL points at the original file
- * instead, so it is copied in from there.
+ * instead, so it is copied in from there — or, when the sandbox blocks the
+ * read, the native intake has already staged it in Inbox by the time we look.
  */
 export async function receiveDocumentUrl(url: string): Promise<void> {
   try {
@@ -55,8 +56,14 @@ export async function receiveDocumentUrl(url: string): Promise<void> {
       return;
     }
   } catch {
-    showToast(t("files.couldNotImport"));
-    return;
+    // Fall through to the Inbox sweep: the file may have been staged natively.
   }
   await sweepDocumentInbox();
+  // The native copy runs on the same launch, so give it a moment before
+  // deciding the open produced nothing.
+  const pending = await readDirectoryAsync(documentInboxUri()).catch(() => [] as string[]);
+  if (pending.length === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await sweepDocumentInbox();
+  }
 }
