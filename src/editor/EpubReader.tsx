@@ -194,11 +194,16 @@ const PAGE_HTML = `<!DOCTYPE html>
 
       var turning = false;
       window.kelTurn = function (delta) {
-        // A queued turn makes the next one feel laggy: drop taps until the
-        // current page has actually moved.
+        // A queued turn makes the next one feel laggy, so taps are dropped while
+        // one is running. The guard must never latch: a turn that spans a
+        // chapter can take a while, and release on the promise alone would leave
+        // every later tap ignored if that promise never settles.
         if (!rendition || !rendition.manager || turning) return;
         turning = true;
+        var released = false;
         function release() {
+          if (released) return;
+          released = true;
           turning = false;
         }
         try {
@@ -209,6 +214,7 @@ const PAGE_HTML = `<!DOCTYPE html>
           release();
           post({ type: "error", message: "turn: " + (error && error.message ? error.message : error) });
         }
+        setTimeout(release, 600);
       };
 
       window.kelClearSelection = function () {
