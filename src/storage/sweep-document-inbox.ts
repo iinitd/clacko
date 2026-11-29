@@ -13,8 +13,7 @@ let inFlight: Promise<void> | null = null;
 
 // TEMP: narrow down where the open stops; remove once it works.
 function intakeDebug(message: string): void {
-  console.log(`[intake] ${message}`);
-  showToast(`[intake] ${message}`);
+  if (__DEV__) console.log(`[intake] ${message}`);
 }
 
 function refreshFiles(): void {
