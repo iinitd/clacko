@@ -131,6 +131,37 @@ const PAGE_HTML = `<!DOCTYPE html>
             }
           });
 
+          // Fallback: hook every iframe epub.js renders and report the length
+          // even when nothing is selected, so a missing event is visible.
+          function hookViews() {
+            var list = rendition ? rendition.getContents() : null;
+            if (!list) return;
+            var views = Array.isArray(list) ? list : [list];
+            views.forEach(function (contents) {
+              if (!contents || !contents.window) return;
+              var doc = contents.window.document;
+              if (!doc || doc.__kelHooked) return;
+              doc.__kelHooked = true;
+              var last = -1;
+              doc.addEventListener("selectionchange", function () {
+                var selection = contents.window.getSelection();
+                var text = selection ? String(selection).trim() : "";
+                if (text.length !== last) {
+                  last = text.length;
+                  post({ type: "debug", message: "selchange " + text.length });
+                }
+                if (text) post({ type: "selection", text: text.slice(0, 600) });
+              });
+            });
+          }
+
+          rendition.on("rendered", hookViews);
+          rendition.on("relocated", hookViews);
+        } catch (error) {
+              post({ type: "debug", message: "select error " + error });
+            }
+          });
+
           // Fallback for selections that do not settle into epub.js' event.
           rendition.on("rendered", function (section, view) {
             var contents = view && view.contents;
