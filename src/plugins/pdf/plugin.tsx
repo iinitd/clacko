@@ -42,8 +42,8 @@ const PAGE = `<!DOCTYPE html>
   <style>
     html, body { margin: 0; padding: 0; height: 100%; background: #17171a; }
     #scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-    #page { position: relative; margin: 8px auto; background: #ffffff; }
-    #canvas { display: block; }
+    .sheet { position: relative; margin: 8px auto; background: #ffffff; }
+    .sheet canvas { display: block; }
     #status { position: fixed; left: 8px; top: 8px; color: #ff6b6b; font: 12px -apple-system, sans-serif; z-index: 9; }
     /* The bundled sheet dims the layer, since it is only there to be selected. */
     .textLayer { opacity: 1; -webkit-user-select: text; user-select: text; }
@@ -53,78 +53,203 @@ const PAGE = `<!DOCTYPE html>
 </head>
 <body>
   <div id="status"></div>
-  <div id="scroll">
-    <div id="page"><canvas id="canvas"></canvas><div id="textLayer" class="textLayer"></div></div>
-  </div>
+  <div id="scroll"><div id="pages"></div></div>
   <script>
     (function () {
       function post(payload) { window.ReactNativeWebView.postMessage(JSON.stringify(payload)); }
       function status(text) { document.getElementById("status").textContent = text; }
-      window.onerror = function (message) { status(String(message)); post({ type: "diag", message: "onerror " + String(message) }); };
+      window.onerror = function (message) {
+        status(String(message));
+        post({ type: "diag", message: "onerror " + String(message) });
+      };
       status("html ready");
+
       var chunks = [];
       var doc = null;
       var total = 0;
       var current = 0;
-      var busy = false;
+      var sheets = [];
+      var column = document.getElementById("scroll");
+      var holder = document.getElementById("pages");
+      var pending = false;
       // The worker script is already in this document, so pdf.js runs on the
       // main thread instead of asking the browser for a Worker. WKWebView
       // refuses to start one for file:// pages.
       pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.js";
 
-      // One page at a time, scaled to the width of the window. The bundled
-      // PDFViewer component expects the full viewer stylesheet, which this
-      // build does not ship, so the page is laid out here instead.
-      function show(number) {
-        return doc.getPage(number).then(function (page) {
-          var base = page.getViewport({ scale: 1 });
-          var width = document.getElementById("scroll").clientWidth || 320;
-          var scale = width / base.width;
-          var viewport = page.getViewport({ scale: scale });
-          var ratio = Math.min(window.devicePixelRatio || 1, 2);
+      function sheetWidth() { return column.clientWidth || 320; }
 
-          var canvas = document.getElementById("canvas");
-          var context = canvas.getContext("2d");
-          canvas.width = Math.floor(viewport.width * ratio);
-          canvas.height = Math.floor(viewport.height * ratio);
-          canvas.style.width = Math.floor(viewport.width) + "px";
-          canvas.style.height = Math.floor(viewport.height) + "px";
-
-          var pageDiv = document.getElementById("page");
-          pageDiv.style.width = Math.floor(viewport.width) + "px";
-          pageDiv.style.height = Math.floor(viewport.height) + "px";
-
-          return page
-            .render({
-              canvasContext: context,
-              viewport: viewport,
-              transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
-            })
-            .promise.then(function () {
-              var layer = document.getElementById("textLayer");
-              layer.innerHTML = "";
-              layer.style.width = Math.floor(viewport.width) + "px";
-              layer.style.height = Math.floor(viewport.height) + "px";
-              // The text layer sizes its spans from this custom property.
-              layer.style.setProperty("--scale-factor", String(scale));
-              return page.getTextContent().then(function (textContent) {
-                return pdfjsLib
-                  .renderTextLayer({
-                    textContentSource: textContent,
-                    textContent: textContent,
-                    container: layer,
-                    viewport: viewport,
-                    textDivs: [],
-                  })
-                  .promise.then(function () {
-                    current = number;
-                    status("");
-                    post({ type: "location", page: current, total: total });
-                  });
+      // Every page is laid out up front so the scrollbar and the jumps between
+      // pages are right, but only the pages near the viewport are painted.
+      function build() {
+        var width = sheetWidth();
+        var chain = Promise.resolve();
+        sheets = [];
+        holder.innerHTML = "";
+        for (var n = 1; n <= total; n += 1) {
+          (function (number) {
+            chain = chain.then(function () {
+              return doc.getPage(number).then(function (page) {
+                var base = page.getViewport({ scale: 1 });
+                var scale = width / base.width;
+                var viewport = page.getViewport({ scale: scale });
+                var div = document.createElement("div");
+                div.className = "sheet";
+                div.style.width = Math.floor(viewport.width) + "px";
+                div.style.height = Math.floor(viewport.height) + "px";
+                var canvas = document.createElement("canvas");
+                canvas.style.display = "block";
+                div.appendChild(canvas);
+                var layer = document.createElement("div");
+                layer.className = "textLayer";
+                div.appendChild(layer);
+                holder.appendChild(div);
+                sheets.push({
+                  number: number,
+                  div: div,
+                  canvas: canvas,
+                  layer: layer,
+                  page: page,
+                  viewport: viewport,
+                  scale: scale,
+                  ratio: Math.min(window.devicePixelRatio || 1, 2),
+                  painted: false,
+                  painting: false,
+                });
               });
             });
-        });
+          })(n);
+        }
+        return chain;
       }
+
+      function paint(sheet) {
+        if (sheet.painted || sheet.painting) return;
+        sheet.painting = true;
+        var ratio = sheet.ratio;
+        var canvas = sheet.canvas;
+        canvas.width = Math.floor(sheet.viewport.width * ratio);
+        canvas.height = Math.floor(sheet.viewport.height * ratio);
+        canvas.style.width = Math.floor(sheet.viewport.width) + "px";
+        canvas.style.height = Math.floor(sheet.viewport.height) + "px";
+        sheet.layer.style.setProperty("--scale-factor", String(sheet.scale));
+        return sheet.page
+          .render({
+            canvasContext: canvas.getContext("2d"),
+            viewport: sheet.viewport,
+            transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
+          })
+          .promise.then(function () {
+            return sheet.page.getTextContent().then(function (textContent) {
+              return pdfjsLib
+                .renderTextLayer({
+                  textContentSource: textContent,
+                  textContent: textContent,
+                  container: sheet.layer,
+                  viewport: sheet.viewport,
+                  textDivs: [],
+                })
+                .promise;
+            });
+          })
+          .then(function () {
+            sheet.painted = true;
+            sheet.painting = false;
+          })
+          .catch(function (error) {
+            sheet.painting = false;
+            post({ type: "diag", message: "page " + sheet.number + " " + String(error) });
+          });
+      }
+
+      // Pages far from the viewport give their memory back; scrolling back
+      // repaints them.
+      function unload(sheet) {
+        if (!sheet.painted) return;
+        sheet.canvas.width = 0;
+        sheet.canvas.height = 0;
+        sheet.layer.innerHTML = "";
+        sheet.painted = false;
+      }
+
+      // The page under the middle of the viewport, read from the scroll offset
+      // rather than from the last reported page, so a tap that lands mid-scroll
+      // still moves relative to what the reader is looking at.
+      function nearestPage() {
+        var centre = column.scrollTop + column.clientHeight / 2;
+        var nearest = current || 1;
+        var best = Infinity;
+        for (var i = 0; i < sheets.length; i += 1) {
+          var sheet = sheets[i];
+          var mid = sheet.div.offsetTop + sheet.div.offsetHeight / 2;
+          var distance = Math.abs(mid - centre);
+          if (distance < best) {
+            best = distance;
+            nearest = sheet.number;
+          }
+        }
+        return nearest;
+      }
+
+      function update() {
+        if (!sheets.length) return;
+        var top = column.scrollTop;
+        var height = column.clientHeight;
+        for (var i = 0; i < sheets.length; i += 1) {
+          var sheet = sheets[i];
+          var boxTop = sheet.div.offsetTop;
+          var boxHeight = sheet.div.offsetHeight;
+          if (boxTop + boxHeight >= top - height && boxTop <= top + height * 2) paint(sheet);
+          else if (Math.abs(boxTop + boxHeight / 2 - (top + height / 2)) > (height + boxHeight) * 2) unload(sheet);
+        }
+        // A jump is in flight: report the destination, not the pages it passes.
+        // It ends when the column reaches the target, or when the scroll takes
+        // so long that the reader has clearly taken over.
+        if (jumping) {
+          var arrived = jumpTarget !== null && Math.abs(top - jumpTarget) <= 4;
+          if (!arrived && Date.now() < jumpDeadline) return;
+          jumping = false;
+          jumpTarget = null;
+        }
+        var nearest = nearestPage();
+        if (nearest !== current) {
+          current = nearest;
+          post({ type: "location", page: current, total: total });
+        }
+      }
+
+      // A timer rather than requestAnimationFrame: the loop only needs to run a
+      // few times a second, and a timer keeps working in a background WebView.
+      var jumping = false;
+      var jumpTarget = null;
+      var jumpDeadline = 0;
+
+      function scheduleUpdate() {
+        if (pending) return;
+        pending = true;
+        setTimeout(function () {
+          pending = false;
+          update();
+        }, 80);
+      }
+
+      column.addEventListener("scroll", scheduleUpdate, { passive: true });
+
+      // Taps request the neighbouring page; the column scrolls there instead of
+      // replacing the page, so reading stays continuous.
+      window.kelTurn = function (delta) {
+        if (!sheets.length) return;
+        var next = Math.min(Math.max(nearestPage() + delta, 1), total);
+        var sheet = sheets[next - 1];
+        if (!sheet) return;
+        jumping = true;
+        current = next;
+        jumpTarget = Math.max(0, sheet.div.offsetTop - 8);
+        jumpDeadline = Date.now() + 1500;
+        column.scrollTo({ top: jumpTarget, behavior: "smooth" });
+        post({ type: "location", page: current, total: total });
+        scheduleUpdate();
+      };
 
       window.kelChunk = function (base64) { chunks.push(base64); };
 
@@ -135,41 +260,47 @@ const PAGE = `<!DOCTYPE html>
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           status("opening " + bytes.length + " bytes");
-          setTimeout(function () {
-            if (!current) status("still loading after 8s");
-          }, 8000);
           post({ type: "diag", message: "pdfjs " + pdfjsLib.version + " bytes " + bytes.length });
           pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise
             .then(function (document) {
               doc = document;
               total = doc.numPages;
-              status("pages " + total);
               post({ type: "ready", pages: total });
-              busy = true;
-              return show(1).then(function () { busy = false; });
+              return build().then(function () {
+                status("");
+                current = 0;
+                update();
+              });
             })
             .catch(function (error) {
-              busy = false;
+              status("open failed");
               post({ type: "error", message: String(error && error.message ? error.message : error) });
             });
         } catch (error) {
-          busy = false;
+          status("open threw");
           post({ type: "error", message: String(error && error.message ? error.message : error) });
         }
       };
 
-      window.kelTurn = function (delta) {
-        if (!doc || busy) return;
-        var next = current + delta;
-        if (next < 1 || next > total) return;
-        busy = true;
-        document.getElementById("scroll").scrollTop = 0;
-        show(next)
-          .catch(function (error) {
-            post({ type: "error", message: String(error && error.message ? error.message : error) });
-          })
-          .then(function () { busy = false; });
-      };
+      // Rotating the device changes the fit width, so the column is rebuilt at
+      // the page the reader was on.
+      var resizeTimer = null;
+      var lastWidth = sheetWidth();
+      window.addEventListener("resize", function () {
+        if (Math.abs(sheetWidth() - lastWidth) < 8) return;
+        lastWidth = sheetWidth();
+        if (!doc) return;
+        var anchor = current;
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () {
+          build().then(function () {
+            current = 0;
+            var sheet = sheets[Math.min(Math.max(anchor, 1), total) - 1];
+            if (sheet) column.scrollTop = Math.max(0, sheet.div.offsetTop - 8);
+            update();
+          });
+        }, 400);
+      });
 
       // PDF.js paints its text layer into the page DOM, so the selection is
       // readable here — unlike the native viewer, which keeps it to itself.

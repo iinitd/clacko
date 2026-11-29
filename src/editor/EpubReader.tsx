@@ -22,8 +22,8 @@ import type { BackendAttachment } from "../backend";
 
 /**
  * EPUB reading uses epub.js inside a WebView: it renders the book's own XHTML
- * and CSS, paginates per spine item (so a chapter, not the whole book, is the
- * unit of layout) and keeps a CFI location.
+ * and CSS in a continuous vertical scroll (chapters stack, the reader browses
+ * by scrolling) and keeps a CFI location.
  *
  * The page and epub.js are files on disk, but the book itself is handed over in
  * chunks after load: a file:// page cannot XHR another file, and inlining a
@@ -106,10 +106,13 @@ const PAGE_HTML = `<!DOCTYPE html>
       function start(input, resumeCfi) {
         try {
           var book = ePub(input);
+          // Continuous vertical reading: chapters stack and scroll together
+          // instead of turning in columns.
           rendition = book.renderTo("viewer", {
             width: "100%",
             height: "100%",
-            flow: "paginated",
+            flow: "scrolled-doc",
+            manager: "continuous",
             spread: "none",
           });
 
@@ -120,13 +123,18 @@ const PAGE_HTML = `<!DOCTYPE html>
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
           });
 
+          // Continuous books have no page numbers: a section's own page count
+          // restarts as chapters load and unload, which made the indicator jump
+          // around. Report the section instead, which stays stable while
+          // scrolling.
           rendition.on("relocated", function (location) {
-            var displayed = (location && location.start && location.start.displayed) || {};
+            var start = (location && location.start) || {};
+            var sections = book.spine && book.spine.spineItems ? book.spine.spineItems.length : 0;
             post({
               type: "location",
-              page: displayed.page || 1,
-              total: displayed.total || 1,
-              cfi: (location && location.start && location.start.cfi) || null,
+              page: (typeof start.index === "number" ? start.index : 0) + 1,
+              total: sections || 1,
+              cfi: start.cfi || null,
             });
           });
 
@@ -194,7 +202,25 @@ const PAGE_HTML = `<!DOCTYPE html>
       };
 
       var turning = false;
+
+      // In a continuous book there are no discrete columns, so a tap moves
+      // roughly one screen. A dragged scroll is left to the browser.
+      function scrollByScreen(delta) {
+        var manager = rendition && rendition.manager;
+        if (!manager) return false;
+        var scroller = manager.scroller;
+        if (manager.settings && manager.settings.fullsize) {
+          window.scrollBy(0, delta * Math.max(120, window.innerHeight * 0.9));
+          return true;
+        }
+        if (!scroller || typeof scroller.scrollTop !== "number") return false;
+        var step = Math.max(120, (scroller.clientHeight || 0) * 0.9);
+        scroller.scrollTop += delta * step;
+        return true;
+      }
+
       window.kelTurn = function (delta) {
+        if (scrollByScreen(delta)) return;
         // A queued turn makes the next one feel laggy, so taps are dropped while
         // one is running. The guard must never latch: a turn that spans a
         // chapter can take a while, and release on the promise alone would leave
@@ -501,7 +527,7 @@ export function EpubReader() {
         onMessage={onMessage}
         javaScriptEnabled
       />
-      {/* The host's horizontal pager owns swipes, so pages turn on a tap. */}
+      {/* Swipes belong to the book's own scrolling, so tapping moves a screen. */}
       <Pressable
         style={[styles.zone, styles.zoneLeft]}
         onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(-1); true;")}

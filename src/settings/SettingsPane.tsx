@@ -49,6 +49,8 @@ export function SettingsPane() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const appearance = usePreferencesStore((state) => state.appearance);
   const setAppearance = usePreferencesStore((state) => state.setAppearance);
+  const pageSwipeEnabled = usePreferencesStore((state) => state.pageSwipeEnabled);
+  const setPageSwipeEnabled = usePreferencesStore((state) => state.setPageSwipeEnabled);
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
@@ -274,6 +276,35 @@ export function SettingsPane() {
             })}
           </View>
         ) : null}
+      </View>
+
+      <Text style={styles.sectionLabel}>{t("settings.reading")}</Text>
+      <View style={styles.card}>
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
+          onPress={() => {
+            hapticTap("selection");
+            setPageSwipeEnabled(!pageSwipeEnabled);
+          }}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: pageSwipeEnabled }}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="grid" size={16} color={THEME.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.pageSwipeTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.pageSwipeHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={styles.rowValue}>
+              {pageSwipeEnabled ? t("settings.on") : t("settings.off")}
+            </Text>
+          </View>
+        </PressableRow>
       </View>
 
       <Text style={styles.sectionLabel}>{t("settings.language")}</Text>

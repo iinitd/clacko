@@ -525,6 +525,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     closeWorkspaces();
   }, [closeWorkspaces]);
 
+  // Settings decides whether a horizontal swipe still turns to the other page.
+  const pageSwipeEnabled = usePreferencesStore((state) => state.pageSwipeEnabled);
+  const pageSwipeEnabledRef = useRef(pageSwipeEnabled);
+  pageSwipeEnabledRef.current = pageSwipeEnabled;
+
   const navOpenRef = useRef(navOpen);
   navOpenRef.current = navOpen;
   const settingsOpenRef = useRef(settingsOpen);
@@ -541,6 +546,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const touchStartedAtRef = useRef(0);
 
   const shouldClaimPageSwipe = (_evt: unknown, g: { dx: number; dy: number }) => {
+    if (!pageSwipeEnabledRef.current) return false;
     if (navOpenRef.current || settingsOpenRef.current) return false;
     if (Date.now() - touchStartedAtRef.current > 350) return false;
     return Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5;

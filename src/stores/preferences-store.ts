@@ -133,6 +133,11 @@ interface PreferencesStore {
   setLanguage: (language: LanguagePreference) => void;
   appearance: AppearancePreference;
   setAppearance: (appearance: AppearancePreference) => void;
+  // Whether a horizontal swipe on the document or chat page switches between
+  // them. Off by default would surprise; readers who page by hand can turn it
+  // off so a stray swipe stays inside the document.
+  pageSwipeEnabled: boolean;
+  setPageSwipeEnabled: (enabled: boolean) => void;
   sidebarTab: "files" | "workspaces";
   setSidebarTab: (tab: "files" | "workspaces") => void;
   collapsedWorkspaceSources: Record<string, boolean>;
@@ -211,6 +216,8 @@ export const usePreferencesStore = create<PreferencesStore>()(
       setLanguage: (language) => set({ language }),
       appearance: "system",
       setAppearance: (appearance) => set({ appearance }),
+      pageSwipeEnabled: true,
+      setPageSwipeEnabled: (pageSwipeEnabled) => set({ pageSwipeEnabled }),
       sidebarTab: "files",
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       agentPrompt: DEFAULT_AGENT_PROMPT,
