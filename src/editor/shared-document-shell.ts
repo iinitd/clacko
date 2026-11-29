@@ -413,7 +413,85 @@ const BRIDGE_SCRIPT = `
 })();
 `;
 
-export function buildSharedDocumentHtml(contentHtml: string, dark = false): string {
+// Reading mode for ebooks: the text flows into columns one screen wide, and the
+// shell scrolls horizontally, so a swipe turns the page instead of scrolling a
+// long strip. Each column is a page; the script snaps to the nearest one after a
+// gesture so pages line up with the screen edges.
+const READER_CSS = `
+  html, body { height: 100%; overflow: hidden; }
+  #kel-flash {
+    height: 100vh;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+  #kel-root {
+    height: 100vh;
+    box-sizing: border-box;
+    padding: 20px 22px 28px;
+    column-width: calc(100vw - 44px);
+    column-gap: 44px;
+    column-fill: auto;
+    overflow: hidden;
+  }
+  #kel-root > * { break-inside: avoid; }
+  #kel-root img { max-width: 100%; height: auto; }
+  #kel-reader-page {
+    position: fixed;
+    right: 12px;
+    bottom: 10px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-family: -apple-system, sans-serif;
+    color: #71717a;
+    background: rgba(128, 128, 128, 0.14);
+    pointer-events: none;
+  }
+`;
+
+const READER_SCRIPT = `
+  (function () {
+    var flash = document.getElementById('kel-flash');
+    var root = document.getElementById('kel-root');
+    if (!flash || !root) return;
+    var label = document.createElement('div');
+    label.id = 'kel-reader-page';
+    document.body.appendChild(label);
+
+    function pageWidth() {
+      return flash.clientWidth || window.innerWidth;
+    }
+
+    function pages() {
+      return Math.max(1, Math.round(flash.scrollWidth / pageWidth()));
+    }
+
+    function render() {
+      var total = pages();
+      var current = Math.min(total, Math.round(flash.scrollLeft / pageWidth()) + 1);
+      label.textContent = current + ' / ' + total;
+    }
+
+    var timer = null;
+    flash.addEventListener('scroll', function () {
+      render();
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () {
+        var width = pageWidth();
+        var page = Math.round(flash.scrollLeft / width);
+        flash.scrollTo({ left: page * width, behavior: 'smooth' });
+      }, 150);
+    }, { passive: true });
+
+    window.addEventListener('resize', render);
+    render();
+  })();
+`;
+
+export function buildSharedDocumentHtml(contentHtml: string, dark = false, reader = false): string {
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -449,6 +527,7 @@ export function buildSharedDocumentHtml(contentHtml: string, dark = false): stri
     }
     ${EDITOR_DOC_CSS}
     ${dark ? EDITOR_DOC_DARK_CSS : ""}
+    ${reader ? READER_CSS : ""}
   </style>
 </head>
 <body>
@@ -456,6 +535,7 @@ export function buildSharedDocumentHtml(contentHtml: string, dark = false): stri
     <div id="kel-root" class="tiptap">${contentHtml}</div>
   </div>
   <script>${BRIDGE_SCRIPT.replace(/<\/script/gi, "<\\/script")}</script>
+  ${reader ? `<script>${READER_SCRIPT}</script>` : ""}
 </body>
 </html>`;
 }

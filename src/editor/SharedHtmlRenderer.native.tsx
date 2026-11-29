@@ -34,6 +34,10 @@ import { getPlugin } from "../plugins/registry";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
 import { useResolvedAppearance } from "../styles/use-appearance";
 
+function isEbookPath(path: string): boolean {
+  return /\.(epub|ibooks|mobi|azw3?|prc)$/i.test(path);
+}
+
 function injectCommand(webview: WebView | null, command: string, payload: Record<string, unknown> = {}) {
   const encoded = JSON.stringify({ command, ...payload }).replace(/</g, "\\u003c");
   webview?.injectJavaScript(`
@@ -97,10 +101,11 @@ export function SharedHtmlRendererNative({
   const isStreaming = useSessionStore((s) => s.isStreaming);
 
   const appearance = useResolvedAppearance();
+  const reader = isEbookPath(useEditorStore.getState().documentPath ?? "");
   const html = useMemo(
-    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance === "dark"),
+    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance === "dark", reader),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [externalContentVersion, SHARED_DOCUMENT_SHELL_VERSION, appearance],
+    [externalContentVersion, SHARED_DOCUMENT_SHELL_VERSION, appearance, reader],
   );
   const plantUmlPlaceholders = useMemo(
     () => extractPlantUmlPlaceholders(useEditorStore.getState().content),

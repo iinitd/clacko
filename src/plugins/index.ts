@@ -6,6 +6,7 @@
 // plugins first. See src/plugins/registry.ts for the exact tie rule.
 
 import "./lark-working-copy/plugin";
+import "./pdf/plugin";
 import "./markdown/plugin";
 import "./web-preview/plugin";
 

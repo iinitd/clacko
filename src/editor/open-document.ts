@@ -112,6 +112,14 @@ export async function openWorkspaceDocument(
     return true;
   }
 
+  if (extname(path) === ".pdf") {
+    if (!client) throw new Error("Not connected to backend");
+    useEditorStore.getState().openDocument(path, basename(path), "", false);
+    useContentStore.getState().openFile(path, "pdf");
+    usePreferencesStore.getState().setLastDocument(cwd, path);
+    return true;
+  }
+
   if (isImagePath(path)) {
     if (!client) throw new Error("Not connected to backend");
     const file = await client.readFile(cwd, path);
