@@ -20,17 +20,13 @@ import {
   COMPACT_COMPOSER_STYLES,
 } from "./compact-composer-styles";
 import type { BackendAttachment } from "../backend";
-import { useConnectionStore } from "../stores/connection-store";
+import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
 
-/**
- * The composer addresses the server it talks to: "Talk to Bloop". The name is
- * the one chosen when the connection was added, so the field reads as the
- * conversation it belongs to rather than as a generic prompt.
- */
-export function useComposerPlaceholder(): string {
+/** The name the composer addresses, with the built-in local server falling back to Clacko. */
+export function useComposerName(): string {
   const { t } = useI18n();
   const name = useConnectionStore((state) => {
     const saved = state.savedConnections.find(
@@ -38,7 +34,46 @@ export function useComposerPlaceholder(): string {
     );
     return saved?.alias?.trim() ?? "";
   });
-  return name ? t("chat.talkTo", { name }) : t("chat.talkToClacko");
+  return name || t("chat.clackoName");
+}
+
+/**
+ * The composer addresses the server it talks to: "Talk to Bloop". The name is
+ * the one chosen when the connection was added, so the field reads as the
+ * conversation it belongs to rather than as a generic prompt.
+ *
+ * When that server is not reachable the line says so instead of inviting a
+ * message into a field that cannot send. Local and remote connections share
+ * this path, so both report "offline" and "connecting" the same way.
+ */
+/**
+ * Why the composer cannot take input right now, or null when it can. Tapping a
+ * disabled field shows this instead of doing nothing.
+ */
+export function useComposerStatusHint(): string | null {
+  const { t } = useI18n();
+  const displayName = useComposerName();
+  const status = useConnectionStore((state) => state.connectionState.status);
+  const apiReady = useLocalApiReady();
+  if (!apiReady) return t("chat.needModelKey");
+  if (status === "connecting" || status === "idle") {
+    return t("chat.connectingHint", { name: displayName });
+  }
+  if (status !== "connected") return t("chat.offlineHint", { name: displayName });
+  return null;
+}
+
+export function useComposerPlaceholder(): string {
+  const { t } = useI18n();
+  const displayName = useComposerName();
+  const status = useConnectionStore((state) => state.connectionState.status);
+  // "idle" is the state before the first attempt and after a disconnect; the
+  // app keeps retrying, so it reads as connecting rather than as a dead link.
+  if (status === "connecting" || status === "idle") {
+    return t("chat.connectingTo", { name: displayName });
+  }
+  if (status !== "connected") return t("chat.offlineName", { name: displayName });
+  return t("chat.talkTo", { name: displayName });
 }
 
 export interface PendingImage {

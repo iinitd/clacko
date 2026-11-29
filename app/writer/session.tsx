@@ -25,6 +25,7 @@ import { STATUS_DOT_RING, THEME } from "../../src/styles/theme";
 import { useResolvedAppearance } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ChatInput } from "../../src/agent/ChatInput";
+import { useComposerStatusHint } from "../../src/components/ComposerField";
 import { Icon } from "../../src/components/Icon";
 import { PressableRow } from "../../src/components/PressableRow";
 import { ContentPreview } from "../../src/content/ContentPreview";
@@ -338,6 +339,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // can render the comment bubble outside the editor and route sends back.
   const commentBridge = useEditorStore((s) => s.commentBridge);
   const tocOpen = useEditorStore((s) => s.tocOpen);
+  // A composer that cannot send says why when tapped, instead of silently
+  // swallowing the touch.
+  const disabledHint = useComposerStatusHint();
   const activePluginId = useContentStore((state) => state.active.pluginId);
   // A session finishing in another workspace leaves an unread completion mark;
   // the workspaces icon carries a dot so that is visible without opening the
@@ -695,6 +699,16 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },
               ]}
             >
+              {disabledHint ? (
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  onPress={() => showToast(disabledHint)}
+                  accessibilityRole="button"
+                  accessibilityHint={disabledHint}
+                >
+                  <View />
+                </Pressable>
+              ) : null}
               <DocumentCommentBar
                 variant="embedded"
                 selectionText={commentBridge?.selectionText ?? null}
@@ -736,6 +750,16 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             ]}
           >
             <ChatInput variant="embedded" />
+            {disabledHint ? (
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => showToast(disabledHint)}
+                accessibilityRole="button"
+                accessibilityHint={disabledHint}
+              >
+                <View />
+              </Pressable>
+            ) : null}
             {tocOpen ? (
               <Pressable
                 style={StyleSheet.absoluteFill}
