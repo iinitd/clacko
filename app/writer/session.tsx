@@ -86,6 +86,25 @@ function isPhonePortraitWeb(): boolean {
 const NOOP_COMMENT_SEND = async () => {};
 
 
+/**
+ * A composer that cannot send still has to answer a tap: say why instead of
+ * swallowing the touch. Rendered last inside the dock so it sits above the
+ * field; the outline and session-list scrims come after it and win when open.
+ */
+function DisabledComposerHint({ hint }: { hint: string | null }) {
+  if (!hint) return null;
+  return (
+    <Pressable
+      style={StyleSheet.absoluteFill}
+      onPress={() => showToast(hint)}
+      accessibilityRole="button"
+      accessibilityHint={hint}
+    >
+      <View />
+    </Pressable>
+  );
+}
+
 export default function WriterSessionScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -699,16 +718,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },
               ]}
             >
-              {disabledHint ? (
-                <Pressable
-                  style={StyleSheet.absoluteFill}
-                  onPress={() => showToast(disabledHint)}
-                  accessibilityRole="button"
-                  accessibilityHint={disabledHint}
-                >
-                  <View />
-                </Pressable>
-              ) : null}
               <DocumentCommentBar
                 variant="embedded"
                 selectionText={commentBridge?.selectionText ?? null}
@@ -717,6 +726,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 onClearSelection={commentBridge?.onClearSelection}
                 secondaryAction={commentBridge?.secondaryAction}
               />
+              <DisabledComposerHint hint={disabledHint} />
               {tocOpen ? (
                 <Pressable
                   style={StyleSheet.absoluteFill}
@@ -750,16 +760,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             ]}
           >
             <ChatInput variant="embedded" />
-            {disabledHint ? (
-              <Pressable
-                style={StyleSheet.absoluteFill}
-                onPress={() => showToast(disabledHint)}
-                accessibilityRole="button"
-                accessibilityHint={disabledHint}
-              >
-                <View />
-              </Pressable>
-            ) : null}
+            <DisabledComposerHint hint={disabledHint} />
             {tocOpen ? (
               <Pressable
                 style={StyleSheet.absoluteFill}
