@@ -362,6 +362,17 @@ export function SharedHtmlRendererNative({
     <View style={styles.container}>
       <WorkingCopyPickerSlot />
 
+      {tocOpen ? (
+        <Pressable
+          style={styles.tocOverlay}
+          onPress={() => setTocOpen(false)}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.closeOutline")}
+        >
+          <View style={styles.tocScrim} />
+        </Pressable>
+      ) : null}
+
       {documentTitle ? (
         <DocumentToc
           title={documentTitle}
@@ -396,16 +407,7 @@ export function SharedHtmlRendererNative({
           onJumpNext={jumpNextChanged}
           onJumpPrev={jumpPrevChanged}
         />
-        {tocOpen ? (
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setTocOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel={t("chat.closeOutline")}
-          >
-            <View style={styles.tocScrim} />
-          </Pressable>
-        ) : null}
+
       </View>
 
       {hideInlineCommentBar ? null : (
@@ -425,12 +427,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.colors.background,
   },
-  tocScrim: {
+  tocOverlay: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
+    zIndex: 19,
+  },
+  tocScrim: {
+    flex: 1,
     backgroundColor: THEME.colors.overlaySoft,
   },
   previewArea: {

@@ -464,6 +464,11 @@ export function EpubReader() {
 
   return (
     <View style={styles.container}>
+      {tocOpen ? (
+        <Pressable style={styles.tocOverlay} onPress={() => setTocOpen(false)}>
+          <View style={styles.tocScrim} />
+        </Pressable>
+      ) : null}
       <DocumentToc
         title={title ?? ""}
         headings={headings}
@@ -510,6 +515,18 @@ const styles = StyleSheet.create({
   zone: { position: "absolute", top: 0, bottom: 0, width: "14%" },
   zoneLeft: { left: 0 },
   zoneRight: { right: 0 },
+  tocOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 19,
+  },
+  tocScrim: {
+    flex: 1,
+    backgroundColor: THEME.colors.overlaySoft,
+  },
   pagePill: {
     position: "absolute",
     right: 12,
