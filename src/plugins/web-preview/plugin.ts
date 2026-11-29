@@ -10,7 +10,10 @@ import { registerPlugin } from "../registry";
 import { WebPreview } from "../../web-preview/WebPreview";
 import { useWatchWebPreview } from "../../web-preview/use-watch-web-preview";
 import { useWebPreviewStore } from "../../web-preview/web-preview-store";
-import { discoverWebPreviewRoots } from "../../web-preview/location";
+import {
+  discoverWebPreviewRootsDetailed,
+  type PreviewRoot,
+} from "../../web-preview/location";
 import { useFilesStore } from "../../stores/files-store";
 import { useContentStore } from "../../content/content-store";
 import { publishPluginInstances } from "../plugin-instance-cache";
@@ -23,14 +26,20 @@ function labelFor(rootPath: string): string {
   return match ? match[1]! : rootPath;
 }
 
-function instancesFor(rootPaths: string[]): PreviewInstance[] {
+function instancesFor(roots: Array<string | PreviewRoot>): PreviewInstance[] {
   const { snapshotByRoot } = useWebPreviewStore.getState();
-  return rootPaths.map((rootPath) => ({
-    key: rootPath,
-    label: snapshotByRoot[rootPath]?.title ?? labelFor(rootPath),
-    subtitle: rootPath || "(workspace root)",
-    target: { rootPath },
-  }));
+  return roots.map((root) => {
+    const rootPath = typeof root === "string" ? root : root.path;
+    const discovered = typeof root === "string" ? null : root.title;
+    return {
+      key: rootPath,
+      // The page's own title wins; it is known from discovery now, so the first
+      // open of the sheet shows the same name as every later one.
+      label: snapshotByRoot[rootPath]?.title ?? discovered ?? labelFor(rootPath),
+      subtitle: rootPath || "(workspace root)",
+      target: { rootPath },
+    };
+  });
 }
 
 export const webPreviewPlugin: PreviewPlugin = {
@@ -51,9 +60,9 @@ export const webPreviewPlugin: PreviewPlugin = {
       return instancesFor(store.instances);
     }
     try {
-      const roots = await discoverWebPreviewRoots(ctx.files);
+      const roots = await discoverWebPreviewRootsDetailed(ctx.files);
       if (ctx.isCurrent && !ctx.isCurrent()) return [];
-      useWebPreviewStore.getState().setInstances(roots);
+      useWebPreviewStore.getState().setInstances(roots.map((root) => root.path));
       return instancesFor(roots);
     } catch {
       // Discovery failed — surface what we had cached instead of nothing.

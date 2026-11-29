@@ -37,9 +37,31 @@ export async function discoverWebPreviewRoot(
 // doesn't carry a slug in its metadata still surfaces every `projects/*`
 // folder with a preview inside. That makes the instance switcher list all
 // previews a user might expect to see, without recursing globally.
-export async function discoverWebPreviewRoots(
+export interface PreviewRoot {
+  path: string;
+  /** `<title>` of the entry html, when it has one. */
+  title: string | null;
+}
+
+function entryTitle(bytes: Uint8Array): string | null {
+  try {
+    const html = new TextDecoder("utf-8").decode(bytes);
+    const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+    const title = match?.[1]?.replace(/\s+/g, " ").trim();
+    return title || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The roots plus the title each page declares. The title is read while the entry
+ * is already being opened for the existence check, so the instance list shows a
+ * real name on its first discovery instead of falling back to the folder.
+ */
+export async function discoverWebPreviewRootsDetailed(
   files: WorkspaceFiles,
-): Promise<string[]> {
+): Promise<PreviewRoot[]> {
   const candidates: string[] = [""];
   const seen = new Set<string>();
 
@@ -74,13 +96,19 @@ export async function discoverWebPreviewRoots(
   const results = await Promise.all(
     uniqueCandidates.map(async (rootPath) => {
       try {
-        await files.readFile(previewEntryPath(rootPath));
-        return rootPath;
+        const file = await files.readFile(previewEntryPath(rootPath));
+        return { path: rootPath, title: entryTitle(file.bytes) };
       } catch {
         // Candidate has no readable entry html — skip.
         return null;
       }
     }),
   );
-  return results.filter((rootPath): rootPath is string => rootPath !== null);
+  return results.filter((root): root is PreviewRoot => root !== null);
+}
+
+export async function discoverWebPreviewRoots(
+  files: WorkspaceFiles,
+): Promise<string[]> {
+  return (await discoverWebPreviewRootsDetailed(files)).map((root) => root.path);
 }
