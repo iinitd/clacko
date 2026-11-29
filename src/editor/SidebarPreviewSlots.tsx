@@ -171,8 +171,8 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 0.7,
     paddingHorizontal: THEME.spacing.md,
-    paddingTop: THEME.spacing.sm,
-    paddingBottom: THEME.spacing.xs,
+    paddingTop: THEME.spacing.md,
+    paddingBottom: THEME.spacing.sm,
   },
   group: {
     marginBottom: THEME.spacing.sm,
