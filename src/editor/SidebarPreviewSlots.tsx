@@ -200,8 +200,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.border,
   },
+  // One step below the resting surface but still above the sheet, so the card
+  // reads as pressed without merging into the panel behind it.
   rowPressed: {
-    backgroundColor: THEME.colors.background,
+    backgroundColor: THEME.colors.backgroundSecondary,
   },
   inner: {
     flexDirection: "row",
