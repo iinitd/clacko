@@ -37,3 +37,22 @@ index f8f375f..f22a870 100644
  RCT_EXPORT_VIEW_PROPERTY(source, NSDictionary)
  // New arch only
  RCT_CUSTOM_VIEW_PROPERTY(newSource, NSDictionary, RNCWebViewImpl) {}
+diff --git a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
+index 7f4e6c4..dbf6cb5 100644
+--- a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
++++ b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
+@@ -1,4 +1,4 @@
+-import type { HostComponent, ViewProps } from 'react-native';
++import type { ColorValue, HostComponent, ViewProps } from 'react-native';
+ import codegenNativeComponent from 'react-native/Libraries/Utilities/codegenNativeComponent';
+ import {
+   DirectEventHandler,
+@@ -179,6 +179,8 @@ export interface NativeProps extends ViewProps {
+   // !Android only
+ 
+   // iOS only
++  /** Tint used by text selection, the caret and its drag handles. */
++  tintColor?: ColorValue;
+   allowingReadAccessToURL?: string;
+   allowsBackForwardNavigationGestures?: boolean;
+   allowsInlineMediaPlayback?: boolean;
