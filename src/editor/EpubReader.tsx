@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ColorValue } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Asset } from "expo-asset";
 import {
+  getInfoAsync,
   makeDirectoryAsync,
   readAsStringAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
 import { appCacheRoot } from "../storage/app-paths";
+import { useAnnotationStore } from "../stores/annotation-store";
 import { useConnectionStore } from "../stores/connection-store";
 import { useContentStore } from "../content/content-store";
 import { useEditorStore } from "../stores/editor-store";
@@ -17,55 +19,72 @@ import { THEME } from "../styles/theme";
 import { bytesToBase64 } from "./resolve-doc-images";
 
 /**
- * EPUB reading uses epub.js inside the WebView: it renders the book's own XHTML
- * and styles, paginates per spine item (so a chapter is the unit of layout, not
- * the whole book) and keeps a CFI location. The library is shipped as an asset
- * and inlined, so a book opens without a network.
+ * EPUB reading uses epub.js inside a WebView: it renders the book's own XHTML
+ * and CSS, paginates per spine item (so a chapter is the unit of layout, not the
+ * whole book) and keeps a CFI location.
+ *
+ * The page is a real file on disk next to the book, which lets WKWebView fetch
+ * the EPUB from the same directory instead of receiving it as a base64 blob —
+ * that keeps a large book out of the JS bridge and out of the inline HTML.
  */
 
 // Typed as a number: Metro turns the asset into an id.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const READER_LIBRARY = require("../../assets/reader.epubjs") as number;
 
-const READER_HTML = (library: string, bookBase64: string, dark: boolean) => `<!DOCTYPE html>
+const PAGE_HTML = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; background: ${dark ? "#17171a" : "#fafafa"}; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #fafafa; }
     #viewer { position: absolute; inset: 0; }
   </style>
 </head>
 <body>
   <div id="viewer"></div>
-  <script>${library.replace(/<\/script/gi, "<\\/script")}</script>
+  <script src="./reader.js"></script>
   <script>
     (function () {
       function post(payload) {
         window.ReactNativeWebView.postMessage(JSON.stringify(payload));
       }
 
-      function base64ToArrayBuffer(base64) {
-        var binary = atob(base64);
-        var bytes = new Uint8Array(binary.length);
-        for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        return bytes.buffer;
-      }
+      var rendition = null;
 
-      var rendition;
+      window.kelApplyTheme = function (dark) {
+        document.body.style.background = dark ? "#17171a" : "#fafafa";
+        if (!rendition) return;
+        rendition.themes.override("color", dark ? "#e4e4e7" : "#18181b", true);
+        rendition.themes.override("background", dark ? "#17171a" : "#fafafa", true);
+      };
+
+      window.kelTurn = function (delta) {
+        if (!rendition) return;
+        if (delta > 0) rendition.next();
+        else rendition.prev();
+      };
+
+      window.kelClearSelection = function () {
+        if (!rendition) return;
+        var contents = rendition.getContents();
+        if (!contents) return;
+        var list = Array.isArray(contents) ? contents : [contents];
+        list.forEach(function (view) {
+          var selection = view.window && view.window.getSelection();
+          if (selection) selection.removeAllRanges();
+        });
+      };
+
       try {
-        var book = ePub(base64ToArrayBuffer("${bookBase64}"));
+        var book = ePub("book.epub");
         rendition = book.renderTo("viewer", {
           width: "100%",
           height: "100%",
           flow: "paginated",
           spread: "none",
         });
-
-        rendition.themes.override("color", ${JSON.stringify(dark ? "#e4e4e7" : "#18181b")}, true);
-        rendition.themes.override("background", ${JSON.stringify(dark ? "#17171a" : "#fafafa")}, true);
-
         rendition.display();
         post({ type: "ready" });
 
@@ -75,22 +94,24 @@ const READER_HTML = (library: string, bookBase64: string, dark: boolean) => `<!D
             type: "location",
             page: displayed.page || 1,
             total: displayed.total || 1,
-            cfi: (location.start && location.start.cfi) || null,
           });
         });
 
+        // Each spine item renders into its own iframe, so the selection has to
+        // be watched per view.
         rendition.on("rendered", function (section, view) {
           var contents = view && view.contents;
           if (!contents) return;
+          var timer = null;
           contents.window.document.addEventListener("selectionchange", function () {
-            var text = contents.window.getSelection();
-            var selected = text ? String(text).trim() : "";
-            if (selected) post({ type: "selection", text: selected.slice(0, 400) });
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(function () {
+              var selection = contents.window.getSelection();
+              var text = selection ? String(selection).trim() : "";
+              if (text) post({ type: "selection", text: text.slice(0, 600) });
+            }, 60);
           });
         });
-
-        window.kelReaderNext = function () { rendition.next(); };
-        window.kelReaderPrev = function () { rendition.prev(); };
       } catch (error) {
         post({ type: "error", message: String(error && error.message ? error.message : error) });
       }
@@ -99,47 +120,60 @@ const READER_HTML = (library: string, bookBase64: string, dark: boolean) => `<!D
 </body>
 </html>`;
 
-function cacheKey(path: string, size: number): string {
-  return `${path.replace(/[^a-zA-Z0-9._-]/g, "_")}-${size}.epub`;
+function cacheDirectory(path: string, size: number): string {
+  return `${appCacheRoot()}/epub/${path.replace(/[^a-zA-Z0-9._-]/g, "_")}-${size}`;
+}
+
+function fileUri(path: string): string {
+  return path.startsWith("file://") ? path : `file://${path}`;
 }
 
 export function EpubReader() {
   const path = useContentStore((state) => state.active.path);
-  const appearance = useResolvedAppearance();
-  const dark = appearance === "dark";
+  const dark = useResolvedAppearance() === "dark";
   const webviewRef = useRef<WebView>(null);
-  const [html, setHtml] = useState<string | null>(null);
+  const [uri, setUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(1);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
+  const sendComment = useAnnotationStore((state) => state.sendComment);
+  const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
 
   useEffect(() => {
     if (!path) return;
     let cancelled = false;
-    setHtml(null);
+    setUri(null);
     setError(null);
+    setReady(false);
 
     void (async () => {
       const client = useConnectionStore.getState().client;
       const cwd = useFilesStore.getState().cwd;
       if (!client || !cwd) throw new Error("Open a workspace first.");
 
-      const asset = Asset.fromModule(READER_LIBRARY);
-      if (!asset.localUri) await asset.downloadAsync();
-      if (!asset.localUri) throw new Error("The reader library is unavailable.");
-      const library = await readAsStringAsync(asset.localUri);
-
       const file = await client.readFile(cwd, path);
-      const base64 = await bytesToBase64(file.bytes);
+      const directory = cacheDirectory(path, file.size);
+      const bookFile = `${directory}/book.epub`;
+      const pageFile = `${directory}/index.html`;
+      const libraryFile = `${directory}/reader.js`;
 
-      // Keep a copy on disk so a book is only read from the backend once.
-      const directory = `${appCacheRoot()}/epub`;
-      await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
-      await writeAsStringAsync(`${directory}/${cacheKey(path, file.size)}`, base64, {
-        encoding: "base64",
-      }).catch(() => {});
+      const existing = await getInfoAsync(bookFile).catch(() => ({ exists: false } as const));
+      if (!existing.exists) {
+        await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
+        const base64 = await bytesToBase64(file.bytes);
+        await writeAsStringAsync(bookFile, base64, { encoding: "base64" });
+        await writeAsStringAsync(pageFile, PAGE_HTML);
+        const asset = Asset.fromModule(READER_LIBRARY);
+        if (!asset.localUri) await asset.downloadAsync();
+        if (!asset.localUri) throw new Error("The reader library is unavailable.");
+        await writeAsStringAsync(libraryFile, await readAsStringAsync(asset.localUri));
+      }
 
-      if (!cancelled) setHtml(READER_HTML(library, base64, dark));
+      if (!cancelled) setUri(fileUri(pageFile));
     })().catch((failure: unknown) => {
       if (cancelled) return;
       setError(failure instanceof Error ? failure.message : "Could not open this book.");
@@ -148,11 +182,43 @@ export function EpubReader() {
     return () => {
       cancelled = true;
     };
-  }, [path, dark]);
+  }, [path]);
 
-  const send = useCallback((script: string) => {
-    webviewRef.current?.injectJavaScript(`${script}; true;`);
+  // Theme changes apply in place; reloading would re-parse the book.
+  useEffect(() => {
+    if (!ready) return;
+    webviewRef.current?.injectJavaScript(`window.kelApplyTheme(${dark}); true;`);
+  }, [dark, ready]);
+
+  const clearSelection = useCallback(() => {
+    setSelection(null);
+    webviewRef.current?.injectJavaScript("window.kelClearSelection(); true;");
   }, []);
+
+  useEffect(() => {
+    setCommentBridge({
+      selectionText: selection,
+      onSend: async (comment: string) => {
+        const text = selection;
+        clearSelection();
+        if (!text) {
+          await sendComment(comment.trim(), null);
+          return;
+        }
+        await polishAnnotation({
+          id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          from: 0,
+          to: 0,
+          highlightedText: text,
+          blockIds: [],
+          comment: comment.trim(),
+          status: "pending",
+        });
+      },
+      onClearSelection: selection ? clearSelection : undefined,
+    });
+    return () => setCommentBridge(null);
+  }, [clearSelection, polishAnnotation, selection, sendComment, setCommentBridge]);
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
     try {
@@ -160,11 +226,16 @@ export function EpubReader() {
         type?: string;
         page?: number;
         total?: number;
+        text?: string;
         message?: string;
       };
       if (message.type === "location") {
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
+      } else if (message.type === "selection") {
+        setSelection(message.text?.trim() ? message.text.trim() : null);
+      } else if (message.type === "ready") {
+        setReady(true);
       } else if (message.type === "error") {
         setError(message.message ?? "Could not open this book.");
       }
@@ -180,7 +251,7 @@ export function EpubReader() {
       </View>
     );
   }
-  if (!html) {
+  if (!uri) {
     return (
       <View style={styles.center}>
         <ActivityIndicator color={THEME.colors.textMuted} />
@@ -193,17 +264,24 @@ export function EpubReader() {
       <WebView
         ref={webviewRef}
         style={styles.webview}
-        source={{ html }}
+        source={{ uri }}
         originWhitelist={["*"]}
         allowFileAccess
         allowFileAccessFromFileURLs
         allowUniversalAccessFromFileURLs
+        allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
         onMessage={onMessage}
         javaScriptEnabled
       />
       {/* The host's horizontal pager owns swipes, so pages turn on a tap. */}
-      <Pressable style={[styles.zone, styles.zoneLeft]} onPress={() => send("window.kelReaderPrev()")} />
-      <Pressable style={[styles.zone, styles.zoneRight]} onPress={() => send("window.kelReaderNext()")} />
+      <Pressable
+        style={[styles.zone, styles.zoneLeft]}
+        onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(-1); true;")}
+      />
+      <Pressable
+        style={[styles.zone, styles.zoneRight]}
+        onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
+      />
       <View pointerEvents="none" style={styles.pagePill}>
         <Text style={styles.pageText}>
           {page} / {total}
@@ -215,7 +293,7 @@ export function EpubReader() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  webview: { flex: 1, backgroundColor: THEME.colors.background as ColorValue },
+  webview: { flex: 1, backgroundColor: THEME.colors.background },
   zone: { position: "absolute", top: 0, bottom: 0, width: "14%" },
   zoneLeft: { left: 0 },
   zoneRight: { right: 0 },
