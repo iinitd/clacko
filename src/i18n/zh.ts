@@ -230,6 +230,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.offlineName": "{name} 睡着了",
   "chat.connectingTo": "{name} 马上到",
   "chat.notConfigured": "{name} 还没准备好",
+  "workspace.moreHidden": "还有 {count} 个",
   "chat.needModelKey": "先在设置里开启模型",
   "chat.connectingHint": "{name} 连接中…",
   "chat.offlineHint": "连不上 {name}",

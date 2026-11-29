@@ -228,6 +228,7 @@ export const en = {
   "chat.offlineName": "{name} is asleep",
   "chat.connectingTo": "{name} is on the way",
   "chat.notConfigured": "{name} isn't ready yet",
+  "workspace.moreHidden": "{count} more",
   "chat.needModelKey": "Enable a model in Settings",
   "chat.connectingHint": "Connecting to {name}…",
   "chat.offlineHint": "Can't reach {name}",

@@ -632,7 +632,12 @@ export function WorkspacePane({
                     accessibilityRole="button"
                     accessibilityLabel={t("workspace.expand", { name: source.label })}
                   >
-                    <Icon name="chevron-down" size={16} color={THEME.colors.textMuted} />
+                    <Text style={styles.groupExpandText}>
+                      {t("workspace.moreHidden", {
+                        count: workspaces.length - pinnedWorkspaces.length,
+                      })}
+                    </Text>
+                    <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
                   </PressableRow>
                 ) : null}
               </>
@@ -908,8 +913,15 @@ const styles = StyleSheet.create({
     marginHorizontal: THEME.spacing.sm,
   },
   groupExpand: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: THEME.spacing.xs,
     paddingVertical: THEME.spacing.xs,
+  },
+  groupExpandText: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
   },
   sourceChildren: {
     gap: 2,
