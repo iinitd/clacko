@@ -982,12 +982,14 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                         </View>
                       ) : null}
                       <View style={styles.filesBody}>
-                        <SidebarPreviewSlots
-                          onOpened={() => {
-                            closeWorkspaces();
-                            showDocument();
-                          }}
-                        />
+                        <View style={styles.filesPreviewSlots}>
+                          <SidebarPreviewSlots
+                            onOpened={() => {
+                              closeWorkspaces();
+                              showDocument();
+                            }}
+                          />
+                        </View>
                         {filesCwd ? (
                           <DirectoryColumn
                             cwd={filesCwd}
@@ -1189,6 +1191,12 @@ const styles = StyleSheet.create({
   filesPaneContent: {
     flex: 1,
     minHeight: 0,
+  },
+  // The slots are built for the tree, which supplies its own padding; the
+  // sheet lays them out edge to edge.
+  filesPreviewSlots: {
+    paddingHorizontal: THEME.spacing.xl,
+    paddingTop: THEME.spacing.sm,
   },
   filesToolbar: {
     flexDirection: "row",
