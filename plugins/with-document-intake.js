@@ -16,6 +16,12 @@ extension AppDelegate {
     return (attributes[.size] as? NSNumber)?.intValue
   }
 
+  // The document URL is delivered to the app delegate while JS is still booting,
+  // so the name is left in a marker file for the app to pick up afterwards.
+  private func clackoRememberImport(_ name: String, in documents: URL) {
+    try? name.write(to: documents.appendingPathComponent(".last-import"), atomically: true, encoding: .utf8)
+  }
+
   private func clackoUniqueTarget(in directory: URL, for source: URL) -> URL {
     let fileManager = FileManager.default
     let base = source.deletingPathExtension().lastPathComponent
@@ -49,6 +55,7 @@ extension AppDelegate {
 
     let existing = documents.appendingPathComponent(url.lastPathComponent)
     if let sourceSize = clackoSize(url), let existingSize = clackoSize(existing), sourceSize == existingSize {
+      clackoRememberImport(existing.lastPathComponent, in: documents)
       return
     }
 
@@ -58,10 +65,12 @@ extension AppDelegate {
     let target = clackoUniqueTarget(in: documents, for: url)
     do {
       try fileManager.copyItem(at: url, to: target)
+      clackoRememberImport(target.lastPathComponent, in: documents)
     } catch {
       // A file provider can refuse the copy while its bytes are still readable.
       if let data = try? Data(contentsOf: url) {
         try? data.write(to: target)
+        clackoRememberImport(target.lastPathComponent, in: documents)
       }
     }
   }

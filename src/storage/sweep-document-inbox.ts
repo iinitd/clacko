@@ -1,4 +1,8 @@
-import { readDirectoryAsync } from "expo-file-system/legacy";
+import {
+  deleteAsync,
+  readAsStringAsync,
+  readDirectoryAsync,
+} from "expo-file-system/legacy";
 import { listLocalDirectory } from "../backend/local/files";
 import { showToast } from "../components/Toast";
 import { openWorkspaceDocument } from "../editor/open-document";
@@ -150,21 +154,21 @@ async function resolveImportedPath(name: string): Promise<string | null> {
 }
 
 /**
- * A document opened from another app is already in the workspace by the time
- * this runs: the app delegate copies it while the security-scoped grant is still
- * valid, because that grant cannot survive the trip through JS. Refresh the
- * tree, then open the copy the user just asked for.
+ * The app delegate copies a document handed over by another app while the
+ * security-scoped grant is still valid, and leaves its name in `.last-import`.
+ * The URL itself cannot be used: it is delivered during launch, before JS is
+ * running, so the open request would be lost.
  */
-export async function handleOpenedDocument(url?: string): Promise<void> {
-  intakeDebug(`opened ${url ?? "(no url)"}`);
+export async function openLastImportedDocument(): Promise<void> {
+  const marker = `${appWorkspaceRoot()}/.last-import`;
+  const name = await readAsStringAsync(marker).catch(() => null);
+  if (!name || !name.trim()) return;
+  await deleteAsync(marker, { idempotent: true }).catch(() => {});
+  intakeDebug(`import ${name.trim()}`);
   refreshFiles();
-  await sweepDocumentInbox();
-  if (!url) return;
-  const name = documentName(url);
-  if (!name) return;
-  const path = await resolveImportedPath(name);
+  const path = await resolveImportedPath(name.trim());
   if (!path) {
-    intakeDebug(`missing ${name}`);
+    intakeDebug(`missing ${name.trim()}`);
     return;
   }
   intakeDebug(

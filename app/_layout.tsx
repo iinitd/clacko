@@ -10,7 +10,7 @@ import { flushDocumentCache } from "../src/stores/document-cache-store";
 import { flushFilesPreview } from "../src/stores/files-store";
 import { flushPersistedState } from "../src/stores/persist-storage";
 import { flushTranscriptCache } from "../src/stores/transcript-cache-store";
-import { sweepDocumentInbox } from "../src/storage/sweep-document-inbox";
+import { openLastImportedDocument, sweepDocumentInbox } from "../src/storage/sweep-document-inbox";
 import { SELECTION_TINT, THEME } from "../src/styles/theme";
 import { setSelectionTint } from "../modules/clacko-appearance";
 
@@ -211,6 +211,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (Platform.OS === "web") return;
     void sweepDocumentInbox();
+    void openLastImportedDocument();
   }, []);
 
   useEffect(() => {
@@ -242,7 +243,10 @@ export default function RootLayout() {
     const subscription = AppState.addEventListener("change", (state) => {
       // Opening a document from another app foregrounds Clacko, so this is also
       // when staged files land in the workspace.
-      if (state === "active") void sweepDocumentInbox();
+      if (state === "active") {
+        void sweepDocumentInbox();
+        void openLastImportedDocument();
+      }
       // Config writes are debounced; persist the last edit before iOS can
       // suspend the app.
       if (state !== "active") {

@@ -1,4 +1,4 @@
-import { handleOpenedDocument } from "../src/storage/sweep-document-inbox";
+import { openLastImportedDocument } from "../src/storage/sweep-document-inbox";
 
 /**
  * iOS routes documents opened from other apps through the same URL machinery as
@@ -13,7 +13,7 @@ export function redirectSystemPath({
   initial: boolean;
 }): string | null {
   if (/^(file|content|assets-library|ph):/i.test(path)) {
-    void handleOpenedDocument(path);
+    void openLastImportedDocument();
     return null;
   }
   return path;

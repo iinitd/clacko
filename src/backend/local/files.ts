@@ -156,8 +156,9 @@ export async function listLocalDirectory(cwd: string, path: string): Promise<Bac
   const atWorkspaceRoot = uri.replace(/\/+$/, "") === localSandboxRoot();
   const names = (await readDirectoryAsync(uri)).filter((name) => {
     // `Inbox` is the folder iOS stages documents in when the app does not open
-    // files in place; it is not user content.
-    return !atWorkspaceRoot || name !== "Inbox";
+    // files in place; `.last-import` remembers the document the app was just
+    // asked to open. Neither is user content.
+    return !atWorkspaceRoot || (name !== "Inbox" && name !== ".last-import");
   });
   const entries: BackendDirectoryEntry[] = await Promise.all(
     names.map(async (name) => {
