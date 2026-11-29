@@ -193,6 +193,12 @@ const PAGE = `<!DOCTYPE html>
 </body>
 </html>`;
 
+// appCacheRoot() already hands back a file:// URI, so prefixing twice would
+// produce a URL the WebView cannot load at all.
+function fileUri(path: string): string {
+  return path.startsWith("file://") ? path : `file://${path}`;
+}
+
 function cacheKey(path: string, size: number): string {
   return `${path.replace(/[^a-zA-Z0-9._-]/g, "_")}-${size}`;
 }
@@ -251,7 +257,7 @@ function PdfRenderer() {
         .split("__PDF_WORKER__")
         .join(worker);
       await writeAsStringAsync(`${directory}/index.html`, html);
-      if (!cancelled) setUri(`file://${directory}/index.html`);
+      if (!cancelled) setUri(`${fileUri(directory)}/index.html`);
     })().catch((failure: unknown) => {
       if (cancelled) return;
       setError(failure instanceof Error ? failure.message : "Could not open this PDF.");
