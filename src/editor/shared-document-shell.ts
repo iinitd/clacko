@@ -421,17 +421,25 @@ const READER_CSS = `
   html, body { height: 100%; overflow: hidden; }
   #kel-flash {
     height: 100vh;
-    overflow: hidden;
+    overflow-x: scroll;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
   }
-  #kel-root {
+  #kel-flash::-webkit-scrollbar { display: none; }
+  /* Columns overflow to the right; clipping them here would leave a single
+     page. Override the document column (max-width: 820px, centred) so one
+     column is exactly one screen wide. */
+  #kel-root.tiptap {
     height: 100vh;
+    width: 100vw;
+    max-width: none;
+    margin: 0;
     box-sizing: border-box;
     padding: 20px 22px 28px;
     column-width: calc(100vw - 44px);
     column-gap: 44px;
     column-fill: auto;
-    overflow: hidden;
   }
   #kel-root > * { break-inside: avoid; }
   #kel-root img { max-width: 100%; height: auto; }
