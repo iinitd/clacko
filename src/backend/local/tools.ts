@@ -95,6 +95,9 @@ export function createLocalTools(options: {
         }),
       ),
       execute: async ({ path, offset, limit }) => {
+        if (/\.pdf$/i.test(path)) {
+          return `${path} is a PDF. It is rendered by the viewer and its text is not readable by these tools, so ask the reader to paste the passage they mean, or to convert the PDF to text first.`;
+        }
         if (!isTextPath(path) && !isEbookPath(path)) {
           return `Not a text or ebook file: ${path}. Use list_directory to find the exact name, or move_file to rename a binary file.`;
         }

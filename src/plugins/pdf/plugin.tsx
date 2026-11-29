@@ -3,7 +3,9 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { makeDirectoryAsync, writeAsStringAsync } from "expo-file-system/legacy";
 import { appCacheRoot } from "../../storage/app-paths";
+import { useAnnotationStore } from "../../stores/annotation-store";
 import { useConnectionStore } from "../../stores/connection-store";
+import { useEditorStore } from "../../stores/editor-store";
 import { useContentStore } from "../../content/content-store";
 import { useFilesStore } from "../../stores/files-store";
 import { THEME } from "../../styles/theme";
@@ -27,6 +29,22 @@ function cacheName(path: string, size: number): string {
 
 function PdfRenderer() {
   const path = useContentStore((state) => state.active.path);
+  const sendComment = useAnnotationStore((state) => state.sendComment);
+  const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
+
+  // A PDF is rendered by WKWebView's own viewer, so its text never reaches the
+  // page DOM and a selection cannot be captured. The bar still works: the
+  // comment goes out with the file name, and the agent decides what it needs.
+  useEffect(() => {
+    setCommentBridge({
+      selectionText: null,
+      onSend: async (comment: string) => {
+        await sendComment(comment.trim(), null);
+      },
+    });
+    return () => setCommentBridge(null);
+  }, [sendComment, setCommentBridge]);
+
   const [uri, setUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
