@@ -30,6 +30,7 @@ import {
   renderPlantUmlPlaceholderHtml,
 } from "./plantuml-preview";
 import type { DocumentAssetPatch } from "./resolve-doc-images";
+import type { BackendAttachment } from "../backend";
 import { getPlugin } from "../plugins/registry";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
 import { useResolvedAppearance } from "../styles/use-appearance";
@@ -281,12 +282,12 @@ export function SharedHtmlRendererNative({
   }, [isStreaming, revising]);
 
   const handleBarSend = useCallback(
-    async (barComment: string) => {
+    async (barComment: string, attachments?: BackendAttachment[]) => {
       if (imageRef) {
         const ref = imageRef;
         setImageRef(null);
         setRevising(true);
-        await sendImageComment({ path: ref.path, kind: ref.kind }, barComment.trim());
+        await sendImageComment({ path: ref.path, kind: ref.kind }, barComment.trim(), attachments);
         return;
       }
       const sel = selectionText;
@@ -295,18 +296,21 @@ export function SharedHtmlRendererNative({
         setRevising(true);
         setSelectionText(null);
         setSelectionBlockIds([]);
-        await polishAnnotation({
-          id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          from: 0,
-          to: 0,
-          highlightedText: sel,
-          blockIds: selectionBlockIds,
-          comment: barComment.trim(),
-          status: "pending",
-        });
+        await polishAnnotation(
+          {
+            id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            from: 0,
+            to: 0,
+            highlightedText: sel,
+            blockIds: selectionBlockIds,
+            comment: barComment.trim(),
+            status: "pending",
+          },
+          attachments,
+        );
         return;
       }
-      await sendComment(barComment.trim(), null);
+      await sendComment(barComment.trim(), null, attachments);
     },
     [imageRef, polishAnnotation, selectionBlockIds, selectionText, sendComment, sendImageComment],
   );

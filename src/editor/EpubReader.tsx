@@ -18,6 +18,7 @@ import { useResolvedAppearance } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
 import { DocumentToc } from "./DocumentToc";
 import { bytesToBase64 } from "./resolve-doc-images";
+import type { BackendAttachment } from "../backend";
 
 /**
  * EPUB reading uses epub.js inside a WebView: it renders the book's own XHTML
@@ -391,22 +392,25 @@ export function EpubReader() {
   useEffect(() => {
     setCommentBridge({
       selectionText: selection,
-      onSend: async (comment: string) => {
+      onSend: async (comment: string, attachments?: BackendAttachment[]) => {
         const text = selection;
         clearSelection();
         if (!text) {
-          await sendComment(comment.trim(), null);
+          await sendComment(comment.trim(), null, attachments);
           return;
         }
-        await polishAnnotation({
-          id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          from: 0,
-          to: 0,
-          highlightedText: text,
-          blockIds: [],
-          comment: comment.trim(),
-          status: "pending",
-        });
+        await polishAnnotation(
+          {
+            id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            from: 0,
+            to: 0,
+            highlightedText: text,
+            blockIds: [],
+            comment: comment.trim(),
+            status: "pending",
+          },
+          attachments,
+        );
       },
       onClearSelection: selection ? clearSelection : undefined,
     });

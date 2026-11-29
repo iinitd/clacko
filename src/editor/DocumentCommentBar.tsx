@@ -72,7 +72,9 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
     : t("chat.notConfigured", { name: composerName });
   const backendKind = useConnectionStore((state) => state.client?.kind);
   const isStreaming = useSessionStore((state) => state.isStreaming);
-  const canAttach = backendKind === "opencode" && !isStreaming;
+  // Both backends accept images now: OpenCode natively, the local harness as
+  // model content parts.
+  const canAttach = (backendKind === "opencode" || backendKind === "local") && !isStreaming;
   const hasSelection = !!selectionText && selectionText.trim().length > 0;
   const hasImageRef = !!imageRef;
   // Either kind of reference (text, asset, or an attached image) lets an empty
