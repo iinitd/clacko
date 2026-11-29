@@ -381,22 +381,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [navTab, setNavTab] = useState<"workspace" | "files">("workspace");
   const navTabIndex = navTab === "workspace" ? 0 : 1;
-  const navTabPosition = useRef(new Animated.Value(0)).current;
   const [navTabWidth, setNavTabWidth] = useState(0);
   const navTabTravel = navTabWidth > 0 ? navTabWidth + 2 : 0;
-  const navPillX = navTabPosition.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, navTabTravel],
-  });
-  useEffect(() => {
-    Animated.spring(navTabPosition, {
-      toValue: navTabIndex,
-      useNativeDriver: true,
-      damping: 22,
-      stiffness: 220,
-      mass: 0.7,
-    }).start();
-  }, [navTabIndex, navTabPosition]);
   const [addConnectionOpen, setAddConnectionOpen] = useState(false);
   const [editingConnectionId, setEditingConnectionId] = useState<string | null>(null);
   const savedConnections = useConnectionStore((state) => state.savedConnections);
@@ -624,7 +610,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     // at Files), and a spring started on a hidden view never runs. Snap the pill
     // to the current tab whenever the sheet opens so the indicator cannot lag
     // behind the page underneath it.
-    navTabPosition.setValue(navTabIndex);
     navPagerRef.current?.scrollTo({ x: navTabIndex * navPageWidth, animated: false });
     // Only re-align when the sheet width changes (rotation / iPad form sheet).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -848,14 +833,14 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                     setNavTabWidth((current) => current === tabWidth ? current : tabWidth);
                   }}
                 >
-                  <Animated.View
+                  <View
                     pointerEvents="none"
                     style={[
                       styles.sheetTabPill,
                       {
                         width: navTabWidth,
                         opacity: navTabWidth > 0 ? 1 : 0,
-                        transform: [{ translateX: navPillX }],
+                        transform: [{ translateX: navTabIndex * navTabTravel }],
                       },
                     ]}
                   />
