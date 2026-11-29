@@ -63,25 +63,61 @@ export function sweepDocumentInbox(): Promise<void> {
 }
 
 /**
- * A document opened from another app is already in the workspace by the time
- * this runs: the app delegate copies it while the security-scoped grant is still
- * valid, because that grant cannot survive the trip through JS. Refresh the
- * tree, then open the copy the user just asked for.
+ * The app is usually launched *by* the document, so the workspace is still
+ * restoring when the open request arrives. Hold the request until the local
+ * session is ready, then open it once — polling with a timeout loses the request
+ * whenever restoring takes longer than the wait.
  */
-export async function handleOpenedDocument(url?: string): Promise<void> {
-  intakeDebug(`opened ${url ?? "(no url)"}`);
-  refreshFiles();
-  await sweepDocumentInbox();
-  if (!url) return;
-  const name = documentName(url);
-  if (!name) return;
-  const path = await resolveImportedPath(name);
-  if (!path) {
-    intakeDebug(`missing ${name}`);
-    return;
-  }
-  intakeDebug(`resolved ${path}`);
-  await openWhenReady(path);
+let pendingPath: string | null = null;
+let pendingExpiry: ReturnType<typeof setTimeout> | null = null;
+let pendingUnsubscribers: Array<() => void> = [];
+
+function workspaceReady(): boolean {
+  const connection = useConnectionStore.getState();
+  const files = useFilesStore.getState();
+  return connection.mode === "local" && Boolean(connection.client) && Boolean(files.cwd);
+}
+
+function clearPending(): void {
+  pendingPath = null;
+  if (pendingExpiry) clearTimeout(pendingExpiry);
+  pendingExpiry = null;
+  for (const unsubscribe of pendingUnsubscribers) unsubscribe();
+  pendingUnsubscribers = [];
+}
+
+function consumePendingOpen(): void {
+  if (!pendingPath || !workspaceReady()) return;
+  const path = pendingPath;
+  const cwd = useFilesStore.getState().cwd;
+  clearPending();
+  if (!cwd) return;
+  void openWorkspaceDocument(cwd, path)
+    .then((opened) => {
+      intakeDebug(opened ? `opened ${path}` : `not current ${path}`);
+      if (opened) useEditorStore.getState().showDocumentView();
+    })
+    .catch((error: unknown) => {
+      intakeDebug(`error ${error instanceof Error ? error.message : "unknown"}`);
+    });
+}
+
+function queueOpen(path: string): void {
+  clearPending();
+  pendingPath = path;
+  consumePendingOpen();
+  if (!pendingPath) return;
+  pendingUnsubscribers = [
+    useConnectionStore.subscribe(consumePendingOpen),
+    useFilesStore.subscribe(consumePendingOpen),
+  ];
+  pendingExpiry = setTimeout(() => {
+    if (!pendingPath) return;
+    intakeDebug(
+      `timeout mode=${useConnectionStore.getState().mode} cwd=${useFilesStore.getState().cwd ?? "none"}`,
+    );
+    clearPending();
+  }, 30_000);
 }
 
 function documentName(url: string): string {
@@ -114,24 +150,23 @@ async function resolveImportedPath(name: string): Promise<string | null> {
 }
 
 /**
- * The app was launched by the document, so the workspace is still restoring when
- * this runs. Wait for the local session, then open the file once.
+ * A document opened from another app is already in the workspace by the time
+ * this runs: the app delegate copies it while the security-scoped grant is still
+ * valid, because that grant cannot survive the trip through JS. Refresh the
+ * tree, then open the copy the user just asked for.
  */
-async function openWhenReady(path: string): Promise<void> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const connection = useConnectionStore.getState();
-    const files = useFilesStore.getState();
-    if (connection.mode === "local" && connection.client && files.cwd) {
-      try {
-        const opened = await openWorkspaceDocument(files.cwd, path);
-        intakeDebug(opened ? `opened ${path}` : `not current ${path}`);
-        if (opened) useEditorStore.getState().showDocumentView();
-      } catch (error) {
-        intakeDebug(`error ${error instanceof Error ? error.message : "unknown"}`);
-      }
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+export async function handleOpenedDocument(url?: string): Promise<void> {
+  intakeDebug(`opened ${url ?? "(no url)"}`);
+  refreshFiles();
+  await sweepDocumentInbox();
+  if (!url) return;
+  const name = documentName(url);
+  if (!name) return;
+  const path = await resolveImportedPath(name);
+  if (!path) {
+    intakeDebug(`missing ${name}`);
+    return;
   }
-  intakeDebug(`timeout mode=${useConnectionStore.getState().mode} cwd=${useFilesStore.getState().cwd ?? "none"}`);
+  intakeDebug(`resolved ${path}`);
+  queueOpen(path);
 }
