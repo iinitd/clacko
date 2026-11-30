@@ -127,9 +127,11 @@ const PAGE_HTML = `<!DOCTYPE html>
         if (MODE !== "paged") return;
         var scroller = pagedScroller();
         if (!scroller) return;
-        // The manager re-applies overflow auto when it lays out, so this has
-        // to win over the stylesheet.
-        scroller.style.setProperty("overflow-y", "hidden", "important");
+        // Keep the scroller scrollable. Hiding the overflow made WebKit paint
+        // the whole chapter on every programmatic jump, which is exactly the
+        // stutter this mode was meant to remove.
+        scroller.style.setProperty("overflow-y", "auto", "important");
+        scroller.style.setProperty("-webkit-overflow-scrolling", "touch");
       }
 
       function postPagedLocation() {
