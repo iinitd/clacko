@@ -40,6 +40,7 @@ import {
 } from "./ModelSwitcher";
 import { SessionUsageRow } from "./SessionUsageRow";
 import { Icon } from "../components/Icon";
+import { HalfSheet } from "../components/HalfSheet";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
@@ -375,12 +376,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const [newSessionError, setNewSessionError] = useState<string | null>(null);
   useEffect(() => {
-    onSwitcherOpenChange?.(switcherOpen);
-  }, [onSwitcherOpenChange, switcherOpen]);
+    onSwitcherOpenChange?.(switcherOpen || infoOpen);
+  }, [infoOpen, onSwitcherOpenChange, switcherOpen]);
 
   useEffect(() => {
     if (!switcherControl) return;
-    switcherControl.current = () => setSwitcherOpen(false);
+    switcherControl.current = () => {
+      setSwitcherOpen(false);
+      setInfoOpen(false);
+    };
     return () => {
       switcherControl.current = null;
     };
@@ -711,37 +715,40 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           accessibilityLabel={t("chat.closeSessionList")}
         />
       ) : null}
-      {(showHeader || onRequestClose) && switcherOpen ? (
-        <View style={styles.switcherPanel}>
-          <View style={styles.switcherHeading}>
-            <Text style={styles.switcherHeadingText}>{t("chat.sessions")}</Text>
-            <View style={styles.switcherHeadingRight}>
-              <TouchableOpacity
-                style={styles.switcherAdd}
-                activeOpacity={0.6}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.newSessionAccessibility")}
-                onPress={() => {
-                  hapticTap("light");
-                  setSwitcherOpen(false);
-                  setNewSessionError(null);
-                  setNewSessionPickerOpen(true);
-                }}
-                disabled={
-                  switcherBusy ||
-                  newSessionBusy ||
-                  opening ||
-                  isSwitchingConnection ||
-                  connectionStatus !== "connected" ||
-                  !localApiReady ||
-                  !cwd
-                }
-                hitSlop={8}
-              >
-                <Icon name="plus" size={16} color={THEME.colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-          </View>
+      {(showHeader || onRequestClose) ? (
+        <HalfSheet
+          visible={switcherOpen}
+          title={t("chat.sessions")}
+          onClose={() => setSwitcherOpen(false)}
+          heightRatio={0.55}
+          scrollable={false}
+          headerActions={
+            <TouchableOpacity
+              style={styles.switcherAdd}
+              activeOpacity={0.6}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.newSessionAccessibility")}
+              onPress={() => {
+                hapticTap("light");
+                setSwitcherOpen(false);
+                setNewSessionError(null);
+                setNewSessionPickerOpen(true);
+              }}
+              disabled={
+                switcherBusy ||
+                newSessionBusy ||
+                opening ||
+                isSwitchingConnection ||
+                connectionStatus !== "connected" ||
+                !localApiReady ||
+                !cwd
+              }
+              hitSlop={8}
+            >
+              <Icon name="plus" size={16} color={THEME.colors.textSecondary} />
+            </TouchableOpacity>
+          }
+        >
           {switcherError ? <Text style={styles.switcherError}>{switcherError}</Text> : null}
           <ScrollView
             style={styles.switcherList}
@@ -830,7 +837,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               </View>
             ))}
           </ScrollView>
-        </View>
+        </HalfSheet>
       ) : null}
       {(showHeader || onRequestClose) && infoOpen ? (
         <View style={styles.switcherPanel}>
@@ -1001,8 +1008,7 @@ const styles = StyleSheet.create({
     color: THEME.colors.textMuted,
   },
   switcherList: {
-    maxHeight: 280,
-    flexGrow: 0,
+    flex: 1,
   },
   switcherSource: {
     paddingHorizontal: THEME.spacing.xs,

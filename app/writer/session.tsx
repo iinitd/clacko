@@ -22,6 +22,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { STATUS_DOT_RING, THEME } from "../../src/styles/theme";
+import { HalfSheet } from "../../src/components/HalfSheet";
 import { useResolvedAppearance } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ChatInput } from "../../src/agent/ChatInput";
@@ -470,17 +471,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     dismissKeyboard();
     useEditorStore.getState().closeFilesSheet();
   }, []);
-  const handleFilesBack = useCallback(() => {
-    // iOS swipe-dismissal reports through onRequestClose; that is a close, not
-    // an Android back press. Only Android walks one folder up first.
-    if (Platform.OS === "ios" || !filesFolder) {
-      closeFiles();
-      return;
-    }
-    setFilesFolder(
-      filesFolder.includes("/") ? filesFolder.slice(0, filesFolder.lastIndexOf("/")) : "",
-    );
-  }, [closeFiles, filesFolder]);
   const openWorkspaces = useCallback(() => {
     dismissKeyboard();
     setNavOpen(true);
@@ -786,7 +776,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         animationType="slide"
         presentationStyle="pageSheet"
         allowSwipeDismissal
-        onRequestClose={handleFilesBack}
+        onRequestClose={closeWorkspaces}
         onDismiss={() => {
           setAddConnectionOpen(false);
           setEditingConnectionId(null);
@@ -900,93 +890,75 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         </View>
       </Modal>
 
-      {/* Files have their own full-page sheet, opened from the document
-          header, so browsing files never goes through the workspace list. */}
-      <Modal
+      {/* Files open as a half sheet from the document header, so browsing
+          never goes through the workspace list. */}
+      <HalfSheet
         visible={filesSheetOpen}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        allowSwipeDismissal
-        onRequestClose={handleFilesBack}
-        onDismiss={closeFiles}
+        title={t("common.files")}
+        onClose={closeFiles}
+        heightRatio={0.6}
+        scrollable={false}
       >
-        {filesSheetOpen ? (
-          <View style={[styles.pageSheet, { paddingBottom: insets.bottom }]}>
-            <View style={styles.pageSheetHeader}>
-              <View style={styles.pageSheetClose} />
-              <Text style={styles.sheetTitle} numberOfLines={1}>{t("common.files")}</Text>
-              <PressableRow
-                style={styles.pageSheetClose}
-                onPress={closeFiles}
-                haptic="light"
-                accessibilityLabel={t("common.close")}
-              >
-                <Icon name="close" size={18} color={THEME.colors.textSecondary} />
-              </PressableRow>
+    <View style={styles.filesPaneContent}>
+          {fileActions.canManage || (localBackend && liveFilesCwd) ? (
+            <View style={styles.filesToolbar}>
+              {fileActions.canManage ? (
+                <PressableRow
+                  style={styles.filesPill}
+                  onPress={() => fileActions.openNewFolder(filesFolder)}
+                  haptic="light"
+                  scale={false}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("files.newFolder")}
+                >
+                  <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                  <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
+                </PressableRow>
+              ) : null}
+              {localBackend && liveFilesCwd ? (
+                <PressableRow
+                  style={styles.filesPill}
+                  onPress={() => void importFiles()}
+                  haptic="light"
+                  scale={false}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("chat.importFiles")}
+                >
+                  <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                  <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
+                </PressableRow>
+              ) : null}
             </View>
-                <View style={styles.filesPaneContent}>
-                  {fileActions.canManage || (localBackend && liveFilesCwd) ? (
-                    <View style={styles.filesToolbar}>
-                      {fileActions.canManage ? (
-                        <PressableRow
-                          style={styles.filesPill}
-                          onPress={() => fileActions.openNewFolder(filesFolder)}
-                          haptic="light"
-                          scale={false}
-                          accessibilityRole="button"
-                          accessibilityLabel={t("files.newFolder")}
-                        >
-                          <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
-                          <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
-                        </PressableRow>
-                      ) : null}
-                      {localBackend && liveFilesCwd ? (
-                        <PressableRow
-                          style={styles.filesPill}
-                          onPress={() => void importFiles()}
-                          haptic="light"
-                          scale={false}
-                          accessibilityRole="button"
-                          accessibilityLabel={t("chat.importFiles")}
-                        >
-                          <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
-                          <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
-                        </PressableRow>
-                      ) : null}
-                    </View>
-                  ) : null}
-                  <View style={styles.filesBody}>
-                    <SidebarPreviewSlots
-                      onOpened={() => {
-                        closeFiles();
-                        showDocument();
-                      }}
-                    />
-                    {filesCwd ? (
-                      <DirectoryColumn
-                        cwd={filesCwd}
-                        path={filesFolder}
-                        cachedEntries={cachedFiles}
-                        activePath={openDocumentPath}
-                        refreshToken={filesRefreshToken + filesRefreshSignal}
-                        canManage={fileActions.canManage}
-                        onEntryLongPress={fileActions.openMenu}
-                        dialogs={fileActions.dialogs}
-                        onNavigate={setFilesFolder}
-                        onOpenFile={async (path) => {
-                          await openWorkspaceDocument(filesCwd, path);
-                          closeWorkspaces();
-                          showDocument();
-                        }}
-                      />
-                    ) : null}
-                  </View>
-                </View>
-
-            <ToastHost />
+          ) : null}
+          <View style={styles.filesBody}>
+            <SidebarPreviewSlots
+              onOpened={() => {
+                closeFiles();
+                showDocument();
+              }}
+            />
+            {filesCwd ? (
+              <DirectoryColumn
+                cwd={filesCwd}
+                path={filesFolder}
+                cachedEntries={cachedFiles}
+                activePath={openDocumentPath}
+                refreshToken={filesRefreshToken + filesRefreshSignal}
+                canManage={fileActions.canManage}
+                onEntryLongPress={fileActions.openMenu}
+                dialogs={fileActions.dialogs}
+                onNavigate={setFilesFolder}
+                onOpenFile={async (path) => {
+                  await openWorkspaceDocument(filesCwd, path);
+                  closeFiles();
+                  showDocument();
+                }}
+              />
+            ) : null}
           </View>
-        ) : null}
-      </Modal>
+        </View>
+
+      </HalfSheet>
     </View>
   );
 }

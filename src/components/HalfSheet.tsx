@@ -28,6 +28,8 @@ export function HalfSheet({
   scrollToEndOnOpen = false,
   stickyHeaderIndices,
   headerActions,
+  heightRatio = 0.75,
+  scrollable = true,
 }: {
   visible: boolean;
   title: string;
@@ -39,10 +41,17 @@ export function HalfSheet({
   stickyHeaderIndices?: number[];
   /** Buttons shown in the title bar, before the close button. */
   headerActions?: ReactNode;
+  /** Share of the screen height the sheet takes. */
+  heightRatio?: number;
+  /**
+   * Off when the content scrolls itself (a list that virtualises its rows):
+   * nesting it inside this sheet's ScrollView would break that.
+   */
+  scrollable?: boolean;
 }) {
   const { t } = useI18n();
   const { height } = useWindowDimensions();
-  const sheetHeight = Math.round(height * 0.75);
+  const sheetHeight = Math.round(height * heightRatio);
   const scrollRef = useRef<ScrollView>(null);
   const userTookOver = useRef(false);
 
@@ -155,20 +164,24 @@ export function HalfSheet({
               <Icon name="close" size={18} color={THEME.colors.textSecondary} />
             </PressableRow>
           </View>
-          <ScrollView
-            ref={scrollRef}
-            contentContainerStyle={styles.content}
-            stickyHeaderIndices={stickyHeaderIndices}
-            keyboardShouldPersistTaps="handled"
-            onScrollBeginDrag={() => {
-              userTookOver.current = true;
-            }}
-            onTouchStart={() => {
-              userTookOver.current = true;
-            }}
-          >
-            {children}
-          </ScrollView>
+          {scrollable ? (
+            <ScrollView
+              ref={scrollRef}
+              contentContainerStyle={styles.content}
+              stickyHeaderIndices={stickyHeaderIndices}
+              keyboardShouldPersistTaps="handled"
+              onScrollBeginDrag={() => {
+                userTookOver.current = true;
+              }}
+              onTouchStart={() => {
+                userTookOver.current = true;
+              }}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.plainContent}>{children}</View>
+          )}
         </Animated.View>
       </View>
     </Modal>
@@ -222,6 +235,10 @@ const styles = StyleSheet.create({
     height: 32,
     alignItems: "center",
     justifyContent: "center",
+  },
+  plainContent: {
+    flex: 1,
+    minHeight: 0,
   },
   content: {
     paddingHorizontal: THEME.spacing.lg,
