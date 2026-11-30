@@ -371,6 +371,13 @@ export function EpubReader() {
   );
 
   const readingMode = usePreferencesStore((state) => state.readingMode);
+  // Set when a tap is injected, cleared when the page reports where it landed.
+  const tapRef = useRef(0);
+  const turn = useCallback((delta: number) => {
+    tapRef.current = Date.now();
+    console.log("[epub] tap", delta > 0 ? "next" : "prev");
+    webviewRef.current?.injectJavaScript(`window.kelTurn(${delta}); true;`);
+  }, []);
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
   const sendComment = useAnnotationStore((state) => state.sendComment);
   const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
@@ -501,6 +508,9 @@ export function EpubReader() {
         return;
       }
       if (message.type === "location") {
+        const startedAt = tapRef.current;
+        tapRef.current = 0;
+        console.log("[epub] location", message.page, message.total, startedAt ? `${Date.now() - startedAt}ms after tap` : "");
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
         setReady(true);
@@ -568,11 +578,11 @@ export function EpubReader() {
       {/* Swipes belong to the book's own scrolling, so tapping moves a screen. */}
       <Pressable
         style={[styles.zone, styles.zoneLeft]}
-        onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(-1); true;")}
+        onPress={() => turn(-1)}
       />
       <Pressable
         style={[styles.zone, styles.zoneRight]}
-        onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
+        onPress={() => turn(1)}
       />
       <View pointerEvents="none" style={styles.pagePill}>
         <Text style={styles.pageText}>
