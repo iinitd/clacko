@@ -171,6 +171,7 @@ const PAGE_HTML = `<!DOCTYPE html>
             var start = (location && location.start) || {};
             if (MODE === "paged") {
               lastCfi = start.cfi || lastCfi;
+              postPagedLocation();
               return;
             }
             // A scrolling book has no page numbers: a section's own count
@@ -272,7 +273,21 @@ const PAGE_HTML = `<!DOCTYPE html>
         scroller.scrollTop = Math.max(0, Math.min(max, next));
         // The continuous manager only reports section changes, so paging posts
         // its own position.
-        if (MODE === "paged") postPagedLocation();
+        if (MODE === "paged") {
+          postPagedLocation();
+          // At the end of what is rendered there is nothing to scroll into yet:
+          // ask for the next section and finish the turn once it arrives, so a
+          // tap never lands on an empty stretch.
+          if (delta > 0 && next >= max - 1) {
+            try {
+              rendition.manager.update();
+            } catch (error) {}
+            setTimeout(function () {
+              var grown = scroller.scrollHeight - scroller.clientHeight;
+              if (grown > max + 4) scrollByScreen(delta);
+            }, 220);
+          }
+        }
         return true;
       }
 
@@ -305,6 +320,10 @@ const PAGE_HTML = `<!DOCTYPE html>
 
       window.kelTurn = function (delta) {
         if (scrollByScreen(delta)) return;
+        if (MODE === "paged") {
+          postPagedLocation();
+          return;
+        }
         if (!rendition || !rendition.manager) return;
         if (turning) {
           // At most two queued taps: a burst should advance a page or two, not
