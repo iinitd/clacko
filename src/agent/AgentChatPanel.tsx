@@ -713,11 +713,12 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         </>
       ) : null}
 
-      {(showHeader || onRequestClose) && (switcherOpen || infoOpen) ? (
+      {/* Only the inline details panel needs this: the session list is its own
+          modal sheet, which dims the screen once. */}
+      {(showHeader || onRequestClose) && infoOpen ? (
         <Pressable
           style={styles.switcherBackdrop}
           onPress={() => {
-            setSwitcherOpen(false);
             setInfoOpen(false);
           }}
           accessibilityRole="button"
