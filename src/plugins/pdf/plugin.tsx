@@ -13,6 +13,7 @@ import { useConnectionStore } from "../../stores/connection-store";
 import { useContentStore } from "../../content/content-store";
 import { useEditorStore } from "../../stores/editor-store";
 import { useFilesStore } from "../../stores/files-store";
+import { usePreferencesStore } from "../../stores/preferences-store";
 import { THEME } from "../../styles/theme";
 import { bytesToBase64 } from "../../editor/resolve-doc-images";
 import { registerPlugin } from "../registry";
@@ -56,6 +57,9 @@ const PAGE = `<!DOCTYPE html>
   <div id="scroll"><div id="pages"></div></div>
   <script>
     (function () {
+      // "paged" shows one page and turns it on a tap; "scroll" stacks every page
+      // and lets the reader move through them continuously.
+      var MODE = __PDF_MODE__;
       function post(payload) { window.ReactNativeWebView.postMessage(JSON.stringify(payload)); }
       function status(text) { document.getElementById("status").textContent = text; }
       window.onerror = function (message) {
@@ -68,10 +72,9 @@ const PAGE = `<!DOCTYPE html>
       var doc = null;
       var total = 0;
       var current = 0;
-      var sheets = [];
+      var busy = false;
       var column = document.getElementById("scroll");
       var holder = document.getElementById("pages");
-      var pending = false;
       // The worker script is already in this document, so pdf.js runs on the
       // main thread instead of asking the browser for a Worker. WKWebView
       // refuses to start one for file:// pages.
@@ -79,10 +82,84 @@ const PAGE = `<!DOCTYPE html>
 
       function sheetWidth() { return column.clientWidth || 320; }
 
-      // Every page is laid out up front so the scrollbar and the jumps between
-      // pages are right, but only the pages near the viewport are painted.
+      // Paints one page into its own canvas and text layer. Both modes use it;
+      // they differ only in which pages get painted and when.
+      function paint(entry) {
+        if (entry.painted || entry.painting) return;
+        entry.painting = true;
+        var ratio = entry.ratio;
+        var canvas = entry.canvas;
+        canvas.width = Math.floor(entry.viewport.width * ratio);
+        canvas.height = Math.floor(entry.viewport.height * ratio);
+        canvas.style.width = Math.floor(entry.viewport.width) + "px";
+        canvas.style.height = Math.floor(entry.viewport.height) + "px";
+        entry.layer.style.setProperty("--scale-factor", String(entry.scale));
+        return entry.page
+          .render({
+            canvasContext: canvas.getContext("2d"),
+            viewport: entry.viewport,
+            transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
+          })
+          .promise.then(function () {
+            return entry.page.getTextContent().then(function (textContent) {
+              return pdfjsLib
+                .renderTextLayer({
+                  textContentSource: textContent,
+                  textContent: textContent,
+                  container: entry.layer,
+                  viewport: entry.viewport,
+                  textDivs: [],
+                })
+                .promise;
+            });
+          })
+          .then(function () {
+            entry.painted = true;
+            entry.painting = false;
+          })
+          .catch(function (error) {
+            entry.painting = false;
+            post({ type: "diag", message: "page " + entry.number + " " + String(error) });
+          });
+      }
+
+      function makeSheet(number, page) {
+        var base = page.getViewport({ scale: 1 });
+        var scale = sheetWidth() / base.width;
+        var viewport = page.getViewport({ scale: scale });
+        var div = document.createElement("div");
+        div.className = "sheet";
+        div.style.width = Math.floor(viewport.width) + "px";
+        div.style.height = Math.floor(viewport.height) + "px";
+        var canvas = document.createElement("canvas");
+        canvas.style.display = "block";
+        div.appendChild(canvas);
+        var layer = document.createElement("div");
+        layer.className = "textLayer";
+        div.appendChild(layer);
+        return {
+          number: number,
+          div: div,
+          canvas: canvas,
+          layer: layer,
+          page: page,
+          viewport: viewport,
+          scale: scale,
+          ratio: Math.min(window.devicePixelRatio || 1, 2),
+          painted: false,
+          painting: false,
+        };
+      }
+
+      // ---------- continuous scrolling ----------
+
+      var sheets = [];
+      var pending = false;
+      var jumping = false;
+      var jumpTarget = null;
+      var jumpDeadline = 0;
+
       function build() {
-        var width = sheetWidth();
         var chain = Promise.resolve();
         sheets = [];
         holder.innerHTML = "";
@@ -90,76 +167,14 @@ const PAGE = `<!DOCTYPE html>
           (function (number) {
             chain = chain.then(function () {
               return doc.getPage(number).then(function (page) {
-                var base = page.getViewport({ scale: 1 });
-                var scale = width / base.width;
-                var viewport = page.getViewport({ scale: scale });
-                var div = document.createElement("div");
-                div.className = "sheet";
-                div.style.width = Math.floor(viewport.width) + "px";
-                div.style.height = Math.floor(viewport.height) + "px";
-                var canvas = document.createElement("canvas");
-                canvas.style.display = "block";
-                div.appendChild(canvas);
-                var layer = document.createElement("div");
-                layer.className = "textLayer";
-                div.appendChild(layer);
-                holder.appendChild(div);
-                sheets.push({
-                  number: number,
-                  div: div,
-                  canvas: canvas,
-                  layer: layer,
-                  page: page,
-                  viewport: viewport,
-                  scale: scale,
-                  ratio: Math.min(window.devicePixelRatio || 1, 2),
-                  painted: false,
-                  painting: false,
-                });
+                var sheet = makeSheet(number, page);
+                holder.appendChild(sheet.div);
+                sheets.push(sheet);
               });
             });
           })(n);
         }
         return chain;
-      }
-
-      function paint(sheet) {
-        if (sheet.painted || sheet.painting) return;
-        sheet.painting = true;
-        var ratio = sheet.ratio;
-        var canvas = sheet.canvas;
-        canvas.width = Math.floor(sheet.viewport.width * ratio);
-        canvas.height = Math.floor(sheet.viewport.height * ratio);
-        canvas.style.width = Math.floor(sheet.viewport.width) + "px";
-        canvas.style.height = Math.floor(sheet.viewport.height) + "px";
-        sheet.layer.style.setProperty("--scale-factor", String(sheet.scale));
-        return sheet.page
-          .render({
-            canvasContext: canvas.getContext("2d"),
-            viewport: sheet.viewport,
-            transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
-          })
-          .promise.then(function () {
-            return sheet.page.getTextContent().then(function (textContent) {
-              return pdfjsLib
-                .renderTextLayer({
-                  textContentSource: textContent,
-                  textContent: textContent,
-                  container: sheet.layer,
-                  viewport: sheet.viewport,
-                  textDivs: [],
-                })
-                .promise;
-            });
-          })
-          .then(function () {
-            sheet.painted = true;
-            sheet.painting = false;
-          })
-          .catch(function (error) {
-            sheet.painting = false;
-            post({ type: "diag", message: "page " + sheet.number + " " + String(error) });
-          });
       }
 
       // Pages far from the viewport give their memory back; scrolling back
@@ -220,10 +235,6 @@ const PAGE = `<!DOCTYPE html>
 
       // A timer rather than requestAnimationFrame: the loop only needs to run a
       // few times a second, and a timer keeps working in a background WebView.
-      var jumping = false;
-      var jumpTarget = null;
-      var jumpDeadline = 0;
-
       function scheduleUpdate() {
         if (pending) return;
         pending = true;
@@ -233,11 +244,16 @@ const PAGE = `<!DOCTYPE html>
         }, 80);
       }
 
-      column.addEventListener("scroll", scheduleUpdate, { passive: true });
+      function startScroll() {
+        column.addEventListener("scroll", scheduleUpdate, { passive: true });
+        return build().then(function () {
+          status("");
+          current = 0;
+          update();
+        });
+      }
 
-      // Taps request the neighbouring page; the column scrolls there instead of
-      // replacing the page, so reading stays continuous.
-      window.kelTurn = function (delta) {
+      function turnScroll(delta) {
         if (!sheets.length) return;
         var next = Math.min(Math.max(nearestPage() + delta, 1), total);
         var sheet = sheets[next - 1];
@@ -249,6 +265,53 @@ const PAGE = `<!DOCTYPE html>
         column.scrollTo({ top: jumpTarget, behavior: "smooth" });
         post({ type: "location", page: current, total: total });
         scheduleUpdate();
+      }
+
+      // ---------- paged ----------
+
+      var pagedEntry = null;
+
+      function startPaged() {
+        status("");
+        return showPaged(1);
+      }
+
+      function showPaged(number) {
+        var target = Math.min(Math.max(number, 1), total);
+        return doc.getPage(target).then(function (page) {
+          holder.innerHTML = "";
+          var entry = makeSheet(target, page);
+          // A paged sheet is centred and fills the width, as before.
+          holder.appendChild(entry.div);
+          column.scrollTop = 0;
+          pagedEntry = entry;
+          return paint(entry).then(function () {
+            current = target;
+            post({ type: "location", page: current, total: total });
+          });
+        });
+      }
+
+      function turnPaged(delta) {
+        if (busy) return;
+        var next = current + delta;
+        if (next < 1 || next > total) return;
+        busy = true;
+        // A queued turn makes the next one feel laggy, so taps are dropped
+        // while a page is still painting.
+        showPaged(next)
+          .catch(function (error) {
+            post({ type: "error", message: String(error && error.message ? error.message : error) });
+          })
+          .then(function () {
+            busy = false;
+          });
+      }
+
+      window.kelTurn = function (delta) {
+        if (!doc) return;
+        if (MODE === "paged") turnPaged(delta);
+        else turnScroll(delta);
       };
 
       window.kelChunk = function (base64) { chunks.push(base64); };
@@ -260,17 +323,15 @@ const PAGE = `<!DOCTYPE html>
           var bytes = new Uint8Array(binary.length);
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           status("opening " + bytes.length + " bytes");
-          post({ type: "diag", message: "pdfjs " + pdfjsLib.version + " bytes " + bytes.length });
+          setTimeout(function () {
+            if (!current) status("still loading after 8s");
+          }, 8000);
           pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise
             .then(function (document) {
               doc = document;
               total = doc.numPages;
               post({ type: "ready", pages: total });
-              return build().then(function () {
-                status("");
-                current = 0;
-                update();
-              });
+              return MODE === "paged" ? startPaged() : startScroll();
             })
             .catch(function (error) {
               status("open failed");
@@ -293,6 +354,10 @@ const PAGE = `<!DOCTYPE html>
         var anchor = current;
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(function () {
+          if (MODE === "paged") {
+            showPaged(anchor);
+            return;
+          }
           build().then(function () {
             current = 0;
             var sheet = sheets[Math.min(Math.max(anchor, 1), total) - 1];
@@ -351,6 +416,8 @@ function PdfRenderer() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(1);
   const [selection, setSelection] = useState<string | null>(null);
+  // How pages advance: turned by taps, or read as one continuous column.
+  const readingMode = usePreferencesStore((state) => state.readingMode);
 
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
   const sendComment = useAnnotationStore((state) => state.sendComment);
@@ -373,7 +440,7 @@ function PdfRenderer() {
       if (cancelled) return;
       bookRef.current = base64.startsWith("data:") ? base64.slice(base64.indexOf(",") + 1) : base64;
 
-      const directory = `${appCacheRoot()}/pdf/${cacheKey(path, file.size)}`;
+      const directory = `${appCacheRoot()}/pdf/${cacheKey(path, file.size)}-${readingMode}`;
       await makeDirectoryAsync(directory, { intermediates: true }).catch(() => {});
       const [library, worker, viewerCss] = await Promise.all([
         assetText(PDFJS_LIB),
@@ -386,7 +453,9 @@ function PdfRenderer() {
         .split("__PDF_LIB__")
         .join(library)
         .split("__PDF_WORKER__")
-        .join(worker);
+        .join(worker)
+        .split("__PDF_MODE__")
+        .join(JSON.stringify(readingMode));
       await writeAsStringAsync(`${directory}/index.html`, html);
       if (!cancelled) setUri(`${fileUri(directory)}/index.html`);
     })().catch((failure: unknown) => {
@@ -397,7 +466,7 @@ function PdfRenderer() {
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, readingMode]);
 
   const sendBook = useCallback(() => {
     const base64 = bookRef.current;

@@ -49,8 +49,9 @@ export function SettingsPane() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const appearance = usePreferencesStore((state) => state.appearance);
   const setAppearance = usePreferencesStore((state) => state.setAppearance);
-  const pageSwipeEnabled = usePreferencesStore((state) => state.pageSwipeEnabled);
-  const setPageSwipeEnabled = usePreferencesStore((state) => state.setPageSwipeEnabled);
+  const readingMode = usePreferencesStore((state) => state.readingMode);
+  const setReadingMode = usePreferencesStore((state) => state.setReadingMode);
+  const [readingModeOpen, setReadingModeOpen] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
@@ -286,25 +287,59 @@ export function SettingsPane() {
           scale={false}
           pressTint={false}
           onPress={() => {
-            hapticTap("selection");
-            setPageSwipeEnabled(!pageSwipeEnabled);
+            hapticTap("light");
+            setReadingModeOpen((open) => !open);
           }}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: pageSwipeEnabled }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: readingModeOpen }}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="grid" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="rows" size={16} color={THEME.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>{t("settings.pageSwipeTitle")}</Text>
-            <Text style={styles.rowHint}>{t("settings.pageSwipeHint")}</Text>
+            <Text style={styles.rowTitle}>{t("settings.readingModeTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.readingModeHint")}</Text>
           </View>
           <View style={styles.rowTrailing}>
             <Text style={styles.rowValue}>
-              {pageSwipeEnabled ? t("settings.on") : t("settings.off")}
+              {readingMode === "paged"
+                ? t("settings.readingModePaged")
+                : t("settings.readingModeScroll")}
             </Text>
+            <Icon name={readingModeOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
           </View>
         </PressableRow>
+        {readingModeOpen ? (
+          <View style={styles.dropdown}>
+            {([
+              ["paged", t("settings.readingModePaged")],
+              ["scroll", t("settings.readingModeScroll")],
+            ] as const).map(([value, label]) => {
+              const active = readingMode === value;
+              return (
+                <PressableRow
+                  key={value}
+                  style={styles.dropdownOption}
+                  haptic="light"
+                  scale={false}
+                  pressTint={false}
+                  onPress={() => {
+                    hapticTap("selection");
+                    setReadingMode(value);
+                    setReadingModeOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
+                    {label}
+                  </Text>
+                  {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                </PressableRow>
+              );
+            })}
+          </View>
+        ) : null}
       </View>
 
       <Text style={styles.sectionLabel}>{t("settings.language")}</Text>

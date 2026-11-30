@@ -61,6 +61,7 @@ export const DEFAULT_AGENT_PROMPT =
 /** The default template for file comments; editable in Settings. */
 export type LanguagePreference = "system" | "en" | "zh";
 export type AppearancePreference = "system" | "light" | "dark";
+export type ReadingMode = "paged" | "scroll";
 
 export const DEFAULT_COMMENT_PROMPT = `File: {filename}
 
@@ -133,11 +134,9 @@ interface PreferencesStore {
   setLanguage: (language: LanguagePreference) => void;
   appearance: AppearancePreference;
   setAppearance: (appearance: AppearancePreference) => void;
-  // Whether a horizontal swipe on the document or chat page switches between
-  // them. Off by default would surprise; readers who page by hand can turn it
-  // off so a stray swipe stays inside the document.
-  pageSwipeEnabled: boolean;
-  setPageSwipeEnabled: (enabled: boolean) => void;
+  // How PDFs and EPUBs advance: tap-turned pages, or one continuous scroll.
+  readingMode: ReadingMode;
+  setReadingMode: (mode: ReadingMode) => void;
   sidebarTab: "files" | "workspaces";
   setSidebarTab: (tab: "files" | "workspaces") => void;
   collapsedWorkspaceSources: Record<string, boolean>;
@@ -216,8 +215,8 @@ export const usePreferencesStore = create<PreferencesStore>()(
       setLanguage: (language) => set({ language }),
       appearance: "system",
       setAppearance: (appearance) => set({ appearance }),
-      pageSwipeEnabled: true,
-      setPageSwipeEnabled: (pageSwipeEnabled) => set({ pageSwipeEnabled }),
+      readingMode: "scroll",
+      setReadingMode: (readingMode) => set({ readingMode }),
       sidebarTab: "files",
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       agentPrompt: DEFAULT_AGENT_PROMPT,

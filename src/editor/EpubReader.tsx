@@ -14,6 +14,7 @@ import { useConnectionStore } from "../stores/connection-store";
 import { useContentStore } from "../content/content-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
+import { usePreferencesStore } from "../stores/preferences-store";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
 import { DocumentToc } from "./DocumentToc";
@@ -62,6 +63,8 @@ const PAGE_HTML = `<!DOCTYPE html>
       var rendition = null;
       var pendingDark = false;
       var chunks = [];
+      // "paged" turns columns on a tap; "scroll" stacks chapters and scrolls.
+      var MODE = __EPUB_MODE__;
 
       window.addEventListener("error", function (event) {
         post({ type: "error", message: "script: " + (event && event.message ? event.message : "unknown") });
@@ -106,15 +109,15 @@ const PAGE_HTML = `<!DOCTYPE html>
       function start(input, resumeCfi) {
         try {
           var book = ePub(input);
-          // Continuous vertical reading: chapters stack and scroll together
-          // instead of turning in columns.
-          rendition = book.renderTo("viewer", {
-            width: "100%",
-            height: "100%",
-            flow: "scrolled-doc",
-            manager: "continuous",
-            spread: "none",
-          });
+          rendition = book.renderTo("viewer", MODE === "paged"
+            ? { width: "100%", height: "100%", flow: "paginated", spread: "none" }
+            : {
+                width: "100%",
+                height: "100%",
+                flow: "scrolled-doc",
+                manager: "continuous",
+                spread: "none",
+              });
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
@@ -123,12 +126,20 @@ const PAGE_HTML = `<!DOCTYPE html>
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
           });
 
-          // Continuous books have no page numbers: a section's own page count
-          // restarts as chapters load and unload, which made the indicator jump
-          // around. Report the section instead, which stays stable while
-          // scrolling.
           rendition.on("relocated", function (location) {
             var start = (location && location.start) || {};
+            if (MODE === "paged") {
+              var displayed = start.displayed || {};
+              post({
+                type: "location",
+                page: displayed.page || 1,
+                total: displayed.total || 1,
+                cfi: start.cfi || null,
+              });
+              return;
+            }
+            // A scrolling book has no page numbers: a section's own count
+            // restarts as chapters load and unload, so report the section.
             var sections = book.spine && book.spine.spineItems ? book.spine.spineItems.length : 0;
             post({
               type: "location",
@@ -220,7 +231,7 @@ const PAGE_HTML = `<!DOCTYPE html>
       }
 
       window.kelTurn = function (delta) {
-        if (scrollByScreen(delta)) return;
+        if (MODE !== "paged" && scrollByScreen(delta)) return;
         // A queued turn makes the next one feel laggy, so taps are dropped while
         // one is running. The guard must never latch: a turn that spans a
         // chapter can take a while, and release on the promise alone would leave
@@ -341,6 +352,7 @@ export function EpubReader() {
     [toc],
   );
 
+  const readingMode = usePreferencesStore((state) => state.readingMode);
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
   const sendComment = useAnnotationStore((state) => state.sendComment);
   const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
@@ -378,7 +390,10 @@ export function EpubReader() {
       if (!jszip.localUri) await jszip.downloadAsync();
       if (!jszip.localUri) throw new Error("The archive library is unavailable.");
       await writeAsStringAsync(`${directory}/jszip.js`, await readAsStringAsync(jszip.localUri));
-      await writeAsStringAsync(`${directory}/index.html`, PAGE_HTML);
+      await writeAsStringAsync(
+        `${directory}/index.html`,
+        PAGE_HTML.split("__EPUB_MODE__").join(JSON.stringify(readingMode)),
+      );
 
       if (!cancelled) setUri(fileUri(`${directory}/index.html`));
     })().catch((failure: unknown) => {
@@ -389,7 +404,7 @@ export function EpubReader() {
     return () => {
       cancelled = true;
     };
-  }, [path, cwd, client]);
+  }, [path, cwd, client, readingMode]);
 
   const sendBook = useCallback(() => {
     const base64 = bookRef.current;
