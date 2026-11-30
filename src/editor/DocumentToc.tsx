@@ -54,23 +54,24 @@ export function DocumentToc({
         accessibilityRole={hasToc ? "button" : undefined}
         accessibilityLabel={hasToc ? "Toggle table of contents" : undefined}
       >
-        <Text style={styles.titleText} numberOfLines={1}>
-          {title}
-        </Text>
-        {hasToc ? (
-          <View style={styles.titleIcon} pointerEvents="none">
+        <View style={styles.titleRow} pointerEvents="none">
+          <Text style={styles.titleText} numberOfLines={1}>
+            {title}
+          </Text>
+          {hasToc ? (
             <Icon
-              name="list"
-              size={16}
-              color={open ? THEME.colors.text : THEME.colors.textMuted}
+              name={open ? "chevron-up" : "chevron-down"}
+              size={14}
+              color={THEME.colors.textMuted}
             />
-          </View>
-        ) : null}
+          ) : null}
+        </View>
       </TouchableOpacity>
 
       {onOpenFiles ? (
-        // Mirrors the outline toggle on the trailing edge so the title stays on
-        // the screen's centre line with a control on each side.
+        // Navigation belongs on the left edge, under the workspace button; the
+        // outline is signalled by the chevron inside the title instead of a
+        // second icon on the right, which made the two rows read as a grid.
         <Pressable
           style={({ pressed }) => [styles.filesButton, pressed && styles.filesButtonPressed]}
           onPress={() => {
@@ -141,8 +142,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 48,
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
   titleText: {
-    width: "100%",
+    flexShrink: 1,
     textAlign: "center",
     fontSize: 16,
     fontWeight: "600",
@@ -160,15 +167,6 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   filesButtonPressed: { opacity: 0.5 },
-  // The outline toggle floats at the trailing edge so the title can sit on the
-  // screen's centre line, matching the conversation header.
-  titleIcon: {
-    position: "absolute",
-    right: THEME.spacing.lg,
-    top: 0,
-    bottom: 0,
-    justifyContent: "center",
-  },
   // Keep the title bar in the document flow, but float the outline over the
   // document so opening it never shifts the rendered Markdown.
   tocPanel: {
