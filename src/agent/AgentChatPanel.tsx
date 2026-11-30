@@ -41,7 +41,7 @@ import {
 import { SessionUsageRow } from "./SessionUsageRow";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
-import { hapticTap } from "../components/PressableRow";
+import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 import type { BackendAgentEntry } from "../backend";
@@ -369,6 +369,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // The header title opens this session's own details, mirroring the document
   // page where the title opens the outline.
   const [infoOpen, setInfoOpen] = useState(false);
+  const pendingNewSession = useRef(false);
   const [switcherBusy, setSwitcherBusy] = useState(false);
   const [switcherError, setSwitcherError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<CatalogSession | null>(null);
@@ -378,6 +379,14 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   useEffect(() => {
     onSwitcherOpenChange?.(switcherOpen || infoOpen);
   }, [infoOpen, onSwitcherOpenChange, switcherOpen]);
+
+  // A new-session tap closes this sheet first; the picker opens afterwards.
+  useEffect(() => {
+    if (switcherOpen || !pendingNewSession.current) return;
+    pendingNewSession.current = false;
+    const timer = setTimeout(() => setNewSessionPickerOpen(true), 260);
+    return () => clearTimeout(timer);
+  }, [switcherOpen]);
 
   useEffect(() => {
     if (!switcherControl) return;
@@ -722,33 +731,27 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           onClose={() => setSwitcherOpen(false)}
           heightRatio={0.55}
           scrollable={false}
-          headerActions={
-            <TouchableOpacity
-              style={styles.switcherAdd}
-              activeOpacity={0.6}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.newSessionAccessibility")}
+        >
+          <View style={styles.sessionToolbar}>
+            <PressableRow
+              style={styles.sessionPill}
               onPress={() => {
                 hapticTap("light");
-                setSwitcherOpen(false);
+                // The picker is a second modal: opening it while this sheet is
+                // still dismissing is silently refused by iOS, so wait for the
+                // close to finish.
+                pendingNewSession.current = true;
                 setNewSessionError(null);
-                setNewSessionPickerOpen(true);
+                setSwitcherOpen(false);
               }}
-              disabled={
-                switcherBusy ||
-                newSessionBusy ||
-                opening ||
-                isSwitchingConnection ||
-                connectionStatus !== "connected" ||
-                !localApiReady ||
-                !cwd
-              }
-              hitSlop={8}
+              scale={false}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.newSessionAccessibility")}
             >
-              <Icon name="plus" size={16} color={THEME.colors.textSecondary} />
-            </TouchableOpacity>
-          }
-        >
+              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+              <Text style={styles.sessionPillText}>{t("chat.newSession")}</Text>
+            </PressableRow>
+          </View>
           {switcherError ? <Text style={styles.switcherError}>{switcherError}</Text> : null}
           <ScrollView
             style={styles.switcherList}
@@ -956,6 +959,31 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 19,
     backgroundColor: THEME.colors.overlaySoft,
+  },
+  sessionToolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+    paddingHorizontal: THEME.spacing.xl,
+    paddingVertical: THEME.spacing.sm,
+    backgroundColor: THEME.colors.surface,
+  },
+  sessionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
+  },
+  sessionPillText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: THEME.colors.textSecondary,
   },
   switcherPanel: {
     position: "absolute",
