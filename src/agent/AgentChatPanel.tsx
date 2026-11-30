@@ -756,6 +756,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           {switcherError ? <Text style={styles.switcherError}>{switcherError}</Text> : null}
           <ScrollView
             style={styles.switcherList}
+            contentContainerStyle={styles.switcherListContent}
             keyboardShouldPersistTaps="handled"
           >
             {sessionSources.length === 0 ? (
@@ -1040,6 +1041,10 @@ const styles = StyleSheet.create({
     flex: 1,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: THEME.colors.borderSoft,
+  },
+  switcherListContent: {
+    paddingTop: THEME.spacing.md,
+    paddingBottom: THEME.spacing.lg,
   },
   switcherSource: {
     paddingHorizontal: THEME.spacing.xs,
