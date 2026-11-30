@@ -1059,7 +1059,11 @@ const styles = StyleSheet.create({
     gap: THEME.spacing.md,
     paddingVertical: 11,
     paddingHorizontal: THEME.spacing.md,
-    borderRadius: 8,
+    // Inset from the sheet's edges so the selected row reads as a rounded
+    // card instead of a full-width band.
+    marginHorizontal: THEME.spacing.md,
+    marginVertical: 1,
+    borderRadius: 10,
   },
   switcherTitle: {
     fontSize: 15,
