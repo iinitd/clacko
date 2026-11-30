@@ -277,17 +277,14 @@ const PAGE_HTML = `<!DOCTYPE html>
         // its own position.
         if (MODE === "paged") {
           postPagedLocation();
-          // At the end of what is rendered there is nothing to scroll into yet:
-          // ask for the next section and finish the turn once it arrives, so a
-          // tap never lands on an empty stretch.
+          // The end of the rendered text: ask for the next section and stop
+          // here. Retrying the turn once it arrived made the reader bounce
+          // between two pages, because the scroll bounds move while a section
+          // loads.
           if (delta > 0 && next >= max - 1) {
             try {
               rendition.manager.update();
             } catch (error) {}
-            setTimeout(function () {
-              var grown = scroller.scrollHeight - scroller.clientHeight;
-              if (grown > max + 4) scrollByScreen(delta);
-            }, 220);
           }
         }
         return true;
