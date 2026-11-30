@@ -44,6 +44,14 @@ export interface BackendConnection {
 export interface LocalProviderKey {
   apiKey: string;
   baseUrl?: string;
+  /** Preset the user picked, kept so the form can show its name. */
+  preset?: string;
+  /**
+   * Which API dialect this endpoint speaks. Absent means "decide from the
+   * model catalog" (the OpenCode gateways publish it); everything else is
+   * explicit so a proxy is never guessed at.
+   */
+  format?: "auto" | "openai" | "anthropic";
   /** Per-group switch; absent means enabled. */
   enabled?: boolean;
 }

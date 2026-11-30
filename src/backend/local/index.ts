@@ -49,14 +49,17 @@ import { readLocalMemory } from "./memory";
 import { appDataRoot } from "../../storage/app-paths";
 import { usePreferencesStore } from "../../stores/preferences-store";
 import { resolveLocalProviderProfile } from "./profiles";
+import { localProviderPreset } from "./presets";
 import { anthropicBaseUrl, isClaudeModel, isDirectDeepSeekBase } from "./anthropic";
 import { createLocalTools } from "./tools";
 
 export interface LocalProviderOptions {
   apiKey: string;
-  /** OpenAI-compatible endpoint, e.g. a proxy or a local gateway. */
+  /** Endpoint for this key: OpenAI-compatible, or Messages when format says so. */
   baseUrl?: string;
   label?: string;
+  preset?: string;
+  format?: "auto" | "openai" | "anthropic";
 }
 
 export interface LocalHarnessOptions {
@@ -631,12 +634,16 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     : [{ apiKey: "", baseUrl: "" }];
   const providers = rawProviders.map((entry, index) => {
     const profile = resolveLocalProviderProfile(entry.baseUrl);
+    const preset = localProviderPreset(entry.preset);
     return {
       id: `local-${index}`,
       apiKey: entry.apiKey,
       baseUrl: entry.baseUrl ?? "",
       profile,
-      label: entry.label?.trim() || profile.label,
+      // An explicit choice wins; "auto" (and older configs) fall back to the
+      // catalog, then to the endpoint's own label.
+      format: entry.format ?? "auto",
+      label: entry.label?.trim() || preset?.label || profile.label,
     };
   });
   // Keep duplicate labels distinguishable in the provider picker.
@@ -815,20 +822,32 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       }
       const cachedModel = providerModelCache.get(provider.id)?.models
         .find((entry) => entry.id === modelId);
-      // The catalog declares each model's native protocol (`recommended_api`
-      // plus the per-protocol `api` entry). Fall back to the Claude prefix only
-      // when a session predates the model list.
-      const protocol = cachedModel?.protocol
-        ?? (isClaudeModel(modelId) ? "messages" : "chat-completions");
+      // The user's format choice wins. With "auto" the catalog declares each
+      // model's native protocol; the Claude prefix is only a last resort for
+      // sessions that predate the model list.
+      const protocol = provider.format === "anthropic"
+        ? "messages"
+        : provider.format === "openai"
+          ? "chat-completions"
+          : cachedModel?.protocol ?? (isClaudeModel(modelId) ? "messages" : "chat-completions");
       const gatewayMessagesBase = anthropicBaseUrl(provider.baseUrl);
       // DeepSeek's own Anthropic API runs `web_search_20250305` server-side. The
       // OpenCode gateway drops that non-function tool for DeepSeek (the model
       // never sees it), so only route direct DeepSeek keys through Messages.
-      const deepSeekMessages = isDirectDeepSeekBase(provider.baseUrl) &&
+      // Only an endpoint that has not been pinned to a format gets the automatic
+      // DeepSeek Messages route: an explicit OpenAI choice must be obeyed.
+      const deepSeekMessages = provider.format === "auto" &&
+        isDirectDeepSeekBase(provider.baseUrl) &&
         /^deepseek[-.]/i.test(modelId);
-      const messagesBase = protocol === "messages"
-        ? cachedModel?.apiBaseUrl ?? gatewayMessagesBase
-        : deepSeekMessages ? gatewayMessagesBase : null;
+      // A chosen Messages endpoint is used as typed; known gateways still get
+      // their Anthropic sibling path derived for them.
+      const explicitMessagesBase = provider.format === "anthropic"
+        ? gatewayMessagesBase ?? (provider.baseUrl.trim() ? provider.baseUrl.trim().replace(/\/+$/, "") : null)
+        : null;
+      const messagesBase = explicitMessagesBase
+        ?? (protocol === "messages"
+          ? cachedModel?.apiBaseUrl ?? gatewayMessagesBase
+          : deepSeekMessages ? gatewayMessagesBase : null);
       const anthropic = messagesBase
         ? createAnthropic({ apiKey: provider.apiKey, baseURL: messagesBase })
         : null;

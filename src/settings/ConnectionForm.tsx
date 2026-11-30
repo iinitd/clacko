@@ -18,6 +18,7 @@ import {
   type SavedBackendConnection,
 } from "../stores/connection-store";
 import { RingSpinner } from "../components/RingSpinner";
+import { LOCAL_PROVIDER_PRESETS } from "../backend/local/presets";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { Icon } from "../components/Icon";
 import { randomAlias } from "../editor/connection-alias";
@@ -307,6 +308,7 @@ export function ConnectionForm({
 
   // Persisted state from before multi-key local support may not carry the list.
   const providerKeys = localProviders ?? [];
+  const [presetOpen, setPresetOpen] = useState<number | null>(null);
   const hasUsableKey = providerKeys.some((provider) =>
     provider.enabled !== false && Boolean(provider.apiKey.trim()));
 
@@ -440,6 +442,96 @@ export function ConnectionForm({
                     ) : null}
                   </View>
                 </View>
+                <Text style={styles.fieldLabel}>{t("connection.apiPreset")}</Text>
+                <Pressable
+                  style={({ pressed }) => [styles.presetToggle, pressed && styles.presetTogglePressed]}
+                  onPress={() => {
+                    hapticTap("light");
+                    setPresetOpen(presetOpen === index ? null : index);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: presetOpen === index }}
+                >
+                  <Text style={styles.presetToggleText}>
+                    {LOCAL_PROVIDER_PRESETS.find((preset) => preset.id === provider.preset)?.label
+                      ?? t("connection.apiPresetCustom")}
+                  </Text>
+                  <Icon
+                    name={presetOpen === index ? "chevron-up" : "chevron-down"}
+                    size={16}
+                    color={THEME.colors.textMuted}
+                  />
+                </Pressable>
+                {presetOpen === index ? (
+                  <View style={styles.presetList}>
+                    {LOCAL_PROVIDER_PRESETS.map((preset) => {
+                      const active = (provider.preset ?? "custom") === preset.id;
+                      return (
+                        <Pressable
+                          key={preset.id}
+                          style={({ pressed }) => [styles.presetOption, pressed && styles.presetOptionPressed]}
+                          onPress={() => {
+                            hapticTap("selection");
+                            const next = [...providerKeys];
+                            next[index] = {
+                              ...next[index],
+                              preset: preset.id,
+                              // Custom keeps whatever endpoint was typed.
+                              baseUrl: preset.id === "custom" ? next[index].baseUrl ?? "" : preset.baseUrl,
+                              format: preset.format,
+                            };
+                            setLocalProviders(next);
+                            setPresetOpen(null);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                        >
+                          <Text style={[styles.presetOptionText, active && styles.presetOptionTextActive]}>
+                            {preset.label}
+                          </Text>
+                          {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                <Text style={styles.fieldLabel}>{t("connection.apiFormat")}</Text>
+                <View style={styles.formatRow}>
+                  {(
+                    [
+                      ["auto", t("connection.apiFormatAuto")],
+                      ["openai", "OpenAI"],
+                      ["anthropic", "Anthropic"],
+                    ] as const
+                  ).map(([value, label]) => {
+                    const active = (provider.format ?? "auto") === value;
+                    return (
+                      <Pressable
+                        key={value}
+                        style={({ pressed }) => [
+                          styles.formatChip,
+                          active && styles.formatChipActive,
+                          pressed && styles.formatChipPressed,
+                        ]}
+                        onPress={() => {
+                          hapticTap("selection");
+                          const next = [...providerKeys];
+                          next[index] = { ...next[index], format: value };
+                          setLocalProviders(next);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={[styles.formatChipText, active && styles.formatChipTextActive]}>
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.hint}>{t("connection.apiFormatHint")}</Text>
+
                 <TextInput
                   style={styles.input}
                   value={provider.apiKey}
@@ -762,6 +854,61 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.72 }],
     marginHorizontal: -6,
   },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: THEME.colors.textMuted,
+    marginTop: 2,
+  },
+  presetToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    borderRadius: THEME.radii.lg,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 11,
+    backgroundColor: THEME.colors.background,
+  },
+  presetTogglePressed: { opacity: 0.7 },
+  presetToggleText: { fontSize: 15, color: THEME.colors.text },
+  presetList: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    borderRadius: THEME.radii.lg,
+    overflow: "hidden",
+    backgroundColor: THEME.colors.background,
+  },
+  presetOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 11,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.colors.border,
+  },
+  presetOptionPressed: { backgroundColor: THEME.colors.surface },
+  presetOptionText: { fontSize: 15, color: THEME.colors.textSecondary },
+  presetOptionTextActive: { color: THEME.colors.text, fontWeight: "600" },
+  formatRow: { flexDirection: "row", gap: 8 },
+  formatChip: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 9,
+    borderRadius: THEME.radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
+  },
+  formatChipActive: {
+    borderColor: THEME.colors.primary,
+    backgroundColor: THEME.colors.primary,
+  },
+  formatChipPressed: { opacity: 0.8 },
+  formatChipText: { fontSize: 13, color: THEME.colors.textSecondary },
+  formatChipTextActive: { color: THEME.colors.onPrimary, fontWeight: "600" },
   providerBlock: {
     gap: 8,
     padding: 10,
