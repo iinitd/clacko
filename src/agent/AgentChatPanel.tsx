@@ -1057,7 +1057,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: THEME.spacing.md,
-    paddingVertical: 11,
+    paddingVertical: 8,
     paddingHorizontal: THEME.spacing.md,
     // Inset from the sheet's edges so the selected row reads as a rounded
     // card instead of a full-width band.
