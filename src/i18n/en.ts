@@ -192,6 +192,7 @@ export const en = {
   "chat.couldNotRename": "Could not rename this session.",
   "chat.renameUnsupported": "This backend does not support renaming sessions.",
   "chat.chooseSession": "Choose session, current: {title}",
+  "chat.sessionInfo": "Session details",
   "chat.openSessionList": "Open session list",
   "chat.closeSessionList": "Close session list",
   "chat.newSessionAccessibility": "New session",

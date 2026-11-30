@@ -194,6 +194,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.couldNotRename": "无法重命名这个会话。",
   "chat.renameUnsupported": "这个后端不支持重命名会话。",
   "chat.chooseSession": "选择会话，当前：{title}",
+  "chat.sessionInfo": "会话信息",
   "chat.openSessionList": "打开会话列表",
   "chat.closeSessionList": "关闭会话列表",
   "chat.newSessionAccessibility": "新建会话",

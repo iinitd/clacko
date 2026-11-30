@@ -365,6 +365,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   }, [agentId, activeConnectionId, agentStatus]);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  // The header title opens this session's own details, mirroring the document
+  // page where the title opens the outline.
+  const [infoOpen, setInfoOpen] = useState(false);
   const [switcherBusy, setSwitcherBusy] = useState(false);
   const [switcherError, setSwitcherError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<CatalogSession | null>(null);
@@ -652,24 +655,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       ) : onRequestClose ? (
         <>
           <View style={styles.mobileHeader}>
-            <View style={styles.mobileHeaderSide} />
-            <TouchableOpacity
-              style={styles.mobileHeaderCenter}
-              activeOpacity={0.6}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.chooseSession", { title: sessionTitle })}
-              accessibilityState={{ expanded: switcherOpen }}
-              onPress={() => {
-                hapticTap("light");
-                setSwitcherOpen((v) => !v);
-              }}
-            >
-              <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
-                {sessionTitle}
-              </Text>
-            </TouchableOpacity>
-            {/* The caret sits on the right edge, the way the document page puts
-                its pane switch there, instead of hugging the title. */}
+            {/* Navigation sits on the left edge, matching the document page's
+                file button under the workspace button. */}
             <TouchableOpacity
               style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
               activeOpacity={0.6}
@@ -678,24 +665,48 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               accessibilityState={{ expanded: switcherOpen }}
               onPress={() => {
                 hapticTap("light");
+                setInfoOpen(false);
                 setSwitcherOpen((v) => !v);
               }}
               hitSlop={8}
             >
-              <Icon
-                name={switcherOpen ? "chevron-up" : "chevron-down"}
-                size={16}
-                color={THEME.colors.textSecondary}
-              />
+              <Icon name="chat" size={19} color={THEME.colors.textSecondary} />
             </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.mobileHeaderCenter}
+              activeOpacity={0.6}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.sessionInfo")}
+              accessibilityState={{ expanded: infoOpen }}
+              onPress={() => {
+                hapticTap("light");
+                setSwitcherOpen(false);
+                setInfoOpen((v) => !v);
+              }}
+            >
+              <View style={styles.mobileHeaderTitleRow} pointerEvents="none">
+                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
+                  {sessionTitle}
+                </Text>
+                <Icon
+                  name={infoOpen ? "chevron-up" : "chevron-down"}
+                  size={14}
+                  color={THEME.colors.textMuted}
+                />
+              </View>
+            </TouchableOpacity>
+            <View style={styles.mobileHeaderSide} />
           </View>
         </>
       ) : null}
 
-      {(showHeader || onRequestClose) && switcherOpen ? (
+      {(showHeader || onRequestClose) && (switcherOpen || infoOpen) ? (
         <Pressable
           style={styles.switcherBackdrop}
-          onPress={() => setSwitcherOpen(false)}
+          onPress={() => {
+            setSwitcherOpen(false);
+            setInfoOpen(false);
+          }}
           accessibilityRole="button"
           accessibilityLabel={t("chat.closeSessionList")}
         />
@@ -819,15 +830,17 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               </View>
             ))}
           </ScrollView>
-          {!showHeader ? (
-            <View style={styles.switcherFooter}>
-              <SessionUsageRow />
-              <View style={styles.switcherModelRow}>
-                <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
-                <ModelSwitcher />
-              </View>
+        </View>
+      ) : null}
+      {(showHeader || onRequestClose) && infoOpen ? (
+        <View style={styles.switcherPanel}>
+          <View style={styles.infoBody}>
+            <SessionUsageRow />
+            <View style={styles.switcherModelRow}>
+              <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
+              <ModelSwitcher />
             </View>
-          ) : null}
+          </View>
         </View>
       ) : null}
 
@@ -908,6 +921,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  mobileHeaderTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   // The right-hand session caret; sized like the left spacer so the title keeps
   // the screen's centre line.
@@ -1051,6 +1069,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: THEME.colors.textMuted,
     paddingVertical: THEME.spacing.sm,
+  },
+  infoBody: {
+    paddingBottom: THEME.spacing.xs,
   },
   switcherFooter: {
     marginTop: THEME.spacing.sm,
