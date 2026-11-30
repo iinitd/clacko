@@ -1038,6 +1038,8 @@ const styles = StyleSheet.create({
   },
   switcherList: {
     flex: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.colors.borderSoft,
   },
   switcherSource: {
     paddingHorizontal: THEME.spacing.xs,
