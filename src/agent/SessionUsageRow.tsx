@@ -60,13 +60,14 @@ export function SessionUsageRow() {
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 28,
+    // Matches the model/name rows in the details panel so the three lines keep
+    // one rhythm instead of the usage line sitting higher than its neighbours.
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: THEME.spacing.md,
     paddingHorizontal: THEME.spacing.xs,
-    paddingBottom: THEME.spacing.sm,
   },
   label: {
     fontSize: 14,

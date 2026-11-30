@@ -199,6 +199,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.closeSessionList": "关闭会话列表",
   "chat.newSessionAccessibility": "新建会话",
   "chat.model": "模型",
+  "chat.name": "名称",
   "chat.changeModel": "切换模型",
   "chat.apply": "应用",
   "chat.create": "创建",

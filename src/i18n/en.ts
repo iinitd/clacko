@@ -197,6 +197,7 @@ export const en = {
   "chat.closeSessionList": "Close session list",
   "chat.newSessionAccessibility": "New session",
   "chat.model": "Model",
+  "chat.name": "Name",
   "chat.changeModel": "Change model",
   "chat.apply": "Apply",
   "chat.create": "Create",

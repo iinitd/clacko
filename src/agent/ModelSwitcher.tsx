@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.border,
     backgroundColor: THEME.colors.backgroundSecondary,
-    maxWidth: 220,
+    maxWidth: 260,
   },
   triggerDisabled: {
     opacity: 0.45,

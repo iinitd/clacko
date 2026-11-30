@@ -540,6 +540,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     connections.find((entry) => entry.id === activeConnectionId)?.client?.renameAgent,
   );
 
+  // The session entry in the header mirrors the rows in its list: a finished
+  // turn the reader has not opened leaves the same green dot on the icon.
+  const hasUnreadSession = sessionSources.some((section) =>
+    section.data.some(({ connectionId, agent }) => {
+      if (agent.id === agentId) return false;
+      const key = agentActivityKey(connectionId, agent.id);
+      return !runningSessions[key] && Boolean(completedSessions[key]);
+    }));
+
   const sessionTitle = showingCachedTranscript && cachedTranscript
     ? cachedTranscript.title
     : activeSessionTitle(entries, activeConnectionId, agentId);
@@ -674,7 +683,10 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               }}
               hitSlop={8}
             >
-              <Icon name="chat" size={19} color={THEME.colors.textSecondary} />
+              <View style={styles.mobileHeaderEntryIcon}>
+                <Icon name="chat" size={17} color={THEME.colors.textMuted} />
+                {hasUnreadSession ? <View style={styles.mobileHeaderUnread} /> : null}
+              </View>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.mobileHeaderCenter}
@@ -692,11 +704,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
                   {sessionTitle}
                 </Text>
-                <Icon
-                  name={infoOpen ? "chevron-up" : "chevron-down"}
-                  size={14}
-                  color={THEME.colors.textMuted}
-                />
+                {/* Outside the centring box so the name stays on the screen's
+                    centre line; the caret hangs off its right edge. */}
+                <View style={styles.mobileHeaderCaret}>
+                  <Icon
+                    name={infoOpen ? "chevron-up" : "chevron-down"}
+                    size={14}
+                    color={THEME.colors.textMuted}
+                  />
+                </View>
               </View>
             </TouchableOpacity>
             <View style={styles.mobileHeaderSide} />
@@ -833,29 +849,36 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       {(showHeader || onRequestClose) && infoOpen ? (
         <View style={styles.switcherPanel}>
           <View style={styles.infoBody}>
-            <SessionUsageRow />
+            {currentSession ? (
+              <TouchableOpacity
+                style={styles.switcherModelRow}
+                activeOpacity={0.6}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.renameSession")}
+                disabled={!renameSupported}
+                onPress={() => {
+                  hapticTap("light");
+                  setRenameTarget(currentSession);
+                }}
+              >
+                <Text style={styles.switcherModelLabel}>{t("chat.name")}</Text>
+                <View style={[styles.infoNamePill, !renameSupported && styles.infoNamePillDisabled]}>
+                  <Text style={styles.infoNameText} numberOfLines={1}>
+                    {sessionTitle}
+                  </Text>
+                  <Text style={styles.infoNameChevron}>▾</Text>
+                </View>
+              </TouchableOpacity>
+            ) : null}
             <View style={styles.switcherModelRow}>
               <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
               <ModelSwitcher />
             </View>
+            <SessionUsageRow />
             {currentSession ? (
               <View style={styles.infoActions}>
-                {renameSupported ? (
-                  <TouchableOpacity
-                    style={styles.infoAction}
-                    activeOpacity={0.6}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      hapticTap("light");
-                      setInfoOpen(false);
-                      setRenameTarget(currentSession);
-                    }}
-                  >
-                    <Text style={styles.infoActionText}>{t("common.rename")}</Text>
-                  </TouchableOpacity>
-                ) : null}
                 <TouchableOpacity
-                  style={styles.infoAction}
+                  style={[styles.infoAction, styles.infoActionDanger]}
                   activeOpacity={0.6}
                   accessibilityRole="button"
                   onPress={() => {
@@ -864,6 +887,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     confirmDelete(currentSession);
                   }}
                 >
+                  <Icon name="archive" size={12} color={THEME.colors.errorText} />
                   <Text style={[styles.infoActionText, styles.infoActionDestructive]}>
                     {t("chat.archive")}
                   </Text>
@@ -938,14 +962,29 @@ const styles = StyleSheet.create({
     zIndex: 21,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: THEME.spacing.md,
+    paddingHorizontal: THEME.spacing.xs,
     backgroundColor: THEME.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: THEME.colors.border,
   },
   mobileHeaderSide: {
-    width: 32,
-    height: 32,
+    width: 40,
+    height: 34,
+  },
+  mobileHeaderEntryIcon: {
+    width: 18,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mobileHeaderUnread: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.colors.success,
   },
   mobileHeaderCenter: {
     flex: 1,
@@ -953,9 +992,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   mobileHeaderTitleRow: {
-    flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "center",
+    minWidth: 0,
+  },
+  mobileHeaderCaret: {
+    position: "absolute",
+    right: -18,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
   },
   // The right-hand session caret; sized like the left spacer so the title keeps
   // the screen's centre line.
@@ -967,6 +1013,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: "500",
     color: THEME.colors.text,
+    flexShrink: 1,
     maxWidth: 220,
   },
   // Session switcher drops a slim list under the header when expanded. Lives
@@ -1139,18 +1186,29 @@ const styles = StyleSheet.create({
   },
   infoActions: {
     marginTop: THEME.spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.borderSoft,
+    flexDirection: "row",
+    gap: 6,
   },
   infoAction: {
-    paddingVertical: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: THEME.radii.full,
+    backgroundColor: THEME.colors.surface,
+  },
+  infoActionDanger: {
+    backgroundColor: THEME.colors.errorSoft,
   },
   infoActionText: {
-    fontSize: 15,
-    color: THEME.colors.text,
+    fontSize: 12,
+    fontWeight: "500",
+    color: THEME.colors.textSecondary,
   },
   infoActionDestructive: {
-    color: THEME.colors.error,
+    color: THEME.colors.errorText,
   },
   switcherFooter: {
     marginTop: THEME.spacing.sm,
@@ -1168,6 +1226,32 @@ const styles = StyleSheet.create({
   },
   switcherModelLabel: {
     fontSize: 14,
+    color: THEME.colors.textMuted,
+  },
+  // The session name reads as the same pill as the model beside it: one line,
+  // chevron on the right, because tapping it opens the rename prompt.
+  infoNamePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: THEME.spacing.xs,
+    paddingHorizontal: THEME.spacing.sm,
+    paddingVertical: 4,
+    borderRadius: THEME.radii.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.backgroundSecondary,
+    maxWidth: 260,
+  },
+  infoNamePillDisabled: {
+    opacity: 0.45,
+  },
+  infoNameText: {
+    flexShrink: 1,
+    fontSize: 14,
+    color: THEME.colors.textSecondary,
+  },
+  infoNameChevron: {
+    fontSize: 12,
     color: THEME.colors.textMuted,
   },
   headerLeft: {

@@ -79,7 +79,7 @@ function GroupExpandRow({
 }) {
   const [pressed, setPressed] = useState(false);
   // Feedback without a fill: the count and the chevron fade while pressed.
-  const color = pressed ? THEME.colors.textMuted : THEME.colors.textSecondary;
+  const color = pressed ? THEME.colors.textSubtle : THEME.colors.textMuted;
   return (
     <Pressable
       style={styles.groupExpand}

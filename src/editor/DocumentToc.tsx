@@ -59,11 +59,16 @@ export function DocumentToc({
             {title}
           </Text>
           {hasToc ? (
-            <Icon
-              name={open ? "chevron-up" : "chevron-down"}
-              size={14}
-              color={THEME.colors.textMuted}
-            />
+            // Laid out outside the centring box: the name should sit on the
+            // screen's centre line, and the caret hanging off its right edge
+            // must not pull it left.
+            <View style={styles.titleCaret}>
+              <Icon
+                name={open ? "chevron-up" : "chevron-down"}
+                size={14}
+                color={THEME.colors.textMuted}
+              />
+            </View>
           ) : null}
         </View>
       </TouchableOpacity>
@@ -81,7 +86,7 @@ export function DocumentToc({
           accessibilityRole="button"
           accessibilityLabel="Open files"
         >
-          <Icon name="folder" size={17} color={THEME.colors.textMuted} />
+          <Icon name="folder" size={19} color={THEME.colors.textMuted} />
         </Pressable>
       ) : null}
 
@@ -143,10 +148,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 48,
   },
   titleRow: {
-    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+  },
+  titleCaret: {
+    position: "absolute",
+    right: -18,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
   },
   titleText: {
     flexShrink: 1,
@@ -161,7 +171,7 @@ const styles = StyleSheet.create({
     left: THEME.spacing.xs,
     top: 0,
     bottom: 0,
-    width: 44,
+    width: 40,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 2,
