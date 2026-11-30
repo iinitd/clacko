@@ -106,6 +106,22 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
+      // In paged mode epub.js only renders the visible column unless it is told
+      // to look ahead. One page of margin means the neighbouring column is
+      // ready, so a tap paints immediately instead of waiting for a layout.
+      function warmNeighbours() {
+        if (MODE !== "paged" || !rendition || !rendition.manager) return;
+        try {
+          var width = (rendition.layout && rendition.layout.width) || 0;
+          if (!width) return;
+          if (rendition.manager.settings.offset === width) return;
+          rendition.manager.settings.offset = width;
+          rendition.manager.update();
+        } catch (error) {
+          // Prefetching is an optimisation; the reader works without it.
+        }
+      }
+
       function start(input, resumeCfi) {
         try {
           var book = ePub(input);
@@ -122,6 +138,7 @@ const PAGE_HTML = `<!DOCTYPE html>
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
             window.kelApplyTheme(pendingDark);
+            warmNeighbours();
           }).catch(function (error) {
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
           });
