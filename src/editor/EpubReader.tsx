@@ -114,8 +114,11 @@ const PAGE_HTML = `<!DOCTYPE html>
         try {
           var width = (rendition.layout && rendition.layout.width) || 0;
           if (!width) return;
-          if (rendition.manager.settings.offset === width) return;
-          rendition.manager.settings.offset = width;
+          // Two columns of lookahead: one covers the next tap, the second
+          // covers the tap after that on a slow chapter.
+          var offset = width * 2;
+          if (rendition.manager.settings.offset === offset) return;
+          rendition.manager.settings.offset = offset;
           rendition.manager.update();
         } catch (error) {
           // Prefetching is an optimisation; the reader works without it.
@@ -146,6 +149,7 @@ const PAGE_HTML = `<!DOCTYPE html>
           rendition.on("relocated", function (location) {
             var start = (location && location.start) || {};
             if (MODE === "paged") {
+              warmNeighbours();
               var displayed = start.displayed || {};
               post({
                 type: "location",
