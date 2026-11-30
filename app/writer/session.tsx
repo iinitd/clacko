@@ -378,14 +378,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     (key) => !runningSessions[key],
   );
 
-  // One left navigation sheet: Workspace and Files, with horizontal swiping
-  // between the two pages. Settings opens from the right.
+  // One left sheet holds the workspace list; files live in their own full-page
+  // sheet opened from the document header. Settings opens from the right.
   const [navOpen, setNavOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [navTab, setNavTab] = useState<"workspace" | "files">("workspace");
-  const navTabIndex = navTab === "workspace" ? 0 : 1;
-  const [navTabWidth, setNavTabWidth] = useState(0);
-  const navTabTravel = navTabWidth > 0 ? navTabWidth + 2 : 0;
   const [addConnectionOpen, setAddConnectionOpen] = useState(false);
   const [editingConnectionId, setEditingConnectionId] = useState<string | null>(null);
   const savedConnections = useConnectionStore((state) => state.savedConnections);
@@ -448,12 +444,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           ? openDocumentPath.slice(0, openDocumentPath.lastIndexOf("/"))
           : "",
     );
-    setNavTab("files");
-    setNavOpen(true);
+    useEditorStore.getState().openFilesSheet();
   }, [openDocumentPath, liveFilesCwd, showingFilesPreview]);
-  const closeFiles = useCallback(() => {
-    setNavOpen(false);
-  }, []);
   const importFiles = useCallback(async () => {
     if (!liveFilesCwd) return;
     try {
@@ -471,17 +463,24 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   }, [liveFilesCwd, filesFolder]);
   // Android hardware back (and any host close request) walks up the folder
   // stack before closing the sheet.
+  // The file sheet lives in the editor store so the document header can open
+  // it from inside the renderer.
+  const filesSheetOpen = useEditorStore((state) => state.filesSheetOpen);
+  const closeFiles = useCallback(() => {
+    dismissKeyboard();
+    useEditorStore.getState().closeFilesSheet();
+  }, []);
   const handleFilesBack = useCallback(() => {
     // iOS swipe-dismissal reports through onRequestClose; that is a close, not
     // an Android back press. Only Android walks one folder up first.
-    if (Platform.OS === "ios" || navTab !== "files" || !filesFolder) {
-      setNavOpen(false);
+    if (Platform.OS === "ios" || !filesFolder) {
+      closeFiles();
       return;
     }
     setFilesFolder(
       filesFolder.includes("/") ? filesFolder.slice(0, filesFolder.lastIndexOf("/")) : "",
     );
-  }, [filesFolder, navTab]);
+  }, [closeFiles, filesFolder]);
   const openWorkspaces = useCallback(() => {
     dismissKeyboard();
     setNavOpen(true);
@@ -520,11 +519,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   useEffect(() => {
     if (documentViewToken > 0) showDocument();
   }, [documentViewToken, showDocument]);
-  // A workspace switch closes the sheet and points the next open at Files: the
-  // reader has just chosen a workspace, so the files in it are what they want
-  // next, not the list they picked from.
+  // Choosing a workspace closes the sheet. Files are a separate sheet, opened
+  // from the document header, so there is no page to jump to here.
   const handleWorkspaceSwitched = useCallback(() => {
-    setNavTab("files");
     closeWorkspaces();
   }, [closeWorkspaces]);
 
@@ -605,25 +602,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
   const navSubpage = addConnectionOpen || Boolean(editingConnectionId);
-  const [navPageWidth, setNavPageWidth] = useState(screenWidth);
-  const navPagerRef = useRef<ScrollView | null>(null);
-  useEffect(() => {
-    if (!navOpen) return;
-    // The tab can change while the sheet is closed (a workspace switch points it
-    // at Files), and a spring started on a hidden view never runs. Snap the pill
-    // to the current tab whenever the sheet opens so the indicator cannot lag
-    // behind the page underneath it.
-    navPagerRef.current?.scrollTo({ x: navTabIndex * navPageWidth, animated: false });
-    // Only re-align when the sheet width changes (rotation / iPad form sheet).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navPageWidth, navOpen]);
   const navTitle = editingConnectionId
     ? t("workspace.editConnection")
     : addConnectionOpen
       ? t("workspace.addConnection")
-      : navTab === "workspace"
-        ? t("common.workspace")
-        : t("common.files");
+      : t("common.workspace");
 
 
   return (
@@ -705,6 +688,22 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               onRequestAgent={openAgent}
               active
             />
+            {/* Without a document there is no title bar to hold the file
+                button, so the empty page offers it instead. */}
+            {!openDocumentPath ? (
+              <View style={styles.emptyDocument} pointerEvents="box-none">
+                <PressableRow
+                  style={styles.emptyDocumentAction}
+                  onPress={openFiles}
+                  haptic="light"
+                  accessibilityRole="button"
+                  accessibilityLabel={t("chat.openFiles")}
+                >
+                  <Icon name="folder" size={18} color={THEME.colors.textSecondary} />
+                  <Text style={styles.emptyDocumentLabel}>{t("chat.openFiles")}</Text>
+                </PressableRow>
+              </View>
+            ) : null}
           </View>
           {hasInput ? (
             <View
@@ -781,7 +780,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         </View>
       </Animated.View>
 
-      {/* One left navigation sheet: Workspace and Files. */}
+      {/* The left sheet is the workspace list. */}
       <Modal
         visible={navOpen}
         animationType="slide"
@@ -826,60 +825,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               </PressableRow>
             </View>
 
-            {!navSubpage ? (
-              <View style={styles.sheetTabRow}>
-                <View
-                  style={styles.sheetTabs}
-                  onLayout={(event) => {
-                    const width = event.nativeEvent.layout.width;
-                    const tabWidth = Math.max(0, (width - 4 - 2) / 2);
-                    setNavTabWidth((current) => current === tabWidth ? current : tabWidth);
-                  }}
-                >
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.sheetTabPill,
-                      {
-                        width: navTabWidth,
-                        opacity: navTabWidth > 0 ? 1 : 0,
-                        transform: [{ translateX: navTabIndex * navTabTravel }],
-                      },
-                    ]}
-                  />
-                  {(["workspace", "files"] as const).map((tab) => (
-                    <PressableRow
-                      key={tab}
-                      style={styles.sheetTab}
-                      onPress={() => {
-                        hapticTap("light");
-                        setNavTab(tab);
-                        navPagerRef.current?.scrollTo({
-                          x: (tab === "workspace" ? 0 : 1) * navPageWidth,
-                          animated: true,
-                        });
-                      }}
-                      haptic="none"
-                      scale={false}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: navTab === tab }}
-                    >
-                      <Text style={[styles.sheetTabLabel, navTab === tab && styles.sheetTabLabelActive]}>
-                        {tab === "workspace" ? t("common.workspace") : t("common.files")}
-                      </Text>
-                    </PressableRow>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            <View
-              style={styles.navBody}
-              onLayout={(event) => {
-                const width = Math.round(event.nativeEvent.layout.width);
-                setNavPageWidth((current) => current === width ? current : width);
-              }}
-            >
+            <View style={styles.navBody}>
               {navSubpage ? (
                 editingConnection ? (
                   <ScrollView
@@ -909,100 +855,18 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   </ScrollView>
                 ) : null
               ) : (
-                <ScrollView
-                  ref={navPagerRef}
-                  horizontal
-                  pagingEnabled
-                  decelerationRate="fast"
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.navPager}
-                  contentContainerStyle={styles.navPagerContent}
-                  onMomentumScrollEnd={(event) => {
-                    const width = navPageWidth || 1;
-                    const index = Math.round(event.nativeEvent.contentOffset.x / width);
-                    setNavTab(index <= 0 ? "workspace" : "files");
+                <FileTree
+                  mode="workspaces"
+                  showHeader={false}
+                  onAddConnection={() => setAddConnectionOpen(true)}
+                  onEditConnection={(connectionId) => setEditingConnectionId(connectionId)}
+                  bottomInset={insets.bottom}
+                  onWorkspaceSwitched={handleWorkspaceSwitched}
+                  onFileOpened={() => {
+                    closeWorkspaces();
+                    showDocument();
                   }}
-                  onScrollEndDrag={(event) => {
-                    const width = navPageWidth || 1;
-                    const index = Math.round(event.nativeEvent.contentOffset.x / width);
-                    setNavTab(index <= 0 ? "workspace" : "files");
-                  }}
-                >
-                  <View style={[styles.navPage, { width: navPageWidth }]}>
-                    <FileTree
-                      mode="workspaces"
-                      showHeader={false}
-                      onAddConnection={() => setAddConnectionOpen(true)}
-                      onEditConnection={(connectionId) => setEditingConnectionId(connectionId)}
-                      bottomInset={insets.bottom}
-                      onWorkspaceSwitched={handleWorkspaceSwitched}
-                      onFileOpened={() => {
-                        closeWorkspaces();
-                        showDocument();
-                      }}
-                    />
-                  </View>
-                  <View style={[styles.navPage, { width: navPageWidth }]}>
-                    <View style={styles.filesPaneContent}>
-                      {fileActions.canManage || (localBackend && liveFilesCwd) ? (
-                        <View style={styles.filesToolbar}>
-                          {fileActions.canManage ? (
-                            <PressableRow
-                              style={styles.filesPill}
-                              onPress={() => fileActions.openNewFolder(filesFolder)}
-                              haptic="light"
-                              scale={false}
-                              accessibilityRole="button"
-                              accessibilityLabel={t("files.newFolder")}
-                            >
-                              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
-                              <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
-                            </PressableRow>
-                          ) : null}
-                          {localBackend && liveFilesCwd ? (
-                            <PressableRow
-                              style={styles.filesPill}
-                              onPress={() => void importFiles()}
-                              haptic="light"
-                              scale={false}
-                              accessibilityRole="button"
-                              accessibilityLabel={t("chat.importFiles")}
-                            >
-                              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
-                              <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
-                            </PressableRow>
-                          ) : null}
-                        </View>
-                      ) : null}
-                      <View style={styles.filesBody}>
-                        <SidebarPreviewSlots
-                          onOpened={() => {
-                            closeWorkspaces();
-                            showDocument();
-                          }}
-                        />
-                        {filesCwd ? (
-                          <DirectoryColumn
-                            cwd={filesCwd}
-                            path={filesFolder}
-                            cachedEntries={cachedFiles}
-                            activePath={openDocumentPath}
-                            refreshToken={filesRefreshToken + filesRefreshSignal}
-                            canManage={fileActions.canManage}
-                            onEntryLongPress={fileActions.openMenu}
-                            dialogs={fileActions.dialogs}
-                            onNavigate={setFilesFolder}
-                            onOpenFile={async (path) => {
-                              await openWorkspaceDocument(filesCwd, path);
-                              closeWorkspaces();
-                              showDocument();
-                            }}
-                          />
-                        ) : null}
-                      </View>
-                    </View>
-                  </View>
-                </ScrollView>
+                />
               )}
             </View>
             <ToastHost />
@@ -1034,6 +898,94 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           <SettingsPane />
           <ToastHost />
         </View>
+      </Modal>
+
+      {/* Files have their own full-page sheet, opened from the document
+          header, so browsing files never goes through the workspace list. */}
+      <Modal
+        visible={filesSheetOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        allowSwipeDismissal
+        onRequestClose={handleFilesBack}
+        onDismiss={closeFiles}
+      >
+        {filesSheetOpen ? (
+          <View style={[styles.pageSheet, { paddingBottom: insets.bottom }]}>
+            <View style={styles.pageSheetHeader}>
+              <View style={styles.pageSheetClose} />
+              <Text style={styles.sheetTitle} numberOfLines={1}>{t("common.files")}</Text>
+              <PressableRow
+                style={styles.pageSheetClose}
+                onPress={closeFiles}
+                haptic="light"
+                accessibilityLabel={t("common.close")}
+              >
+                <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+              </PressableRow>
+            </View>
+                <View style={styles.filesPaneContent}>
+                  {fileActions.canManage || (localBackend && liveFilesCwd) ? (
+                    <View style={styles.filesToolbar}>
+                      {fileActions.canManage ? (
+                        <PressableRow
+                          style={styles.filesPill}
+                          onPress={() => fileActions.openNewFolder(filesFolder)}
+                          haptic="light"
+                          scale={false}
+                          accessibilityRole="button"
+                          accessibilityLabel={t("files.newFolder")}
+                        >
+                          <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                          <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
+                        </PressableRow>
+                      ) : null}
+                      {localBackend && liveFilesCwd ? (
+                        <PressableRow
+                          style={styles.filesPill}
+                          onPress={() => void importFiles()}
+                          haptic="light"
+                          scale={false}
+                          accessibilityRole="button"
+                          accessibilityLabel={t("chat.importFiles")}
+                        >
+                          <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                          <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
+                        </PressableRow>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  <View style={styles.filesBody}>
+                    <SidebarPreviewSlots
+                      onOpened={() => {
+                        closeFiles();
+                        showDocument();
+                      }}
+                    />
+                    {filesCwd ? (
+                      <DirectoryColumn
+                        cwd={filesCwd}
+                        path={filesFolder}
+                        cachedEntries={cachedFiles}
+                        activePath={openDocumentPath}
+                        refreshToken={filesRefreshToken + filesRefreshSignal}
+                        canManage={fileActions.canManage}
+                        onEntryLongPress={fileActions.openMenu}
+                        dialogs={fileActions.dialogs}
+                        onNavigate={setFilesFolder}
+                        onOpenFile={async (path) => {
+                          await openWorkspaceDocument(filesCwd, path);
+                          closeWorkspaces();
+                          showDocument();
+                        }}
+                      />
+                    ) : null}
+                  </View>
+                </View>
+
+            <ToastHost />
+          </View>
+        ) : null}
       </Modal>
     </View>
   );
@@ -1166,6 +1118,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.xl,
     paddingTop: THEME.spacing.md,
   },
+  emptyDocument: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyDocumentAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
+  },
+  emptyDocumentLabel: { fontSize: 14, color: THEME.colors.textSecondary },
   navBody: {
     flex: 1,
     minHeight: 0,

@@ -384,6 +384,7 @@ export function SharedHtmlRendererNative({
           open={tocOpen}
           onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
+          onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
         />
       ) : null}
 

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
+import { Pressable, View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
 
 import type { DocumentHeading } from "./file-content";
 import { Icon } from "../components/Icon";
@@ -17,12 +17,15 @@ export function DocumentToc({
   open,
   onToggle,
   onSelect,
+  onOpenFiles,
 }: {
   title: string;
   headings: DocumentHeading[];
   open: boolean;
   onToggle: () => void;
   onSelect: (index: number) => void;
+  /** Opens the file list. Omitted where there is no workspace behind the page. */
+  onOpenFiles?: () => void;
 }) {
   const hasToc = headings.length > 0;
 
@@ -64,6 +67,22 @@ export function DocumentToc({
           </View>
         ) : null}
       </TouchableOpacity>
+
+      {onOpenFiles ? (
+        // Mirrors the outline toggle on the trailing edge so the title stays on
+        // the screen's centre line with a control on each side.
+        <Pressable
+          style={({ pressed }) => [styles.filesButton, pressed && styles.filesButtonPressed]}
+          onPress={() => {
+            hapticTap("light");
+            onOpenFiles();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Open files"
+        >
+          <Icon name="folder" size={17} color={THEME.colors.textMuted} />
+        </Pressable>
+      ) : null}
 
       {open && hasToc ? (
         <View style={styles.tocPanel}>
@@ -130,6 +149,17 @@ const styles = StyleSheet.create({
     letterSpacing: -0.01,
     color: THEME.colors.text,
   },
+  filesButton: {
+    position: "absolute",
+    left: THEME.spacing.xs,
+    top: 0,
+    bottom: 0,
+    width: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2,
+  },
+  filesButtonPressed: { opacity: 0.5 },
   // The outline toggle floats at the trailing edge so the title can sit on the
   // screen's centre line, matching the conversation header.
   titleIcon: {

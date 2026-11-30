@@ -76,6 +76,11 @@ interface EditorStore {
   // Whether the outline dropdown is open. Lives here so the page-level dock can
   // dim together with the editor's own scrim.
   tocOpen: boolean;
+  // The full-page file sheet, opened from the document header. It lives here so
+  // the reader inside the renderer can ask for it without prop drilling.
+  filesSheetOpen: boolean;
+  openFilesSheet: () => void;
+  closeFilesSheet: () => void;
   // In-flight AI revisions, keyed by cwd. A map (not a single slot) so running
   // agents in multiple workspaces don't clobber each other — switching
   // workspace restores the matching workspace's banner intact.
@@ -139,6 +144,9 @@ export const useEditorStore = create<EditorStore>()(
     commentDraft: "",
     commentBridge: null,
     tocOpen: false,
+    filesSheetOpen: false,
+    openFilesSheet: () => set({ filesSheetOpen: true }),
+    closeFilesSheet: () => set({ filesSheetOpen: false }),
     reviseTargetsByCwd: {},
     reviseBaseline: null,
     changedBlockSigs: [],

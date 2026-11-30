@@ -592,6 +592,7 @@ export function EpubReader() {
         open={tocOpen}
         onToggle={() => setTocOpen(!tocOpen)}
         onSelect={handleChapterSelect}
+        onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
       />
       <WebView
         ref={webviewRef}
