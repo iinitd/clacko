@@ -212,6 +212,10 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
+      // Taps that arrive while a page is still turning are queued instead of
+      // dropped. On a long chapter a turn can take a moment, and dropping the
+      // taps made the reader look frozen.
+      var turnQueue = [];
       var turning = false;
 
       // In a continuous book there are no discrete columns, so a tap moves
@@ -230,19 +234,19 @@ const PAGE_HTML = `<!DOCTYPE html>
         return true;
       }
 
-      window.kelTurn = function (delta) {
-        if (MODE !== "paged" && scrollByScreen(delta)) return;
-        // A queued turn makes the next one feel laggy, so taps are dropped while
-        // one is running. The guard must never latch: a turn that spans a
-        // chapter can take a while, and release on the promise alone would leave
-        // every later tap ignored if that promise never settles.
-        if (!rendition || !rendition.manager || turning) return;
+      function runTurn(delta) {
         turning = true;
+        var startedAt = Date.now();
         var released = false;
         function release() {
           if (released) return;
           released = true;
           turning = false;
+          var took = Date.now() - startedAt;
+          if (took > 1200) post({ type: "diag", message: "turn took " + took + "ms" });
+          var queued = turnQueue.shift();
+          if (queued === undefined) return;
+          setTimeout(function () { runTurn(queued); }, 0);
         }
         try {
           var moved = delta > 0 ? rendition.next() : rendition.prev();
@@ -252,7 +256,21 @@ const PAGE_HTML = `<!DOCTYPE html>
           release();
           post({ type: "error", message: "turn: " + (error && error.message ? error.message : error) });
         }
-        setTimeout(release, 600);
+        // The promise can stay pending across a chapter boundary; this keeps the
+        // guard from latching without dropping the queued taps.
+        setTimeout(release, 1500);
+      }
+
+      window.kelTurn = function (delta) {
+        if (MODE !== "paged" && scrollByScreen(delta)) return;
+        if (!rendition || !rendition.manager) return;
+        if (turning) {
+          // At most two queued taps: a burst should advance a page or two, not
+          // run for seconds after the reader stopped.
+          if (turnQueue.length < 2) turnQueue.push(delta);
+          return;
+        }
+        runTurn(delta);
       };
 
       window.kelClearSelection = function () {
@@ -471,6 +489,11 @@ export function EpubReader() {
       };
       if (message.type === "ready-for-book") {
         sendBook();
+        return;
+      }
+      if (message.type === "diag") {
+        // Timing notes from the page, e.g. a page turn that took a while.
+        console.log("[epub] diag", message.message ?? "");
         return;
       }
       if (message.type === "toc") {

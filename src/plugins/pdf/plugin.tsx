@@ -292,19 +292,26 @@ const PAGE = `<!DOCTYPE html>
         });
       }
 
+      var pagedQueue = [];
+
       function turnPaged(delta) {
-        if (busy) return;
+        // Taps that land while a page is still painting are kept, at most two,
+        // so a quick double tap does not silently do nothing.
+        if (busy) {
+          if (pagedQueue.length < 2) pagedQueue.push(delta);
+          return;
+        }
         var next = current + delta;
         if (next < 1 || next > total) return;
         busy = true;
-        // A queued turn makes the next one feel laggy, so taps are dropped
-        // while a page is still painting.
         showPaged(next)
           .catch(function (error) {
             post({ type: "error", message: String(error && error.message ? error.message : error) });
           })
           .then(function () {
             busy = false;
+            var queued = pagedQueue.shift();
+            if (queued !== undefined) turnPaged(queued);
           });
       }
 
