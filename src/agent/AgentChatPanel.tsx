@@ -510,28 +510,6 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }
   }
 
-  function openSessionMenu(item: CatalogSession) {
-    const target = connections.find((entry) => entry.id === item.connectionId)?.client;
-    const actions: Array<{ label: string; destructive?: boolean; run: () => void }> = [];
-    if (target?.renameAgent) {
-      actions.push({ label: t("common.rename"), run: () => setRenameTarget(item) });
-    }
-    actions.push({ label: t("chat.archive"), destructive: true, run: () => confirmDelete(item) });
-    if (actions.length === 0) return;
-
-    // A plain alert is used on every platform. ActionSheetIOS renders as a
-    // detached glass capsule on current iOS, which reads as a floating overlay
-    // rather than a menu attached to the long-pressed session.
-    Alert.alert(item.agent.title?.trim() || t("chat.session"), undefined, [
-      ...actions.map((action) => ({
-        text: action.label,
-        style: action.destructive ? ("destructive" as const) : undefined,
-        onPress: action.run,
-      })),
-      { text: t("common.cancel"), style: "cancel" as const },
-    ]);
-  }
-
   const sessionSources = useMemo(
     () => entries.flatMap((source) => {
       if (source.connectionId !== activeConnectionId || !cwd) return [];
@@ -549,6 +527,19 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }),
     [entries, connections, activeConnectionId, cwd],
   );
+  const currentSession: CatalogSession | null = useMemo(() => {
+    if (!activeConnectionId || !agentId) return null;
+    const source = entries.find((entry) => entry.connectionId === activeConnectionId);
+    const found = source?.sessions.find(
+      ({ agent }) => agent.id === agentId && !agent.archivedAt,
+    );
+    return found ? { connectionId: activeConnectionId, agent: found.agent } : null;
+  }, [activeConnectionId, agentId, entries]);
+
+  const renameSupported = Boolean(
+    connections.find((entry) => entry.id === activeConnectionId)?.client?.renameAgent,
+  );
+
   const sessionTitle = showingCachedTranscript && cachedTranscript
     ? cachedTranscript.title
     : activeSessionTitle(entries, activeConnectionId, agentId);
@@ -810,11 +801,6 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                         hapticTap("selection");
                         void switchToSession(item);
                       }}
-                      onLongPress={() => {
-                        hapticTap("light");
-                        openSessionMenu(item);
-                      }}
-                      delayLongPress={350}
                       disabled={switcherBusy || newSessionBusy || opening || isSwitchingConnection}
                     >
                       <View style={styles.switcherStatus}>
@@ -852,6 +838,38 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
               <ModelSwitcher />
             </View>
+            {currentSession ? (
+              <View style={styles.infoActions}>
+                {renameSupported ? (
+                  <TouchableOpacity
+                    style={styles.infoAction}
+                    activeOpacity={0.6}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      hapticTap("light");
+                      setInfoOpen(false);
+                      setRenameTarget(currentSession);
+                    }}
+                  >
+                    <Text style={styles.infoActionText}>{t("common.rename")}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  style={styles.infoAction}
+                  activeOpacity={0.6}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticTap("light");
+                    setInfoOpen(false);
+                    confirmDelete(currentSession);
+                  }}
+                >
+                  <Text style={[styles.infoActionText, styles.infoActionDestructive]}>
+                    {t("chat.archive")}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -1118,6 +1136,21 @@ const styles = StyleSheet.create({
   },
   infoBody: {
     paddingBottom: THEME.spacing.xs,
+  },
+  infoActions: {
+    marginTop: THEME.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.colors.borderSoft,
+  },
+  infoAction: {
+    paddingVertical: 11,
+  },
+  infoActionText: {
+    fontSize: 15,
+    color: THEME.colors.text,
+  },
+  infoActionDestructive: {
+    color: THEME.colors.error,
   },
   switcherFooter: {
     marginTop: THEME.spacing.sm,
