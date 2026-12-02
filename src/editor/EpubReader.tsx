@@ -106,65 +106,42 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
-      // A page is one screen of the continuous renderer. The overlap keeps a
-      // line from being sliced in half at the bottom edge: the last line of one
-      // page is the first line of the next.
-      var PAGE_OVERLAP = 24;
-
-      var lastCfi = null;
-
-      function pagedScroller() {
-        // The continuous manager scrolls the stage container; ask the DOM
-        // rather than the manager, whose scroller field is not exposed in every
-        // epub.js build.
-        var container = document.querySelector("#viewer .epub-container");
-        if (container) return container;
-        var manager = rendition && rendition.manager;
-        return manager && manager.scroller ? manager.scroller : null;
-      }
-
-      function lockPagedScroll() {
-        if (MODE !== "paged") return;
-        var scroller = pagedScroller();
-        if (!scroller) return;
-        // Keep the scroller scrollable. Hiding the overflow made WebKit paint
-        // the whole chapter on every programmatic jump, which is exactly the
-        // stutter this mode was meant to remove.
-        scroller.style.setProperty("overflow-y", "auto", "important");
-        scroller.style.setProperty("-webkit-overflow-scrolling", "touch");
-      }
-
-      function postPagedLocation() {
-        var scroller = pagedScroller();
-        if (!scroller) return;
-        var step = Math.max(120, scroller.clientHeight - PAGE_OVERLAP);
-        var page = Math.floor(scroller.scrollTop / step) + 1;
-        // The total covers what is loaded so far and grows as chapters arrive;
-        // a book-wide count would need a layout pass of the whole spine.
-        var total = Math.max(page, Math.ceil(scroller.scrollHeight / step));
-        post({ type: "location", page: page, total: total, cfi: lastCfi });
+      // In paged mode epub.js only renders the visible column unless it is told
+      // to look ahead. One page of margin means the neighbouring column is
+      // ready, so a tap paints immediately instead of waiting for a layout.
+      function warmNeighbours() {
+        if (MODE !== "paged" || !rendition || !rendition.manager) return;
+        try {
+          var width = (rendition.layout && rendition.layout.width) || 0;
+          if (!width) return;
+          // Two columns of lookahead: one covers the next tap, the second
+          // covers the tap after that on a slow chapter.
+          var offset = width * 2;
+          if (rendition.manager.settings.offset === offset) return;
+          rendition.manager.settings.offset = offset;
+          rendition.manager.update();
+        } catch (error) {
+          // Prefetching is an optimisation; the reader works without it.
+        }
       }
 
       function start(input, resumeCfi) {
         try {
           var book = ePub(input);
-          // Both modes stack the chapters vertically. Column pagination put a
-          // whole chapter side by side — a single chapter here is over a hundred
-          // columns wide — and WebKit took far longer to paint a column than to
-          // report the move, which made paging feel stuck. Paging now moves the
-          // same scroll container one screen at a time.
-          rendition = book.renderTo("viewer", {
-            width: "100%",
-            height: "100%",
-            flow: "scrolled-doc",
-            manager: "continuous",
-            spread: "none",
-          });
+          rendition = book.renderTo("viewer", MODE === "paged"
+            ? { width: "100%", height: "100%", flow: "paginated", spread: "none" }
+            : {
+                width: "100%",
+                height: "100%",
+                flow: "scrolled-doc",
+                manager: "continuous",
+                spread: "none",
+              });
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
             window.kelApplyTheme(pendingDark);
-            lockPagedScroll();
+            warmNeighbours();
           }).catch(function (error) {
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
           });
@@ -172,8 +149,14 @@ const PAGE_HTML = `<!DOCTYPE html>
           rendition.on("relocated", function (location) {
             var start = (location && location.start) || {};
             if (MODE === "paged") {
-              lastCfi = start.cfi || lastCfi;
-              postPagedLocation();
+              warmNeighbours();
+              var displayed = start.displayed || {};
+              post({
+                type: "location",
+                page: displayed.page || 1,
+                total: displayed.total || 1,
+                cfi: start.cfi || null,
+              });
               return;
             }
             // A scrolling book has no page numbers: a section's own count
@@ -259,34 +242,16 @@ const PAGE_HTML = `<!DOCTYPE html>
       // In a continuous book there are no discrete columns, so a tap moves
       // roughly one screen. A dragged scroll is left to the browser.
       function scrollByScreen(delta) {
-        var scroller = pagedScroller();
-        if (!scroller) return false;
-        var step = MODE === "paged"
-          ? Math.max(120, scroller.clientHeight - PAGE_OVERLAP)
-          : Math.max(120, (scroller.clientHeight || 0) * 0.9);
-        var max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-        var next;
-        if (MODE === "paged") {
-          // Land on whole pages so repeated taps never drift off the grid.
-          next = (Math.round(scroller.scrollTop / step) + delta) * step;
-        } else {
-          next = scroller.scrollTop + delta * step;
+        var manager = rendition && rendition.manager;
+        if (!manager) return false;
+        var scroller = manager.scroller;
+        if (manager.settings && manager.settings.fullsize) {
+          window.scrollBy(0, delta * Math.max(120, window.innerHeight * 0.9));
+          return true;
         }
-        scroller.scrollTop = Math.max(0, Math.min(max, next));
-        // The continuous manager only reports section changes, so paging posts
-        // its own position.
-        if (MODE === "paged") {
-          postPagedLocation();
-          // The end of the rendered text: ask for the next section and stop
-          // here. Retrying the turn once it arrived made the reader bounce
-          // between two pages, because the scroll bounds move while a section
-          // loads.
-          if (delta > 0 && next >= max - 1) {
-            try {
-              rendition.manager.update();
-            } catch (error) {}
-          }
-        }
+        if (!scroller || typeof scroller.scrollTop !== "number") return false;
+        var step = Math.max(120, (scroller.clientHeight || 0) * 0.9);
+        scroller.scrollTop += delta * step;
         return true;
       }
 
@@ -318,11 +283,7 @@ const PAGE_HTML = `<!DOCTYPE html>
       }
 
       window.kelTurn = function (delta) {
-        if (scrollByScreen(delta)) return;
-        if (MODE === "paged") {
-          postPagedLocation();
-          return;
-        }
+        if (MODE !== "paged" && scrollByScreen(delta)) return;
         if (!rendition || !rendition.manager) return;
         if (turning) {
           // At most two queued taps: a burst should advance a page or two, not
