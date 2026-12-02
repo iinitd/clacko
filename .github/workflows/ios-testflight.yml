@@ -18,7 +18,9 @@ jobs:
     # SDK 57 needs Xcode 26.4+. GitHub's macOS 26 image ships Xcode 26.x;
     # the version check below fails early if the image is older.
     runs-on: macos-26
-    timeout-minutes: 120
+    # The build takes ~35 minutes; the rest is the TestFlight upload, which can
+    # stall. Leave room for it instead of cancelling a good build.
+    timeout-minutes: 150
 
     steps:
       - uses: actions/checkout@v4

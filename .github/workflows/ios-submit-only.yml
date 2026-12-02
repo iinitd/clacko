@@ -1,0 +1,49 @@
+name: iOS Submit Only
+
+# Submits an IPA that a previous run already built, so a stalled TestFlight
+# upload does not cost another full build. Tag the run id: submit-<run id>.
+on:
+  push:
+    tags:
+      - "submit-*"
+
+permissions:
+  contents: read
+  # Needed to download the artifact from the earlier run.
+  actions: read
+
+jobs:
+  submit:
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Resolve the build run
+        id: build
+        run: echo "id=${GITHUB_REF_NAME#submit-}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: clacko-ipa
+          path: build
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Submit to TestFlight
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          ls -la build
+          npx eas-cli@latest submit \
+            --platform ios \
+            --path build/Clacko.ipa \
+            --profile production \
+            --non-interactive
