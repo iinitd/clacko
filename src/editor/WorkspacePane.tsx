@@ -429,7 +429,7 @@ export function WorkspacePane({
           accessibilityLabel={t("workspace.addConnection")}
         >
           <Icon name="plus" size={12} color={THEME.colors.textSecondary} />
-          <Text style={styles.addPillText}>{t("common.add")}</Text>
+          <Text style={styles.addPillText}>{t("workspace.addConnection")}</Text>
         </PressableRow>
       </View>
     ) : null}
