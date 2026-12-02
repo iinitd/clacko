@@ -23,6 +23,7 @@ import {
   type BackendCatalogEntry,
 } from "../stores/backend-catalog-store";
 import { usePreferencesStore } from "../stores/preferences-store";
+import { useProvidersStore } from "../stores/providers-store";
 import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
 import { t as translate, useI18n } from "../i18n";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
@@ -154,7 +155,7 @@ const PendingRow = memo(function PendingRow() {
   return (
     <View style={styles.pendingRow} accessible={false}>
       <ActivityDot running color={THEME.colors.activityMuted} />
-      <Text style={styles.pendingLabel}>{t("chat.thinking")}</Text>
+      <Text style={styles.pendingLabel}>{t("chat.reasoning")}</Text>
     </View>
   );
 });
@@ -274,6 +275,36 @@ function AgentTranscript() {
   );
 }
 
+function effortLabel(effort: string): string {
+  // "xhigh" reads as a level, not a word.
+  const spaced = effort === "xhigh" ? "x-high" : effort;
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function ThinkingChip({
+  label,
+  active,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.thinkingChip, active && styles.thinkingChipActive]}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+    >
+      <Text style={[styles.thinkingChipText, active && styles.thinkingChipTextActive]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 interface CatalogSession {
   connectionId: string;
   agent: BackendAgentEntry["agent"];
@@ -341,6 +372,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const workspaceId = useSessionStore((state) => state.workspaceId);
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
+  const providerModels = useProvidersStore((state) => state.entries);
+  const modelReasoning = usePreferencesStore((state) => state.modelReasoning);
+  const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
   const client = useConnectionStore((state) => state.client);
   const connections = useConnectionStore((state) => state.connections);
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
@@ -527,6 +561,16 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }),
     [entries, connections, activeConnectionId, cwd],
   );
+  const reasoningMeta = useMemo(
+    () =>
+      providerModels
+        .find((entry) => entry.provider === provider)
+        ?.models.find((candidate) => candidate.id === model)?.reasoning,
+    [model, provider, providerModels],
+  );
+  const reasoningEfforts = reasoningMeta?.efforts ?? [];
+  const reasoningChoice = (model ? modelReasoning[model] : undefined) ?? { enabled: false };
+
   const currentSession: CatalogSession | null = useMemo(() => {
     if (!activeConnectionId || !agentId) return null;
     const source = entries.find((entry) => entry.connectionId === activeConnectionId);
@@ -874,6 +918,39 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
               <ModelSwitcher />
             </View>
+            {reasoningMeta?.supported ? (
+              <View style={styles.reasoningBlock}>
+                <Text style={styles.switcherModelLabel}>{t("chat.reasoning")}</Text>
+                <View style={styles.reasoningChips}>
+                  {reasoningMeta.toggle !== false ? (
+                    <ThinkingChip
+                      label={t("chat.reasoningOff")}
+                      active={reasoningChoice.enabled !== true}
+                      onPress={() => {
+                        if (!model) return;
+                        hapticTap("selection");
+                        setModelReasoning(model, { enabled: false });
+                      }}
+                    />
+                  ) : null}
+                  {reasoningEfforts.map((effort) => (
+                    <ThinkingChip
+                      key={effort}
+                      label={effortLabel(effort)}
+                      active={
+                        reasoningChoice.enabled === true &&
+                        (reasoningChoice.effort ?? reasoningEfforts[0]) === effort
+                      }
+                      onPress={() => {
+                        if (!model) return;
+                        hapticTap("selection");
+                        setModelReasoning(model, { enabled: true, effort });
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
             <SessionUsageRow />
             {currentSession ? (
               <View style={styles.infoActions}>
@@ -1183,6 +1260,35 @@ const styles = StyleSheet.create({
   },
   infoBody: {
     paddingBottom: THEME.spacing.xs,
+  },
+  reasoningBlock: {
+    marginTop: THEME.spacing.sm,
+    gap: 6,
+  },
+  reasoningChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  thinkingChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
+  },
+  thinkingChipActive: {
+    borderColor: THEME.colors.primary,
+    backgroundColor: THEME.colors.primary,
+  },
+  thinkingChipText: {
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+  },
+  thinkingChipTextActive: {
+    color: THEME.colors.onPrimary,
+    fontWeight: "600",
   },
   infoActions: {
     marginTop: THEME.spacing.sm,
