@@ -120,17 +120,3 @@ const CHINESE = `# 主页
 export function workspaceReadme(language: Language): string {
   return language === "zh" ? CHINESE : ENGLISH;
 }
-
-/**
- * The text this file used to contain. A workspace that still holds it verbatim
- * has never been edited, so it can be replaced by the current version; anything
- * else is left alone.
- */
-export const LEGACY_README = `# Home
-
-This workspace lives inside Clacko on this device.
-
-- Ask the agent to create or edit files here.
-- Use Search to look across text files and ebooks.
-- Web search is available when a Tavily key is configured.
-`;

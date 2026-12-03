@@ -14,7 +14,7 @@ import type { BackendDirectory, BackendDirectoryEntry, BackendFile } from "../ty
 import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
 import { APP_DATA_FORMAT, APP_DATA_SCHEMA_VERSION } from "../../storage/schema";
 import { extractPdfText } from "./pdf-text";
-import { LEGACY_README, workspaceReadme } from "./workspace-readme";
+import { workspaceReadme } from "./workspace-readme";
 import { resolveLanguage } from "../../i18n";
 import { usePreferencesStore } from "../../stores/preferences-store";
 
@@ -114,26 +114,34 @@ const APP_DATA_MANIFEST = {
 
 let readmeChecked = false;
 
+// Bump when the seeded README changes: the workspace copy is replaced once per
+// revision, so later edits by the reader are never overwritten again.
+const WORKSPACE_README_REVISION = 2;
+
 /**
- * Seeds the workspace README, and upgrades an untouched copy of the previous
- * seed. Runs at most once per launch: a reload applies it without waiting for a
- * new connection, and repeated directory loads stay cheap.
+ * Writes the workspace README once per revision. Tracked in the app's own data
+ * folder rather than by comparing text: a file the reader or an agent rewrote
+ * would otherwise look "custom" and never receive the current version.
  */
 export async function ensureWorkspaceReadme(root: string): Promise<void> {
   if (readmeChecked) return;
   readmeChecked = true;
-  const readmeUri = `${root}/README.md`;
-  const readme = await getInfoAsync(readmeUri).catch(() => ({ exists: false } as const));
+  const markerUri = `${appDataRoot()}/workspace-readme.json`;
+  const raw = await readAsStringAsync(markerUri).catch(() => "");
+  let revision = 0;
+  try {
+    revision = Number((JSON.parse(raw) as { revision?: number }).revision ?? 0);
+  } catch {
+    revision = 0;
+  }
+  if (revision >= WORKSPACE_README_REVISION) return;
+
   const language = resolveLanguage(usePreferencesStore.getState().language);
-  if (!readme.exists) {
-    await writeAsStringAsync(readmeUri, workspaceReadme(language)).catch(() => {});
-    return;
-  }
-  const current = await readAsStringAsync(readmeUri).catch(() => "");
-  // Edited files are left alone; only the original seed is replaced.
-  if (current.trim() === LEGACY_README.trim()) {
-    await writeAsStringAsync(readmeUri, workspaceReadme(language)).catch(() => {});
-  }
+  await writeAsStringAsync(`${root}/README.md`, workspaceReadme(language)).catch(() => {});
+  await writeAsStringAsync(
+    markerUri,
+    JSON.stringify({ revision: WORKSPACE_README_REVISION }),
+  ).catch(() => {});
 }
 
 export async function ensureLocalWorkspace(): Promise<string> {
