@@ -200,6 +200,7 @@ export const en = {
   "chat.reasoning": "Thinking",
   "chat.reasoningOff": "Off",
   "chat.reasoningOn": "On",
+  "chat.reasoningUnsupported": "This model does not support thinking.",
   "chat.name": "Name",
   "chat.changeModel": "Change model",
   "chat.apply": "Apply",

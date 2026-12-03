@@ -918,48 +918,51 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
               <ModelSwitcher />
             </View>
-            {reasoningMeta?.supported ? (
+            {model ? (
               <View style={styles.reasoningBlock}>
                 <Text style={styles.switcherModelLabel}>{t("chat.reasoning")}</Text>
-                <View style={styles.reasoningChips}>
-                  {reasoningMeta.toggle !== false ? (
-                    <ThinkingChip
-                      label={t("chat.reasoningOff")}
-                      active={reasoningChoice.enabled !== true}
-                      onPress={() => {
-                        if (!model) return;
-                        hapticTap("selection");
-                        setModelReasoning(model, { enabled: false });
-                      }}
-                    />
-                  ) : null}
-                  {reasoningEfforts.length === 0 ? (
-                    <ThinkingChip
-                      label={t("chat.reasoningOn")}
-                      active={reasoningChoice.enabled === true}
-                      onPress={() => {
-                        if (!model) return;
-                        hapticTap("selection");
-                        setModelReasoning(model, { enabled: true });
-                      }}
-                    />
-                  ) : null}
-                  {reasoningEfforts.map((effort) => (
-                    <ThinkingChip
-                      key={effort}
-                      label={effortLabel(effort)}
-                      active={
-                        reasoningChoice.enabled === true &&
-                        (reasoningChoice.effort ?? reasoningEfforts[0]) === effort
-                      }
-                      onPress={() => {
-                        if (!model) return;
-                        hapticTap("selection");
-                        setModelReasoning(model, { enabled: true, effort });
-                      }}
-                    />
-                  ))}
-                </View>
+                {reasoningMeta?.supported ? (
+                  <View style={styles.reasoningChips}>
+                    {reasoningMeta.toggle !== false ? (
+                      <ThinkingChip
+                        label={t("chat.reasoningOff")}
+                        active={reasoningChoice.enabled !== true}
+                        onPress={() => {
+                          hapticTap("selection");
+                          setModelReasoning(model, { enabled: false });
+                        }}
+                      />
+                    ) : null}
+                    {reasoningEfforts.length === 0 ? (
+                      <ThinkingChip
+                        label={t("chat.reasoningOn")}
+                        active={reasoningChoice.enabled === true}
+                        onPress={() => {
+                          hapticTap("selection");
+                          setModelReasoning(model, { enabled: true });
+                        }}
+                      />
+                    ) : null}
+                    {reasoningEfforts.map((effort) => (
+                      <ThinkingChip
+                        key={effort}
+                        label={effortLabel(effort)}
+                        active={
+                          reasoningChoice.enabled === true &&
+                          (reasoningChoice.effort ?? reasoningEfforts[0]) === effort
+                        }
+                        onPress={() => {
+                          hapticTap("selection");
+                          setModelReasoning(model, { enabled: true, effort });
+                        }}
+                      />
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.reasoningUnsupported}>
+                    {t("chat.reasoningUnsupported")}
+                  </Text>
+                )}
               </View>
             ) : null}
             <SessionUsageRow />
@@ -1275,6 +1278,10 @@ const styles = StyleSheet.create({
   reasoningBlock: {
     marginTop: THEME.spacing.sm,
     gap: 6,
+  },
+  reasoningUnsupported: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
   },
   reasoningChips: {
     flexDirection: "row",
