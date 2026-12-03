@@ -14,6 +14,9 @@ import type { BackendDirectory, BackendDirectoryEntry, BackendFile } from "../ty
 import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
 import { APP_DATA_FORMAT, APP_DATA_SCHEMA_VERSION } from "../../storage/schema";
 import { extractPdfText } from "./pdf-text";
+import { LEGACY_README, workspaceReadme } from "./workspace-readme";
+import { resolveLanguage } from "../../i18n";
+import { usePreferencesStore } from "../../stores/preferences-store";
 
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
 const IGNORED_DIRECTORIES = new Set(["node_modules", ".git", ".expo", "Pods", "build", "dist", ".next"]);
@@ -136,12 +139,18 @@ export async function ensureLocalWorkspace(): Promise<string> {
     );
   }
 
-  const readme = await getInfoAsync(`${root}/README.md`);
+  // The README follows the interface language, and an untouched copy of the
+  // previous seed is upgraded in place so existing workspaces get the full one.
+  const readmeUri = `${root}/README.md`;
+  const readme = await getInfoAsync(readmeUri).catch(() => ({ exists: false } as const));
+  const language = resolveLanguage(usePreferencesStore.getState().language);
   if (!readme.exists) {
-    await writeAsStringAsync(
-      `${root}/README.md`,
-      `# Home\n\nThis workspace lives inside Clacko on this device.\n\n- Ask the agent to create or edit files here.\n- Use Search to look across text files and ebooks.\n- Web search is available when a Tavily key is configured.\n`,
-    );
+    await writeAsStringAsync(readmeUri, workspaceReadme(language));
+  } else {
+    const current = await readAsStringAsync(readmeUri).catch(() => "");
+    if (current.trim() === LEGACY_README.trim()) {
+      await writeAsStringAsync(readmeUri, workspaceReadme(language));
+    }
   }
   return root;
 }
