@@ -155,7 +155,7 @@ const PendingRow = memo(function PendingRow() {
   return (
     <View style={styles.pendingRow} accessible={false}>
       <ActivityDot running color={THEME.colors.activityMuted} />
-      <Text style={styles.pendingLabel}>{t("chat.reasoning")}</Text>
+      <Text style={styles.pendingLabel}>{t("chat.thinking")}</Text>
     </View>
   );
 });
