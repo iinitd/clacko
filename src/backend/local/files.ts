@@ -112,6 +112,30 @@ const APP_DATA_MANIFEST = {
   schemaVersion: APP_DATA_SCHEMA_VERSION,
 };
 
+let readmeChecked = false;
+
+/**
+ * Seeds the workspace README, and upgrades an untouched copy of the previous
+ * seed. Runs at most once per launch: a reload applies it without waiting for a
+ * new connection, and repeated directory loads stay cheap.
+ */
+export async function ensureWorkspaceReadme(root: string): Promise<void> {
+  if (readmeChecked) return;
+  readmeChecked = true;
+  const readmeUri = `${root}/README.md`;
+  const readme = await getInfoAsync(readmeUri).catch(() => ({ exists: false } as const));
+  const language = resolveLanguage(usePreferencesStore.getState().language);
+  if (!readme.exists) {
+    await writeAsStringAsync(readmeUri, workspaceReadme(language)).catch(() => {});
+    return;
+  }
+  const current = await readAsStringAsync(readmeUri).catch(() => "");
+  // Edited files are left alone; only the original seed is replaced.
+  if (current.trim() === LEGACY_README.trim()) {
+    await writeAsStringAsync(readmeUri, workspaceReadme(language)).catch(() => {});
+  }
+}
+
 export async function ensureLocalWorkspace(): Promise<string> {
   const root = localWorkspaceRoot();
   const appData = appDataRoot();
@@ -139,24 +163,14 @@ export async function ensureLocalWorkspace(): Promise<string> {
     );
   }
 
-  // The README follows the interface language, and an untouched copy of the
-  // previous seed is upgraded in place so existing workspaces get the full one.
-  const readmeUri = `${root}/README.md`;
-  const readme = await getInfoAsync(readmeUri).catch(() => ({ exists: false } as const));
-  const language = resolveLanguage(usePreferencesStore.getState().language);
-  if (!readme.exists) {
-    await writeAsStringAsync(readmeUri, workspaceReadme(language));
-  } else {
-    const current = await readAsStringAsync(readmeUri).catch(() => "");
-    if (current.trim() === LEGACY_README.trim()) {
-      await writeAsStringAsync(readmeUri, workspaceReadme(language));
-    }
-  }
+  await ensureWorkspaceReadme(root);
   return root;
 }
 
 export async function listLocalDirectory(cwd: string, path: string): Promise<BackendDirectory> {
   const requested = (cwd ?? "").trim().replace(/\/+$/, "");
+  // Listing the workspace root is the first thing a launch does.
+  if (!normalizeRelative(path)) void ensureWorkspaceReadme(localWorkspaceRoot());
   if (requested && !containsPath(localSandboxRoot(), requested)) {
     throw new Error("This folder is outside the app's local storage.");
   }
