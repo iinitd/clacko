@@ -933,6 +933,17 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                       }}
                     />
                   ) : null}
+                  {reasoningEfforts.length === 0 ? (
+                    <ThinkingChip
+                      label={t("chat.reasoningOn")}
+                      active={reasoningChoice.enabled === true}
+                      onPress={() => {
+                        if (!model) return;
+                        hapticTap("selection");
+                        setModelReasoning(model, { enabled: true });
+                      }}
+                    />
+                  ) : null}
                   {reasoningEfforts.map((effort) => (
                     <ThinkingChip
                       key={effort}

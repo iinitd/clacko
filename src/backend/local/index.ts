@@ -721,6 +721,18 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
             route.protocol === "messages" ||
             (isDirectDeepSeekBase(provider.baseUrl) && /^deepseek[-.]/i.test(id))
           );
+          // A Messages endpoint accepts the thinking flag whether or not its
+          // catalog advertises levels; without this the session panel had no
+          // strength control for those models at all.
+          const messagesRoute =
+            route.protocol === "messages" ||
+            provider.format === "anthropic" ||
+            (isDirectDeepSeekBase(provider.baseUrl) && /^deepseek[-.]/i.test(id));
+          const reasoningCapability = reasoningApplies && reasoning
+            ? reasoning
+            : messagesRoute
+              ? { supported: true, toggle: true, efforts: [] }
+              : undefined;
           return {
             id,
             label: id,
@@ -729,7 +741,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
             // preferred model behind it.
             isDefault: id === ids[0],
             ...route,
-            ...(reasoningApplies && reasoning ? { reasoning } : {}),
+            ...(reasoningCapability ? { reasoning: reasoningCapability } : {}),
           };
         });
         providerModelCache.set(provider.id, { at: Date.now(), models });

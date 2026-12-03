@@ -199,6 +199,7 @@ export const en = {
 "chat.model": "Model",
   "chat.reasoning": "Thinking",
   "chat.reasoningOff": "Off",
+  "chat.reasoningOn": "On",
   "chat.name": "Name",
   "chat.changeModel": "Change model",
   "chat.apply": "Apply",
