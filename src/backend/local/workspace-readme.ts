@@ -12,7 +12,7 @@ This is the workspace the built-in connection keeps on this device. Everything h
 ## Two ways to connect
 
 - **Built-in (this device)**: files live here and the agent runs here too. It needs a model API key from Settings, and this folder is its whole workspace.
-- **Remote (OpenCode, Paseo, OpenClaw)**: Clacko connects to your own computer or server. Files, commands, and the agent all run there; this app is the client. Keeping several connections saved means switching between them never interrupts work running on another.
+- **Remote (OpenCode, Paseo)**: Clacko connects to your own computer or server. Files, commands, and the agent all run there; this app is the client. Keeping several connections saved means switching between them never interrupts work running on another.
 
 The grid button on the left lists every connection, with its workspaces and sessions underneath.
 
@@ -79,7 +79,7 @@ const CHINESE = `# 主页
 ## 两种连接方式
 
 - **内置（本机）**：文件在设备上，agent 也在这台设备上运行，需要你在设置里配置模型 API key。这个目录就是它的全部工作区。
-- **远程（OpenCode / Paseo / OpenClaw）**：Clacko 连到你自己的电脑或服务器，文件、命令和 agent 都在那台机器上执行，这里只是客户端。同时保存多个连接时，切换其中一个不会打断其他连接上正在运行的任务。
+- **远程（OpenCode / Paseo）**：Clacko 连到你自己的电脑或服务器，文件、命令和 agent 都在那台机器上执行，这里只是客户端。同时保存多个连接时，切换其中一个不会打断其他连接上正在运行的任务。
 
 左上角的网格按钮把这些连接统一列在一起：每个连接下面是它的工作区和会话。
 
