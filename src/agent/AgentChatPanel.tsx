@@ -919,7 +919,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <ModelSwitcher />
             </View>
             {model ? (
-              <View style={styles.reasoningBlock}>
+              <View style={styles.switcherModelRow}>
                 <Text style={styles.switcherModelLabel}>{t("chat.reasoning")}</Text>
                 {reasoningMeta?.supported ? (
                   <View style={styles.reasoningChips}>
@@ -1275,18 +1275,16 @@ const styles = StyleSheet.create({
   infoBody: {
     paddingBottom: THEME.spacing.xs,
   },
-  reasoningBlock: {
-    marginTop: THEME.spacing.sm,
-    gap: 6,
-  },
   reasoningUnsupported: {
-    fontSize: 12,
+    fontSize: 13,
     color: THEME.colors.textMuted,
   },
   reasoningChips: {
     flexDirection: "row",
     flexWrap: "wrap",
+    justifyContent: "flex-end",
     gap: 6,
+    flexShrink: 1,
   },
   thinkingChip: {
     paddingHorizontal: 10,

@@ -202,7 +202,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.reasoning": "思考强度",
   "chat.reasoningOff": "关闭",
   "chat.reasoningOn": "开启",
-  "chat.reasoningUnsupported": "当前模型不支持思考。",
+  "chat.reasoningUnsupported": "不支持",
   "chat.name": "名称",
   "chat.changeModel": "切换模型",
   "chat.apply": "应用",
