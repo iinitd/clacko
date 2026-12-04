@@ -416,6 +416,7 @@ export function ComposerModelBar() {
           </Text>
           <Text style={styles.barCaret}>▾</Text>
         </TouchableOpacity>
+        {reasoningMeta?.supported ? <View style={styles.barDivider} /> : null}
         {reasoningMeta?.supported ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.barChips}>
             {reasoningMeta.toggle !== false ? (
@@ -585,46 +586,47 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingTop: 6,
+    gap: 10,
+    paddingTop: 7,
+    paddingLeft: 4,
   },
   barModel: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
     flexShrink: 0,
-    maxWidth: "46%",
+    maxWidth: "38%",
   },
   barModelText: {
     fontSize: 11,
-    color: THEME.colors.textMuted,
+    color: THEME.colors.textSecondary,
   },
   barCaret: {
-    fontSize: 9,
+    fontSize: 8,
     color: THEME.colors.textMuted,
+  },
+  barDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: "stretch",
+    marginVertical: 3,
+    backgroundColor: THEME.colors.borderSoft,
   },
   barChips: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 10,
   },
+  // Text only: the row is a caption for the composer, not a second toolbar.
   barChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    paddingVertical: 1,
   },
-  barChipActive: {
-    backgroundColor: THEME.colors.surface,
-    borderColor: THEME.colors.textMuted,
-  },
+  barChipActive: {},
   barChipText: {
     fontSize: 11,
     color: THEME.colors.textMuted,
   },
   barChipTextActive: {
-    color: THEME.colors.text,
+    color: THEME.colors.textSecondary,
     fontWeight: "600",
   },
   trigger: {
