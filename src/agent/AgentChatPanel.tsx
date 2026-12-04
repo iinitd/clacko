@@ -1204,17 +1204,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: THEME.colors.primary,
-  },
-  permissionActionDeny: {
-    backgroundColor: THEME.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
+  },
+  permissionActionDeny: {
+    backgroundColor: "transparent",
   },
   permissionActionText: {
     fontSize: 13,
     fontWeight: "600",
-    color: THEME.colors.onPrimary,
+    color: THEME.colors.accent,
   },
   permissionActionTextDeny: {
     color: THEME.colors.textSecondary,
