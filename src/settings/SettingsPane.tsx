@@ -27,6 +27,9 @@ import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useConnectionStore } from "../stores/connection-store";
+import { useFilesStore } from "../stores/files-store";
+import { openWorkspaceDocument } from "../editor/open-document";
 
 // Import replaces every connection and preference in one tap, and the exported
 // format is still settling. Keep the transfer code wired but out of the UI.
@@ -36,7 +39,7 @@ const CONFIG_TRANSFER_VISIBLE: boolean = false;
  * App-level settings: connections, prompts, about. Config transfer stays behind
  * `CONFIG_TRANSFER_VISIBLE` until importing is safe to hand to anyone.
  */
-export function SettingsPane() {
+export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => void } = {}) {
   const { t, preference: languagePreference } = useI18n();
   const setLanguage = usePreferencesStore((state) => state.setLanguage);
   const agentPrompt = usePreferencesStore((state) => state.agentPrompt);
@@ -437,16 +440,23 @@ export function SettingsPane() {
         style={styles.footerButton}
         onPress={() => {
           hapticTap("light");
-          void resetWorkspaceDoc()
-            .then(() => {
-              setDocNotice(t("settings.docReset"));
-            })
-            .catch((error: unknown) => {
+          void (async () => {
+            try {
+              await resetWorkspaceDoc();
+              const client = useConnectionStore.getState().client;
+              const cwd = useFilesStore.getState().cwd;
+              // The file was just written to the built-in workspace; open it
+              // there, which only works while that connection is the active one.
+              if (client?.kind !== "local" || !cwd) return;
+              const opened = await openWorkspaceDocument(cwd, "CLACKO.md", {
+                isCurrent: () => true,
+              });
+              if (opened) onDocumentOpened?.();
+            } catch (error) {
               setDocNotice(error instanceof Error ? error.message : t("settings.docResetFailed"));
-            })
-            .finally(() => {
               setTimeout(() => setDocNotice(null), 2400);
-            });
+            }
+          })();
         }}
         accessibilityRole="button"
         accessibilityLabel={t("settings.docResetAction")}

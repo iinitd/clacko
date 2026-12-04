@@ -940,7 +940,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               <Icon name="close" size={18} color={THEME.colors.textSecondary} />
             </PressableRow>
           </View>
-          <SettingsPane />
+          <SettingsPane
+            onDocumentOpened={() => {
+              setSettingsOpen(false);
+              showDocument();
+            }}
+          />
           <ToastHost />
         </View>
       </Modal>
