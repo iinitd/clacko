@@ -296,7 +296,7 @@ function AgentTranscript() {
           accessibilityRole="button"
           accessibilityLabel={t("chat.jumpToLatest")}
         >
-          <Icon name="arrow-down" size={16} color={THEME.colors.textSecondary} />
+          <Icon name="chevron-down" size={20} strokeWidth={2.2} color={THEME.colors.textSecondary} />
         </PressableRow>
       ) : null}
     </View>
@@ -1615,16 +1615,19 @@ const styles = StyleSheet.create({
   },
   jumpButton: {
     position: "absolute",
-    bottom: 10,
+    bottom: 18,
     alignSelf: "center",
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
     backgroundColor: THEME.colors.surface,
+    shadowColor: THEME.colors.shadow,
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
   },
   pendingRow: {
     flexDirection: "row",
