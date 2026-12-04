@@ -366,7 +366,7 @@ function AgentTranscript() {
             accessibilityRole="button"
             accessibilityLabel={t("chat.jumpToLatest")}
           >
-            <Icon name="chevron-down" size={20} strokeWidth={2.2} color={THEME.colors.textSecondary} />
+            <Icon name="chevron-down" size={17} strokeWidth={2.2} color={THEME.colors.textSecondary} />
           </PressableRow>
         </Animated.View>
       ) : null}
@@ -1694,7 +1694,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     // The halo is centred on the button, so the wrap is offset by the
     // difference between the two radii to keep the button itself at 18pt.
-    bottom: -18,
+    bottom: -21,
     left: 0,
     right: 0,
     height: 110,
@@ -1705,9 +1705,9 @@ const styles = StyleSheet.create({
     position: "absolute",
   },
   jumpButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     // Matches an assistant bubble: white on a light page, a lift off the dark
