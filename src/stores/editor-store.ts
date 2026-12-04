@@ -7,11 +7,10 @@ import type { BackendAttachment } from "../backend";
 // The empty page carries its own "open files" button: the header only exists
 // once a document is open, so this is the only way in from here.
 function emptyDocumentHtml(hint: string, action: string): string {
-  const button =
-    `<button type="button" class="kel-empty-action" ` +
-    `onclick="window.ReactNativeWebView&&window.ReactNativeWebView.postMessage('{\\"type\\":\\"open_files\\"}')">` +
-    `${action}</button>`;
-  return `<div class="kel-empty-document"><div>${hint}</div>${button}</div>`;
+  return (
+    `<div class="kel-empty-document"><div>${hint}</div>` +
+    `<button type="button" class="kel-empty-action">${action}</button></div>`
+  );
 }
 
 // A live bridge the active editor (web TipTap or native WebView) publishes so a

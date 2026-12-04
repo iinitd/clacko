@@ -25,6 +25,19 @@ const BRIDGE_SCRIPT = `
     }
   }
 
+  // The empty page's "open files" button lives in the document itself; the
+  // shell forwards the click to the host, which owns the file sheet.
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    while (target && target !== document) {
+      if (target.classList && target.classList.contains('kel-empty-action')) {
+        post({ type: 'open_files' });
+        return;
+      }
+      target = target.parentNode;
+    }
+  });
+
   // Code blocks in a document preview get the same copy affordance as chat
   // code blocks. The actual clipboard write happens in the React host, which
   // owns expo-clipboard on native and navigator.clipboard on web.
@@ -630,12 +643,13 @@ export function buildSharedDocumentHtml(contentHtml: string, dark = false, reade
     }
     .kel-empty-action {
       appearance: none;
-      padding: 8px 16px;
+      padding: 5px 12px;
       border-radius: 999px;
       border: 1px solid rgba(128, 128, 128, 0.35);
       background: transparent;
       color: inherit;
-      font: inherit;
+      font-size: 13px;
+      line-height: 1.2;
       font-weight: 500;
     }
     ${EDITOR_DOC_CSS}
