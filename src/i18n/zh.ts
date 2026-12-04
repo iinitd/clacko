@@ -160,7 +160,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.assistant": "AI 助手",
   "chat.newSession": "新建会话",
   "chat.sessions": "会话",
-  "chat.noSessions": "这个工作区还没有会话。",
+  "chat.noSessions": "这个工作区还没有会话",
   "chat.selectWorkspace": "选择一个工作区以查看它的会话。",
   "chat.loadingSessions": "正在加载会话…",
   "chat.reconnecting": "正在重连…",

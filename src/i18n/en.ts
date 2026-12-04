@@ -158,7 +158,7 @@ export const en = {
   "chat.assistant": "AI Assistant",
   "chat.newSession": "New session",
   "chat.sessions": "Sessions",
-  "chat.noSessions": "No sessions in this workspace.",
+  "chat.noSessions": "No sessions in this workspace",
   "chat.selectWorkspace": "Select a workspace to see its sessions.",
   "chat.loadingSessions": "Loading sessions…",
   "chat.reconnecting": "Reconnecting…",
