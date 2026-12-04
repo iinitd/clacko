@@ -352,6 +352,11 @@ export class OpenCodeEvents {
         return;
       }
       default:
+        // Unknown event types are dropped; a debug line makes a missing one
+        // (a question flow, a new tool state) visible instead of silent.
+        if (typeof __DEV__ !== "undefined" && __DEV__) {
+          console.log("[opencode] unhandled event", type);
+        }
         return;
     }
   }
