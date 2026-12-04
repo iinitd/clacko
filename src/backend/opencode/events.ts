@@ -13,7 +13,7 @@ import type {
 import { mapSessionMessage, usageFromSession, usageFromStep } from "./map";
 import type { OpenCodeSessions } from "./sessions";
 import type { OpenCodeTransport } from "./transport";
-import { asNumber, asRecord, asString } from "./wire";
+import { asBoolean, asNumber, asRecord, asString } from "./wire";
 
 type Listener<T> = (value: T) => void;
 
@@ -58,6 +58,16 @@ export class OpenCodeEvents {
   private readonly updateListeners = new Set<Listener<BackendAgentUpdateMessage>>();
   private readonly permissionListeners = new Set<Listener<BackendPermissionRequestMessage>>();
   private readonly permissions = new Map<string, string>();
+  // OpenCode asks questions with forms, not permissions: a title plus fields.
+  private readonly forms = new Map<
+    string,
+    {
+      sessionID: string;
+      key: string;
+      type: string;
+      values: Map<string, unknown>;
+    }
+  >();
   private readonly stopEvents: () => void;
   private readonly stopStatus: () => void;
   private closed = false;
@@ -176,6 +186,18 @@ export class OpenCodeEvents {
     const data = asRecord(event.data);
     if (type === "permission.asked") {
       this.ask(data);
+      return;
+    }
+    if (type === "form.created") {
+      this.form(asRecord(data.form));
+      return;
+    }
+    if (type === "form.replied" || type === "form.cancelled") {
+      const id = asString(data.id);
+      const sessionID = asString(data.sessionID);
+      if (id && this.forms.delete(id) && sessionID) {
+        this.emit(sessionID, { type: "permission_resolved" });
+      }
       return;
     }
     if (type === "permission.replied") {
@@ -375,18 +397,72 @@ export class OpenCodeEvents {
     if (agent && !this.closed) this.publishAgent(id);
   }
 
+  private form(info: Record<string, unknown>): void {
+    const id = asString(info.id);
+    const sessionID = asString(info.sessionID);
+    const title = asString(info.title);
+    if (!id || !sessionID || !title || this.forms.has(id)) return;
+
+    const fields = (Array.isArray(info.fields) ? info.fields : [])
+      .map(asRecord)
+      .filter((field) => !asBoolean(field.hidden));
+    // The card shows one question at a time; the first visible field is the
+    // one being asked.
+    const field = fields[0];
+    const key = asString(field?.key);
+    const type = asString(field?.type) ?? "string";
+    const options = (Array.isArray(field?.options) ? field!.options : []).map(asRecord);
+    const description = asString(field?.description) ?? asString(field?.title);
+
+    const values = new Map<string, unknown>();
+    const actions: BackendPermissionRequest["actions"] = [];
+    if (type === "multiselect" && options.length > 0) {
+      options.forEach((option, index) => {
+        const value = asString(option.value) ?? String(index);
+        const actionId = `option-${index}`;
+        values.set(actionId, [value]);
+        actions.push({
+          id: actionId,
+          label: asString(option.label) ?? value,
+          behavior: "allow",
+        });
+      });
+    } else if (type === "boolean") {
+      values.set("yes", true);
+      values.set("no", false);
+      actions.push({ id: "yes", label: "Yes", behavior: "allow" });
+      actions.push({ id: "no", label: "No", behavior: "allow" });
+    }
+    actions.push({ id: "reject", label: "Dismiss", behavior: "deny" });
+
+    this.forms.set(id, { sessionID, key: key ?? "answer", type, values });
+    this.track(sessionID);
+    const request: BackendPermissionRequest = {
+      id,
+      kind: "question",
+      title,
+      ...(description ? { description } : {}),
+      actions,
+    };
+    this.emit(sessionID, { type: "permission_requested", request });
+    notify(this.permissionListeners, { agentId: sessionID, request });
+  }
+
   private ask(data: Record<string, unknown>): void {
     const request = asRecord(data.request ?? data);
     const id = asString(request.id);
     const sessionID = asString(request.sessionID) ?? asString(data.sessionID);
     if (!id || !sessionID || this.permissions.has(id)) return;
+    const action = asString(request.action) ?? asString(request.permission);
+    const resources = (Array.isArray(request.resources) ? request.resources : [])
+      .map((entry) => asString(entry))
+      .filter((entry): entry is string => Boolean(entry));
     const permission: BackendPermissionRequest = {
       id,
       kind: "tool",
-      ...(asString(request.permission) ?? asString(request.type)
-        ? { name: asString(request.permission) ?? asString(request.type) }
-        : {}),
-      ...(asString(request.title) ? { title: asString(request.title) } : {}),
+      ...(action ? { name: action } : {}),
+      title: asString(request.message) ?? asString(request.title) ?? action ?? "Permission required",
+      ...(resources.length > 0 ? { description: resources.join(", ") } : {}),
       actions: [
         { id: "once", label: "Allow", behavior: "allow" },
         { id: "reject", label: "Deny", behavior: "deny" },
@@ -398,7 +474,36 @@ export class OpenCodeEvents {
     notify(this.permissionListeners, { agentId: sessionID, request: permission });
   }
 
-  async respondToPermission(id: string, requestId: string, decision: "once" | "reject"): Promise<void> {
+  async respondToPermission(
+    id: string,
+    requestId: string,
+    decision: "once" | "reject",
+    selectedActionId?: string,
+  ): Promise<void> {
+    const form = this.forms.get(requestId);
+    if (form) {
+      this.forms.delete(requestId);
+      if (decision === "reject") {
+        await this.transport.requestJson(
+          `/api/session/${encodeURIComponent(form.sessionID)}/form/${encodeURIComponent(requestId)}`,
+          { method: "DELETE" },
+        );
+      } else {
+        await this.transport.requestJson(
+          `/api/session/${encodeURIComponent(form.sessionID)}/form/${encodeURIComponent(requestId)}/reply`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              answer: { [form.key]: form.values.get(selectedActionId ?? "") },
+            }),
+          },
+        );
+      }
+      this.emit(form.sessionID, { type: "permission_resolved" });
+      return;
+    }
+
     const sessionID = this.permissions.get(requestId);
     if (!sessionID || sessionID !== id) {
       throw new Error("This OpenCode permission request is no longer pending for this conversation.");
