@@ -343,7 +343,7 @@ function AgentTranscript() {
         >
           {/* A radial fade reads as a diffuse glow; a shadow can only be a
               crisp drop at this size. */}
-          <Svg width={130} height={130} style={styles.jumpGlow} pointerEvents="none">
+          <Svg width={110} height={110} style={styles.jumpGlow} pointerEvents="none">
             <Defs>
               <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
                 <Stop offset="0" stopColor={glowColor} stopOpacity={glowStops[0]} />
@@ -352,7 +352,7 @@ function AgentTranscript() {
                 <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
               </RadialGradient>
             </Defs>
-            <Circle cx={65} cy={65} r={65} fill="url(#jumpGlow)" />
+            <Circle cx={55} cy={55} r={55} fill="url(#jumpGlow)" />
           </Svg>
           <PressableRow
             style={styles.jumpButton}
@@ -1231,7 +1231,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    // Matches an assistant bubble: white on a light page, a lift off the dark
+    // background rather than a hole in it.
+    backgroundColor: THEME.colors.chatAssistantBubble,
   },
   permissionTitle: {
     fontSize: 14,
@@ -1392,7 +1394,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    // Matches an assistant bubble: white on a light page, a lift off the dark
+    // background rather than a hole in it.
+    backgroundColor: THEME.colors.chatAssistantBubble,
   },
   sessionPillText: {
     fontSize: 12,
@@ -1548,7 +1552,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    // Matches an assistant bubble: white on a light page, a lift off the dark
+    // background rather than a hole in it.
+    backgroundColor: THEME.colors.chatAssistantBubble,
   },
   thinkingChipActive: {
     borderColor: THEME.colors.primary,
@@ -1688,10 +1694,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     // The halo is centred on the button, so the wrap is offset by the
     // difference between the two radii to keep the button itself at 18pt.
-    bottom: -28,
+    bottom: -18,
     left: 0,
     right: 0,
-    height: 130,
+    height: 110,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1704,7 +1710,9 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.background,
+    // Matches an assistant bubble: white on a light page, a lift off the dark
+    // background rather than a hole in it.
+    backgroundColor: THEME.colors.chatAssistantBubble,
   },
   pendingRow: {
     flexDirection: "row",
