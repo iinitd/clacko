@@ -246,8 +246,8 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
       style={({ pressed }) => [
         styles.stepRow,
         first ? null : styles.stepDivider,
-        // A translucent press tint would let the text scrolling under a pinned
-        // header show through, so the feedback is an opaque surface shift.
+        // No fill: a surface shift under a pinned header reads as a block of
+        // grey sliding over the list. Dimming the row's own text is enough.
         pressed ? styles.stepRowPressed : null,
       ]}
       onPressIn={() => hapticTap("light")}
@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.background,
   },
   stepRowPressed: {
-    backgroundColor: THEME.colors.surface,
+    opacity: 0.55,
   },
   // Fixed width so every step's content starts on the same column.
   stepLabel: {
