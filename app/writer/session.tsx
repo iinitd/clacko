@@ -35,7 +35,10 @@ import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
 import { SidebarPreviewSlots } from "../../src/editor/SidebarPreviewSlots";
 import { useLocalFileActions } from "../../src/editor/use-local-file-actions";
-import { useConnectionStore } from "../../src/stores/connection-store";
+import {
+  isBuiltInLocalConnection,
+  useConnectionStore,
+} from "../../src/stores/connection-store";
 import { useSessionStore } from "../../src/stores/session-store";
 import { useAgentActivityStore } from "../../src/stores/agent-activity-store";
 import { useWriterOpeningStore } from "../../src/stores/writer-opening-store";
@@ -384,6 +387,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const [navOpen, setNavOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addConnectionOpen, setAddConnectionOpen] = useState(false);
+  // "Edit connection" first lists what exists; the chosen one opens the form.
+  const [pickingConnection, setPickingConnection] = useState(false);
   const [editingConnectionId, setEditingConnectionId] = useState<string | null>(null);
   const savedConnections = useConnectionStore((state) => state.savedConnections);
   const editingConnection = editingConnectionId
@@ -591,8 +596,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const showBubble = activeScope === "file";
   const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
-  const navSubpage = addConnectionOpen || Boolean(editingConnectionId);
-  const navTitle = editingConnectionId
+  const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
+  const navTitle = editingConnectionId || pickingConnection
     ? t("workspace.editConnection")
     : addConnectionOpen
       ? t("workspace.addConnection")
@@ -794,6 +799,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                       setEditingConnectionId(null);
                       return;
                     }
+                    if (pickingConnection) {
+                      setPickingConnection(false);
+                      return;
+                    }
                     setAddConnectionOpen(false);
                   }}
                   haptic="light"
@@ -829,6 +838,49 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                       onSaved={() => setEditingConnectionId(null)}
                     />
                   </ScrollView>
+                ) : pickingConnection ? (
+                  <ScrollView
+                    style={styles.sheetScroll}
+                    contentContainerStyle={styles.connectionPickerContent}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {savedConnections.map((entry) => {
+                      const name = isBuiltInLocalConnection(entry)
+                        ? "Clacko"
+                        : entry.alias?.trim() || entry.label;
+                      const kind = isBuiltInLocalConnection(entry)
+                        ? t("connection.builtIn")
+                        : entry.mode === "opencode"
+                          ? "OpenCode"
+                          : entry.mode === "relay" || entry.mode === "direct"
+                            ? "Paseo"
+                            : entry.label;
+                      return (
+                        <PressableRow
+                          key={entry.id}
+                          style={styles.connectionPickerRow}
+                          haptic="light"
+                          scale={false}
+                          onPress={() => {
+                            setPickingConnection(false);
+                            setEditingConnectionId(entry.id);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={name}
+                        >
+                          <View style={styles.connectionPickerBody}>
+                            <Text style={styles.connectionPickerName} numberOfLines={1}>
+                              {name}
+                            </Text>
+                            <Text style={styles.connectionPickerKind} numberOfLines={1}>
+                              {kind}
+                            </Text>
+                          </View>
+                          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
+                        </PressableRow>
+                      );
+                    })}
+                  </ScrollView>
                 ) : addConnectionOpen ? (
                   <ScrollView
                     style={styles.sheetScroll}
@@ -851,6 +903,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   onAddConnection={() => setAddConnectionOpen(true)}
                   onEditConnection={(connectionId) => setEditingConnectionId(connectionId)}
                   bottomInset={insets.bottom}
+                  onChooseConnection={() => setPickingConnection(true)}
                   onWorkspaceSwitched={handleWorkspaceSwitched}
                   onFileOpened={() => {
                     closeWorkspaces();
@@ -1238,6 +1291,36 @@ const styles = StyleSheet.create({
   },
   sheetScroll: {
     flex: 1,
+  },
+  connectionPickerContent: {
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.md,
+    gap: 8,
+  },
+  connectionPickerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: THEME.spacing.md,
+    paddingHorizontal: THEME.spacing.lg,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
+  },
+  connectionPickerBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  connectionPickerName: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: THEME.colors.text,
+  },
+  connectionPickerKind: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
   },
   connectionFormContent: {
     flexGrow: 1,

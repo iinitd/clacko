@@ -207,6 +207,7 @@ export const FileTree = memo(function FileTree({
   showHeader = true,
   onAddConnection,
   onEditConnection,
+  onChooseConnection,
   bottomInset = 0,
   mode,
   onSelectFolder,
@@ -225,6 +226,7 @@ export const FileTree = memo(function FileTree({
   // server from where it has nothing to list yet.
   onAddConnection?: () => void;
   onEditConnection?: (connectionId: string) => void;
+  onChooseConnection?: () => void;
   // Honor the safe-area bottom inset for the pinned footer.
   bottomInset?: number;
   // When set, tapping a folder selects it instead of expanding it in place —
@@ -372,6 +374,7 @@ export const FileTree = memo(function FileTree({
           onSwitched={onWorkspaceSwitched ?? onFileOpened}
           onAddConnection={onAddConnection}
           onEditConnection={onEditConnection}
+          onChooseConnection={onChooseConnection}
         />
       ) : (
         <ScrollView style={styles.tree} contentContainerStyle={styles.treeContent}>

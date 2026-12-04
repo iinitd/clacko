@@ -104,6 +104,7 @@ export function WorkspacePane({
   onSwitched,
   onAddConnection,
   onEditConnection,
+  onChooseConnection,
 }: {
   bottomInset?: number;
   onSwitched?: () => void;
@@ -112,6 +113,8 @@ export function WorkspacePane({
   // desktop files pane) leave it out.
   onAddConnection?: () => void;
   onEditConnection?: (connectionId: string) => void;
+  /** Asks the host for a list of saved connections, then edits the chosen one. */
+  onChooseConnection?: () => void;
 } = {}) {
   const { t } = useI18n();
   const opening = useWriterOpeningStore((state) => state.opening);
@@ -717,13 +720,17 @@ export function WorkspacePane({
         </View>
       ) : null}
 
-      {onEditConnection && activeConnectionId ? (
+      {onChooseConnection ?? onEditConnection ? (
         <View style={styles.editRow}>
           <PressableRow
             style={styles.addPill}
             onPress={() => {
               hapticTap("light");
-              onEditConnection(activeConnectionId);
+              if (onChooseConnection) {
+                onChooseConnection();
+                return;
+              }
+              if (activeConnectionId) onEditConnection?.(activeConnectionId);
             }}
             haptic="light"
             scale={false}
