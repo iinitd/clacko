@@ -15,9 +15,11 @@ Clacko is a local-first workspace for writing and code: your files, your model k
 
 It exists for working with an agent on real files — reading them, looking things up, rewriting a draft, running a command — and ending up with plain files on disk.
 
+Even without an agent, it is a good local reader: Markdown, PDF and EPUB all open, and documents and ebooks remember where you left off.
+
 ## Two ways to run it
 
-**A local workspace (BYOK)**: files live on this device and so does the agent. You bring the model key, pick a provider in Settings (OpenAI, Anthropic, DeepSeek, Moonshot, GLM, Qwen…), choose its API format, and requests go straight to that endpoint.
+**A local agent (BYOK)**: files live on this device and so does the agent. You bring the model key, pick a provider in Settings (OpenAI, Anthropic, DeepSeek, Moonshot, GLM, Qwen…), choose its API format, and requests go straight to that endpoint.
 
 **A remote agent**: connect to your own computer or server (OpenCode, Paseo). Files, commands and the agent all run there; this app is the window.
 
@@ -46,9 +48,11 @@ Clacko 是一个本地优先的写作与编码工作台：文件是你自己的�
 
 它给「一边写东西、一边让 agent 干活」用——让 agent 读你的文件、查资料、改稿、跑命令，改完的结果仍然是你磁盘上的普通文件。
 
+即使不连接 agent，它也是个不错的本地阅读器：Markdown、PDF、EPUB 都能直接打开，文档和电子书会记住上次读到哪里。
+
 ## 两种工作方式
 
-**本地工作区（BYOK）**：文件在这台设备上，agent 也在这台设备上跑。模型用你自己的 key，在设置里选服务商（OpenAI、Anthropic、DeepSeek、Moonshot、GLM、Qwen…）并指定接口格式，请求直接发到那个 endpoint。
+**本地 agent（BYOK）**：文件在这台设备上，agent 也在这台设备上跑。模型用你自己的 key，在设置里选服务商（OpenAI、Anthropic、DeepSeek、Moonshot、GLM、Qwen…）并指定接口格式，请求直接发到那个 endpoint。
 
 **远程 agent**：连到你自己的电脑或服务器（OpenCode、Paseo），文件、命令、agent 都在那台机器上执行，Clacko 只是窗口。
 
