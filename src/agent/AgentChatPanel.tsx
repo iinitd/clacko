@@ -188,7 +188,7 @@ function AgentTranscript() {
   // A shadow reads as a dark smudge on white; on a dark page it has to be a
   // white glow instead, or it simply disappears.
   const glowColor = appearance === "dark" ? "#ffffff" : "#0f172a";
-  const glowStops = appearance === "dark" ? [0.13, 0.06, 0.02] : [0.17, 0.08, 0.02];
+  const glowStops = appearance === "dark" ? [0.07, 0.035, 0.012] : [0.17, 0.08, 0.02];
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
