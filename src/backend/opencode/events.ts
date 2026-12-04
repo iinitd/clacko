@@ -414,25 +414,28 @@ export class OpenCodeEvents {
     const field = fields[0];
     const key = asString(field?.key);
     const type = asString(field?.type) ?? "string";
+    // A question arrives as a string field that carries options and marks
+    // itself custom: pick one of the options, or type something else.
     const options = (Array.isArray(field?.options) ? field!.options : []).map(asRecord);
-    const description = asString(field?.description) ?? asString(field?.title);
+    const custom = asBoolean(field?.custom) === true;
+    const multiple = type === "multiselect";
+    const typed = type === "string" || type === "number" || type === "integer";
+    const fieldTitle = asString(field?.title);
+    const description = asString(field?.description);
 
     const values = new Map<string, unknown>();
     const actions: BackendPermissionRequest["actions"] = [];
-    if (type === "multiselect" && options.length > 0) {
-      options.forEach((option, index) => {
-        const value = asString(option.value) ?? String(index);
-        const actionId = `option-${index}`;
-        values.set(actionId, [value]);
-        actions.push({
-          id: actionId,
-          label: asString(option.label) ?? value,
-          behavior: "allow",
-        });
+    options.forEach((option, index) => {
+      const value = asString(option.value) ?? String(index);
+      const actionId = `option-${index}`;
+      values.set(actionId, multiple ? [value] : value);
+      actions.push({
+        id: actionId,
+        label: asString(option.label) ?? value,
+        behavior: "allow",
       });
-    } else if (type === "string" || type === "number" || type === "integer") {
-      // No options to offer; the card collects the text instead.
-    } else if (type === "boolean") {
+    });
+    if (type === "boolean") {
       values.set("yes", true);
       values.set("no", false);
       actions.push({ id: "yes", label: "Yes", behavior: "allow" });
@@ -445,9 +448,10 @@ export class OpenCodeEvents {
     const request: BackendPermissionRequest = {
       id,
       kind: "question",
-      title,
+      title: fieldTitle || title,
       ...(description ? { description } : {}),
-      ...(type === "string" || type === "number" || type === "integer"
+      // Options without a custom answer leave nothing to type.
+      ...(typed && (options.length === 0 || custom)
         ? { input: { kind: type === "string" ? ("text" as const) : ("number" as const) } }
         : {}),
       actions,
