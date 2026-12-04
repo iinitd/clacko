@@ -41,6 +41,7 @@ import {
   type ProviderModelSelection,
 } from "./ModelSwitcher";
 import { SessionUsageRow } from "./SessionUsageRow";
+import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import { PressableRow, hapticTap } from "../components/PressableRow";
@@ -284,20 +285,34 @@ function AgentTranscript() {
       inverted
     />
       {showJump ? (
-        <PressableRow
-          style={styles.jumpButton}
-          haptic="light"
-          scale={false}
-          onPress={() => {
-            hapticTap("light");
-            listRef.current?.scrollToOffset({ offset: 0, animated: true });
-            setShowJump(false);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={t("chat.jumpToLatest")}
-        >
-          <Icon name="chevron-down" size={20} strokeWidth={2.2} color={THEME.colors.textSecondary} />
-        </PressableRow>
+        <View style={styles.jumpWrap} pointerEvents="box-none">
+          {/* A radial fade reads as a diffuse glow; a shadow can only be a
+              crisp drop at this size. */}
+          <Svg width={120} height={120} style={styles.jumpGlow} pointerEvents="none">
+            <Defs>
+              <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
+                <Stop offset="0" stopColor={THEME.colors.shadow} stopOpacity={0.28} />
+                <Stop offset="0.45" stopColor={THEME.colors.shadow} stopOpacity={0.14} />
+                <Stop offset="1" stopColor={THEME.colors.shadow} stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Circle cx={60} cy={60} r={60} fill="url(#jumpGlow)" />
+          </Svg>
+          <PressableRow
+            style={styles.jumpButton}
+            haptic="light"
+            scale={false}
+            onPress={() => {
+              hapticTap("light");
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+              setShowJump(false);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t("chat.jumpToLatest")}
+          >
+            <Icon name="chevron-down" size={20} strokeWidth={2.2} color={THEME.colors.textSecondary} />
+          </PressableRow>
+        </View>
       ) : null}
     </View>
   );
@@ -1613,21 +1628,27 @@ const styles = StyleSheet.create({
   messageList: {
     flex: 1,
   },
-  jumpButton: {
+  jumpWrap: {
     position: "absolute",
-    bottom: 18,
-    alignSelf: "center",
+    // The halo is centred on the button, so the wrap is offset by the
+    // difference between the two radii to keep the button itself at 18pt.
+    bottom: -23,
+    left: 0,
+    right: 0,
+    height: 120,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  jumpGlow: {
+    position: "absolute",
+  },
+  jumpButton: {
     width: 38,
     height: 38,
     borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: THEME.colors.surface,
-    shadowColor: THEME.colors.shadow,
-    shadowOpacity: 0.4,
-    shadowRadius: 30,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 18,
   },
   pendingRow: {
     flexDirection: "row",
