@@ -7,7 +7,7 @@ import type { Language } from "../../i18n";
 
 const ENGLISH = `# Home
 
-Welcome. This is your workspace: the files are here, the agent is here, and you can start whenever — browse around, or just tell it what you want.
+Hi, I'm Clacko. This is your workspace: the files are here, I'm here too, and you can start whenever — browse around, or just tell me what you want.
 
 ## What this is
 
@@ -38,7 +38,7 @@ Several connections can stay saved at once, and switching between them never int
 
 const CHINESE = `# 主页
 
-欢迎。这里是你的工作区：文件都在这儿，agent 也在这儿，随时可以开始——随便翻翻，或者直接对它说点什么。
+Hi，我是 Clacko。这里是你的工作区：文件都在这儿，我也在这儿，随时可以开始——随便翻翻，或者直接告诉我你想做什么。
 
 ## 这是什么
 
