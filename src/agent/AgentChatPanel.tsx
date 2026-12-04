@@ -1055,34 +1055,6 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 )}
               </View>
             ) : null}
-            {__DEV__ ? (
-              <TouchableOpacity
-                style={styles.infoAction}
-                activeOpacity={0.6}
-                accessibilityRole="button"
-                onPress={() => {
-                  hapticTap("light");
-                  // Preview the permission card without waiting for a backend
-                  // that asks: the reply has no live request behind it.
-                  useSessionStore.setState({
-                    pendingPermission: {
-                      id: `dev-${Date.now()}`,
-                      kind: "question",
-                      title: "这一段用第几人称改写？",
-                      description: "选一个方向，我按它重写这一段。",
-                      actions: [
-                        { id: "first", label: "第一人称", behavior: "allow" },
-                        { id: "third", label: "第三人称", behavior: "allow" },
-                        { id: "reject", label: "取消", behavior: "deny" },
-                      ],
-                    },
-                  });
-                  setInfoOpen(false);
-                }}
-              >
-                <Text style={styles.infoActionText}>{t("chat.devQuestion")}</Text>
-              </TouchableOpacity>
-            ) : null}
             <SessionUsageRow />
             {currentSession ? (
               <View style={styles.infoActions}>

@@ -204,7 +204,6 @@ export const en = {
   "chat.permissionTitle": "Waiting for your confirmation",
   "chat.questionTitle": "The agent has a question",
   "chat.permissionAllow": "Allow",
-  "chat.devQuestion": "Simulate question (dev)",
   "chat.permissionDeny": "Deny",
   "chat.permissionAnswerPlaceholder": "Type your answer",
   "chat.name": "Name",
