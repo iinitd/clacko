@@ -27,6 +27,7 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
 import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
 import { t as translate, useI18n } from "../i18n";
+import { useResolvedAppearance } from "../styles/use-appearance";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
@@ -180,6 +181,10 @@ const DisplayRowItem = memo(function DisplayRowItem({
 
 function AgentTranscript() {
   const { t } = useI18n();
+  const appearance = useResolvedAppearance();
+  // react-native-svg cannot resolve a DynamicColorIOS token, so the halo is
+  // built from plain rgba strings for the current appearance.
+  const glowRgb = appearance === "dark" ? "0,0,0" : "15,23,42";
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
@@ -288,15 +293,16 @@ function AgentTranscript() {
         <View style={styles.jumpWrap} pointerEvents="box-none">
           {/* A radial fade reads as a diffuse glow; a shadow can only be a
               crisp drop at this size. */}
-          <Svg width={120} height={120} style={styles.jumpGlow} pointerEvents="none">
+          <Svg width={170} height={170} style={styles.jumpGlow} pointerEvents="none">
             <Defs>
               <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={THEME.colors.shadow} stopOpacity={0.28} />
-                <Stop offset="0.45" stopColor={THEME.colors.shadow} stopOpacity={0.14} />
-                <Stop offset="1" stopColor={THEME.colors.shadow} stopOpacity={0} />
+                <Stop offset="0" stopColor={`rgba(${glowRgb},0.55)`} />
+                <Stop offset="0.35" stopColor={`rgba(${glowRgb},0.22)`} />
+                <Stop offset="0.7" stopColor={`rgba(${glowRgb},0.07)`} />
+                <Stop offset="1" stopColor={`rgba(${glowRgb},0)`} />
               </RadialGradient>
             </Defs>
-            <Circle cx={60} cy={60} r={60} fill="url(#jumpGlow)" />
+            <Circle cx={85} cy={85} r={85} fill="url(#jumpGlow)" />
           </Svg>
           <PressableRow
             style={styles.jumpButton}
@@ -1632,10 +1638,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     // The halo is centred on the button, so the wrap is offset by the
     // difference between the two radii to keep the button itself at 18pt.
-    bottom: -23,
+    bottom: -48,
     left: 0,
     right: 0,
-    height: 120,
+    height: 170,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1648,7 +1654,7 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: THEME.colors.background,
   },
   pendingRow: {
     flexDirection: "row",
