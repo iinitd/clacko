@@ -185,7 +185,10 @@ function AgentTranscript() {
   const appearance = useResolvedAppearance();
   // react-native-svg cannot resolve a DynamicColorIOS token, so the halo is
   // built from plain rgba strings for the current appearance.
-  const glowColor = appearance === "dark" ? "#000000" : "#0f172a";
+  // A shadow reads as a dark smudge on white; on a dark page it has to be a
+  // white glow instead, or it simply disappears.
+  const glowColor = appearance === "dark" ? "#ffffff" : "#0f172a";
+  const glowStops = appearance === "dark" ? [0.13, 0.06, 0.02] : [0.17, 0.08, 0.02];
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
@@ -343,9 +346,9 @@ function AgentTranscript() {
           <Svg width={130} height={130} style={styles.jumpGlow} pointerEvents="none">
             <Defs>
               <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={glowColor} stopOpacity={0.17} />
-                <Stop offset="0.3" stopColor={glowColor} stopOpacity={0.08} />
-                <Stop offset="0.62" stopColor={glowColor} stopOpacity={0.02} />
+                <Stop offset="0" stopColor={glowColor} stopOpacity={glowStops[0]} />
+                <Stop offset="0.3" stopColor={glowColor} stopOpacity={glowStops[1]} />
+                <Stop offset="0.62" stopColor={glowColor} stopOpacity={glowStops[2]} />
                 <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
               </RadialGradient>
             </Defs>
