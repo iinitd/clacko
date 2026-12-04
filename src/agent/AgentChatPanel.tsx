@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Animated,
   Pressable,
   TextInput,
   TouchableOpacity,
@@ -213,6 +214,46 @@ function AgentTranscript() {
   // Inverted list: a positive offset means the reader has scrolled away from
   // the newest message, which is when the jump-back button appears.
   const [showJump, setShowJump] = useState(false);
+  // Kept mounted through the close so it can fade, rather than disappear at once.
+  const [jumpMounted, setJumpMounted] = useState(false);
+  const jumpOpacity = useRef(new Animated.Value(0)).current;
+  const jumpScale = useRef(new Animated.Value(0.94)).current;
+
+  useEffect(() => {
+    if (showJump) {
+      setJumpMounted(true);
+      Animated.parallel([
+        Animated.timing(jumpOpacity, {
+          toValue: 1,
+          duration: 170,
+          useNativeDriver: true,
+        }),
+        Animated.spring(jumpScale, {
+          toValue: 1,
+          damping: 18,
+          stiffness: 220,
+          mass: 0.7,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      return;
+    }
+    if (!jumpMounted) return;
+    Animated.parallel([
+      Animated.timing(jumpOpacity, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(jumpScale, {
+        toValue: 0.94,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) setJumpMounted(false);
+    });
+  }, [jumpMounted, jumpOpacity, jumpScale, showJump]);
   const handleScroll = useCallback(
     (event: { nativeEvent: { contentOffset: { y: number } } }) => {
       const offset = event.nativeEvent.contentOffset.y;
@@ -289,16 +330,22 @@ function AgentTranscript() {
       removeClippedSubviews={false}
       inverted
     />
-      {showJump ? (
-        <View style={styles.jumpWrap} pointerEvents="box-none">
+      {jumpMounted ? (
+        <Animated.View
+          style={[
+            styles.jumpWrap,
+            { opacity: jumpOpacity, transform: [{ scale: jumpScale }] },
+          ]}
+          pointerEvents={showJump ? "box-none" : "none"}
+        >
           {/* A radial fade reads as a diffuse glow; a shadow can only be a
               crisp drop at this size. */}
           <Svg width={130} height={130} style={styles.jumpGlow} pointerEvents="none">
             <Defs>
               <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={glowColor} stopOpacity={0.26} />
-                <Stop offset="0.3" stopColor={glowColor} stopOpacity={0.13} />
-                <Stop offset="0.62" stopColor={glowColor} stopOpacity={0.04} />
+                <Stop offset="0" stopColor={glowColor} stopOpacity={0.17} />
+                <Stop offset="0.3" stopColor={glowColor} stopOpacity={0.08} />
+                <Stop offset="0.62" stopColor={glowColor} stopOpacity={0.02} />
                 <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
               </RadialGradient>
             </Defs>
@@ -318,7 +365,7 @@ function AgentTranscript() {
           >
             <Icon name="chevron-down" size={20} strokeWidth={2.2} color={THEME.colors.textSecondary} />
           </PressableRow>
-        </View>
+        </Animated.View>
       ) : null}
     </View>
   );
