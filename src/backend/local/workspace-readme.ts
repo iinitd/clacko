@@ -5,7 +5,7 @@
  */
 import type { Language } from "../../i18n";
 
-const ENGLISH = `# Home
+const ENGLISH = `# Welcome 👏
 
 Hi, I'm Clacko. This is your workspace: the files are here, I'm here too, and you can start whenever — browse around, or just tell me what you want.
 
@@ -38,7 +38,7 @@ Several connections can stay saved at once, and switching between them never int
 - Files in a local workspace stay on this device, and a remote connection keeps its files on that machine.
 - API keys live in the app's own config, not in the workspace folder.`;
 
-const CHINESE = `# 主页
+const CHINESE = `# 欢迎 👏
 
 Hi，我是 Clacko。这里是你的工作区：文件都在这儿，我也在这儿，随时可以开始——随便翻翻，或者直接告诉我你想做什么。
 
