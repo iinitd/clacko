@@ -13,7 +13,7 @@ This is Clacko's built-in workspace: the files live on this device and so does t
 
 - "Turn this week's notes into a status update." It reads what is in \`notes/\` and writes the new file.
 - "Compare the quotes in these two PDFs." It reads PDF text directly; no conversion step.
-- "This paragraph is bloated, tighten it." Select the text, leave a comment, and it rewrites with the passage in hand, showing the edit as a revision.
+- "This paragraph is bloated, tighten it." Select the text, leave a comment, and it rewrites with the passage in hand.
 - "Where did last week's proposal go?" Search by name and by content, including inside ebooks and PDFs.
 
 ## What it opens
@@ -48,7 +48,7 @@ const CHINESE = `# 主页
 
 - 「把这周的笔记收成一份周报」——它会把 \`notes/\` 里的文件读一遍，写出新的那份。
 - 「这两份 PDF 里的报价帮我拉个对比」——PDF 的文字它能读，不用你先转成文本。
-- 「这段太啰嗦了，收紧一点」——在文档里选中文字、写评论，它会带着原文改，改动以修订呈现。
+- 「这段太啰嗦了，收紧一点」——在文档里选中文字、写评论，它会带着原文改。
 - 「上周那份方案放哪了」——按文件名和内容搜，电子书和 PDF 里的字也搜得到。
 
 ## 它读得懂什么

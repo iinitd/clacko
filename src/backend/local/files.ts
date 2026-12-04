@@ -116,7 +116,7 @@ let readmeChecked = false;
 
 // Bump when the seeded README changes: the workspace copy is replaced once per
 // revision, so later edits by the reader are never overwritten again.
-const WORKSPACE_README_REVISION = 5;
+const WORKSPACE_README_REVISION = 6;
 
 /**
  * Writes the workspace README once per revision. Tracked in the app's own data
