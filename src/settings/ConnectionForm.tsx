@@ -320,39 +320,38 @@ export function ConnectionForm({
 
   return (
     <View style={styles.form}>
-      <View style={styles.tabs}>
-        {(
-          [
-            ["opencode", "OpenCode"],
-            ["paseo", "Paseo"],
-            // Local is the built-in workspace: it cannot be added again, only
-            // edited in place.
-            ...(editing?.mode === "local"
-              ? [["local", t("connection.builtIn")] as const]
-              : []),
-          ] as const
-        ).map(([selected, label]) => {
-          const active = backend === selected;
-          return (
-            <TouchableOpacity
-              key={selected}
-              style={[styles.tab, active && styles.tabActive]}
-              onPress={() => {
-                if (active) return;
-                hapticTap("selection");
-                setBackend(selected);
-                setExpanded(null);
-              }}
-              disabled={isBusy || isEditing}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                {label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      {/* An existing connection keeps its backend; switching it here would
+          rewrite a saved server, so the tabs only appear while adding one. */}
+      {isEditing ? null : (
+        <View style={styles.tabs}>
+          {(
+            [
+              ["opencode", "OpenCode"],
+              ["paseo", "Paseo"],
+            ] as const
+          ).map(([selected, label]) => {
+            const active = backend === selected;
+            return (
+              <TouchableOpacity
+                key={selected}
+                style={[styles.tab, active && styles.tabActive]}
+                onPress={() => {
+                  if (active) return;
+                  hapticTap("selection");
+                  setBackend(selected);
+                  setExpanded(null);
+                }}
+                disabled={isBusy || isEditing}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
       {backend === "local" ? (
         <View style={[styles.card, styles.cardOpen]}>
