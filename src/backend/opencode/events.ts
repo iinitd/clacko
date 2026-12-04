@@ -410,9 +410,6 @@ export class OpenCodeEvents {
     const title = asString(info.title);
     if (!id || !sessionID || !title) return;
 
-    if (typeof __DEV__ !== "undefined" && __DEV__) {
-      console.log("[opencode] form", JSON.stringify(info).slice(0, 2000));
-    }
     const fields = (Array.isArray(info.fields) ? info.fields : [])
       .map(asRecord)
       .filter((field) => !asBoolean(field.hidden));
@@ -480,9 +477,6 @@ export class OpenCodeEvents {
 
     const requestId = `${state.formID}#${state.index}`;
     this.forms.set(requestId, state);
-    if (typeof __DEV__ !== "undefined" && __DEV__) {
-      console.log("[opencode] form pending", requestId);
-    }
     const request: BackendPermissionRequest = {
       id: requestId,
       kind: "question",
@@ -571,15 +565,6 @@ export class OpenCodeEvents {
     selectedActionId?: string,
     answer?: string,
   ): Promise<void> {
-    if (typeof __DEV__ !== "undefined" && __DEV__) {
-      console.log("[opencode] respond", requestId, {
-        forms: this.forms.size,
-        hasForm: this.forms.has(requestId),
-        permissions: this.permissions.size,
-        decision,
-        answer,
-      });
-    }
     const form = this.forms.get(requestId);
     if (form) {
       this.forms.delete(requestId);
@@ -594,9 +579,6 @@ export class OpenCodeEvents {
       const field = form.fields[form.index] ?? {};
       const key = asString(field.key) ?? `field-${form.index}`;
       form.answers[key] = this.answerFor(field, selectedActionId, answer);
-      if (typeof __DEV__ !== "undefined" && __DEV__) {
-        console.log("[opencode] form answer", key, JSON.stringify(form.answers[key]));
-      }
       form.index += 1;
       // The next question takes the card's place; the form is only sent once
       // every applicable field has an answer.

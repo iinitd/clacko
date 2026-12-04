@@ -779,7 +779,6 @@ export const useSessionStore = create<SessionStore>()(
     pendingPermission: null,
     respondToPermission: async (actionId, answer) => {
       const request = get().pendingPermission;
-      console.log("[perm] respond", { actionId, answer, hasRequest: Boolean(request), agentId: get().agentId });
       const agentId = get().agentId;
       const client = useConnectionStore.getState().client;
       if (!request || !agentId || !client) return;

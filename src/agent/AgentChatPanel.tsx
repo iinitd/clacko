@@ -330,7 +330,6 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
             accessibilityRole="button"
             onPress={() => {
               hapticTap("selection");
-              console.log("[perm] send tapped", answer.trim());
               void respond(null, answer.trim());
             }}
           >
