@@ -293,7 +293,7 @@ function AgentTranscript() {
         <View style={styles.jumpWrap} pointerEvents="box-none">
           {/* A radial fade reads as a diffuse glow; a shadow can only be a
               crisp drop at this size. */}
-          <Svg width={170} height={170} style={styles.jumpGlow} pointerEvents="none">
+          <Svg width={130} height={130} style={styles.jumpGlow} pointerEvents="none">
             <Defs>
               <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
                 <Stop offset="0" stopColor={glowColor} stopOpacity={0.26} />
@@ -302,7 +302,7 @@ function AgentTranscript() {
                 <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
               </RadialGradient>
             </Defs>
-            <Circle cx={85} cy={85} r={85} fill="url(#jumpGlow)" />
+            <Circle cx={65} cy={65} r={65} fill="url(#jumpGlow)" />
           </Svg>
           <PressableRow
             style={styles.jumpButton}
@@ -1638,10 +1638,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     // The halo is centred on the button, so the wrap is offset by the
     // difference between the two radii to keep the button itself at 18pt.
-    bottom: -48,
+    bottom: -28,
     left: 0,
     right: 0,
-    height: 170,
+    height: 130,
     alignItems: "center",
     justifyContent: "center",
   },
