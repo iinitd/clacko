@@ -7,6 +7,8 @@ import type { Language } from "../../i18n";
 
 const ENGLISH = `# Home
 
+Welcome. This is your workspace: the files are here, the agent is here, and you can start whenever — browse around, or just tell it what you want.
+
 ## What this is
 
 Clacko is a local-first workspace for writing and code: your files, your model keys, and an agent that runs on a machine you point it at. There is no relay server and nothing is hosted for you.
@@ -35,6 +37,8 @@ Several connections can stay saved at once, and switching between them never int
 - API keys live in the app's own config, not in the workspace folder.`;
 
 const CHINESE = `# 主页
+
+欢迎。这里是你的工作区：文件都在这儿，agent 也在这儿，随时可以开始——随便翻翻，或者直接对它说点什么。
 
 ## 这是什么
 
