@@ -403,6 +403,9 @@ export class OpenCodeEvents {
     const title = asString(info.title);
     if (!id || !sessionID || !title || this.forms.has(id)) return;
 
+    if (typeof __DEV__ !== "undefined" && __DEV__) {
+      console.log("[opencode] form", JSON.stringify(info).slice(0, 2000));
+    }
     const fields = (Array.isArray(info.fields) ? info.fields : [])
       .map(asRecord)
       .filter((field) => !asBoolean(field.hidden));
