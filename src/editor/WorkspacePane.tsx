@@ -482,6 +482,16 @@ export function WorkspacePane({
         const alias = saved && isBuiltInLocalConnection(saved)
           ? "Clacko"
           : saved?.alias?.trim() || (saved ? t("workspace.connection") : "");
+        // Without a usable key the built-in connection cannot start a chat, so
+        // the "new workspace" button becomes the way to set one up.
+        const builtInSource = saved ? isBuiltInLocalConnection(saved) : false;
+        const builtInNeedsKey = builtInSource && !(saved?.localProviders ?? []).some(
+          (provider) => provider.enabled !== false && Boolean(provider.apiKey?.trim()),
+        );
+        const headerActionDisabled = builtInNeedsKey
+          ? Boolean(busyKey) || opening || isSwitchingConnection
+          : addDisabled;
+
         // One card per group, deepest cause first: a failed action, then a
         // broken connection, then a failed workspace listing.
         const connectionReason =
@@ -602,24 +612,32 @@ export function WorkspacePane({
                 <Pressable
                   style={({ pressed }) => [
                     styles.sourceAdd,
-                    addDisabled && styles.addRowDisabled,
+                    headerActionDisabled && styles.addRowDisabled,
                     pressed && styles.sourceAddPressed,
                   ]}
                   onPress={(event) => {
                     event.stopPropagation?.();
-                    if (addDisabled) return;
+                    if (headerActionDisabled) return;
                     hapticTap("light");
+                    if (builtInNeedsKey) {
+                      onEditConnection?.(source.connectionId);
+                      return;
+                    }
                     openNewWorkspace(source);
                   }}
-                  disabled={addDisabled}
+                  disabled={headerActionDisabled}
                   accessibilityRole="button"
-                  accessibilityLabel={t("workspace.addWorkspaceTo", { name: source.label })}
+                  accessibilityLabel={
+                    builtInNeedsKey
+                      ? t("workspace.editConnection")
+                      : t("workspace.addWorkspaceTo", { name: source.label })
+                  }
                 >
                   <Icon
-                    name="folder-open"
+                    name={builtInNeedsKey ? "plus" : "folder-open"}
                     size={18}
                     strokeWidth={1.35}
-                    color={addDisabled ? THEME.colors.textMuted : THEME.colors.textSecondary}
+                    color={headerActionDisabled ? THEME.colors.textMuted : THEME.colors.textSecondary}
                   />
                 </Pressable>
                 </View>
