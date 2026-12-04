@@ -296,9 +296,9 @@ function AgentTranscript() {
           <Svg width={170} height={170} style={styles.jumpGlow} pointerEvents="none">
             <Defs>
               <RadialGradient id="jumpGlow" cx="50%" cy="50%" r="50%">
-                <Stop offset="0" stopColor={glowColor} stopOpacity={0.42} />
-                <Stop offset="0.3" stopColor={glowColor} stopOpacity={0.24} />
-                <Stop offset="0.62" stopColor={glowColor} stopOpacity={0.09} />
+                <Stop offset="0" stopColor={glowColor} stopOpacity={0.26} />
+                <Stop offset="0.3" stopColor={glowColor} stopOpacity={0.13} />
+                <Stop offset="0.62" stopColor={glowColor} stopOpacity={0.04} />
                 <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
               </RadialGradient>
             </Defs>
