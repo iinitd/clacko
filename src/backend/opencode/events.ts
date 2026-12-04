@@ -59,13 +59,17 @@ export class OpenCodeEvents {
   private readonly permissionListeners = new Set<Listener<BackendPermissionRequestMessage>>();
   private readonly permissions = new Map<string, string>();
   // OpenCode asks questions with forms, not permissions: a title plus fields.
+  // A form is walked one field at a time, so the map is keyed by the request id
+  // of the field currently being asked.
   private readonly forms = new Map<
     string,
     {
+      formID: string;
       sessionID: string;
-      key: string;
-      type: string;
-      values: Map<string, unknown>;
+      title: string;
+      fields: Array<Record<string, unknown>>;
+      index: number;
+      answers: Record<string, unknown>;
     }
   >();
   private readonly stopEvents: () => void;
@@ -195,9 +199,12 @@ export class OpenCodeEvents {
     if (type === "form.replied" || type === "form.cancelled") {
       const id = asString(data.id);
       const sessionID = asString(data.sessionID);
-      if (id && this.forms.delete(id) && sessionID) {
-        this.emit(sessionID, { type: "permission_resolved" });
+      if (!id) return;
+      // Keys carry the field index, so drop every step of this form.
+      for (const [key, state] of this.forms) {
+        if (state.formID === id) this.forms.delete(key);
       }
+      if (sessionID) this.emit(sessionID, { type: "permission_resolved" });
       return;
     }
     if (type === "permission.replied") {
@@ -401,7 +408,7 @@ export class OpenCodeEvents {
     const id = asString(info.id);
     const sessionID = asString(info.sessionID);
     const title = asString(info.title);
-    if (!id || !sessionID || !title || this.forms.has(id)) return;
+    if (!id || !sessionID || !title) return;
 
     if (typeof __DEV__ !== "undefined" && __DEV__) {
       console.log("[opencode] form", JSON.stringify(info).slice(0, 2000));
@@ -409,55 +416,119 @@ export class OpenCodeEvents {
     const fields = (Array.isArray(info.fields) ? info.fields : [])
       .map(asRecord)
       .filter((field) => !asBoolean(field.hidden));
-    // The card shows one question at a time; the first visible field is the
-    // one being asked.
-    const field = fields[0];
-    const key = asString(field?.key);
-    const type = asString(field?.type) ?? "string";
-    // A question arrives as a string field that carries options and marks
-    // itself custom: pick one of the options, or type something else.
-    const options = (Array.isArray(field?.options) ? field!.options : []).map(asRecord);
-    const custom = asBoolean(field?.custom) === true;
-    const multiple = type === "multiselect";
-    const typed = type === "string" || type === "number" || type === "integer";
-    const fieldTitle = asString(field?.title);
-    const description = asString(field?.description);
+    if (fields.length === 0) return;
 
-    const values = new Map<string, unknown>();
-    const actions: BackendPermissionRequest["actions"] = [];
-    options.forEach((option, index) => {
-      const value = asString(option.value) ?? String(index);
-      const actionId = `option-${index}`;
-      values.set(actionId, multiple ? [value] : value);
-      actions.push({
-        id: actionId,
-        label: asString(option.label) ?? value,
-        behavior: "allow",
-      });
+    this.track(sessionID);
+    this.askNext({ formID: id, sessionID, title, fields, index: 0, answers: {} });
+  }
+
+  /** A field is asked only when its `when` conditions match the answers so far. */
+  private fieldApplies(field: Record<string, unknown>, answers: Record<string, unknown>): boolean {
+    const conditions = (Array.isArray(field.when) ? field.when : []).map(asRecord);
+    return conditions.every((condition) => {
+      const key = asString(condition.key);
+      if (!key) return true;
+      const actual = answers[key];
+      return asString(condition.op) === "neq"
+        ? actual !== condition.value
+        : actual === condition.value;
     });
+  }
+
+  private askNext(state: {
+    formID: string;
+    sessionID: string;
+    title: string;
+    fields: Array<Record<string, unknown>>;
+    index: number;
+    answers: Record<string, unknown>;
+  }): void {
+    while (state.index < state.fields.length) {
+      if (this.fieldApplies(state.fields[state.index]!, state.answers)) break;
+      state.index += 1;
+    }
+    if (state.index >= state.fields.length) {
+      void this.submitForm(state);
+      return;
+    }
+
+    const field = state.fields[state.index]!;
+    const type = asString(field.type) ?? "string";
+    const options = (Array.isArray(field.options) ? field.options : []).map(asRecord);
+    const custom = asBoolean(field.custom) === true;
+    const typed = type === "string" || type === "number" || type === "integer" || type === "external";
+    const multiple = type === "multiselect";
+
+    const actions: BackendPermissionRequest["actions"] = options.map((option, index) => ({
+      id: `option-${index}`,
+      label: asString(option.label) ?? asString(option.value) ?? String(index),
+      behavior: "allow",
+    }));
     if (type === "boolean") {
-      values.set("yes", true);
-      values.set("no", false);
       actions.push({ id: "yes", label: "Yes", behavior: "allow" });
       actions.push({ id: "no", label: "No", behavior: "allow" });
     }
     actions.push({ id: "reject", label: "Dismiss", behavior: "deny" });
 
-    this.forms.set(id, { sessionID, key: key ?? "answer", type, values });
-    this.track(sessionID);
+    const description = [
+      asString(field.description),
+      // An external field's value comes from a URL; show it so it can be opened.
+      type === "external" ? asString(field.url) : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const requestId = `${state.formID}#${state.index}`;
+    this.forms.set(requestId, state);
     const request: BackendPermissionRequest = {
-      id,
+      id: requestId,
       kind: "question",
-      title: fieldTitle || title,
+      title: asString(field.title) || state.title,
       ...(description ? { description } : {}),
-      // Options without a custom answer leave nothing to type.
       ...(typed && (options.length === 0 || custom)
-        ? { input: { kind: type === "string" ? ("text" as const) : ("number" as const) } }
+        ? { input: { kind: type === "number" || type === "integer" ? ("number" as const) : ("text" as const) } }
         : {}),
       actions,
     };
-    this.emit(sessionID, { type: "permission_requested", request });
-    notify(this.permissionListeners, { agentId: sessionID, request });
+    this.emit(state.sessionID, { type: "permission_requested", request });
+    notify(this.permissionListeners, { agentId: state.sessionID, request });
+  }
+
+  private answerFor(
+    field: Record<string, unknown>,
+    selectedActionId: string | undefined,
+    answer: string | undefined,
+  ): unknown {
+    const type = asString(field.type) ?? "string";
+    if (answer !== undefined) {
+      return type === "number" || type === "integer" ? Number(answer) : answer;
+    }
+    if (type === "boolean") return selectedActionId === "yes";
+    const options = (Array.isArray(field.options) ? field.options : []).map(asRecord);
+    const match = /^option-(\d+)$/.exec(selectedActionId ?? "");
+    const option = match ? options[Number(match[1])] : undefined;
+    const value = option ? asString(option.value) ?? asString(option.label) ?? "" : "";
+    return type === "multiselect" ? [value] : value;
+  }
+
+  private async submitForm(state: {
+    formID: string;
+    sessionID: string;
+    answers: Record<string, unknown>;
+  }): Promise<void> {
+    try {
+      await this.transport.requestJson(
+        `/api/session/${encodeURIComponent(state.sessionID)}/form/${encodeURIComponent(state.formID)}/reply`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answer: state.answers }),
+        },
+      );
+    } catch {
+      // The form may have expired; the agent moves on either way.
+    }
+    this.emit(state.sessionID, { type: "permission_resolved" });
   }
 
   private ask(data: Record<string, unknown>): void {
@@ -498,23 +569,19 @@ export class OpenCodeEvents {
       this.forms.delete(requestId);
       if (decision === "reject") {
         await this.transport.requestJson(
-          `/api/session/${encodeURIComponent(form.sessionID)}/form/${encodeURIComponent(requestId)}`,
+          `/api/session/${encodeURIComponent(form.sessionID)}/form/${encodeURIComponent(form.formID)}`,
           { method: "DELETE" },
-        );
-      } else {
-        const typed = answer !== undefined
-          ? (form.type === "string" ? answer : Number(answer))
-          : form.values.get(selectedActionId ?? "");
-        await this.transport.requestJson(
-          `/api/session/${encodeURIComponent(form.sessionID)}/form/${encodeURIComponent(requestId)}/reply`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ answer: { [form.key]: typed } }),
-          },
-        );
+        ).catch(() => {});
+        this.emit(form.sessionID, { type: "permission_resolved" });
+        return;
       }
-      this.emit(form.sessionID, { type: "permission_resolved" });
+      const field = form.fields[form.index] ?? {};
+      const key = asString(field.key) ?? `field-${form.index}`;
+      form.answers[key] = this.answerFor(field, selectedActionId, answer);
+      form.index += 1;
+      // The next question takes the card's place; the form is only sent once
+      // every applicable field has an answer.
+      this.askNext(form);
       return;
     }
 
