@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.background,
   },
   stepRowPressed: {
-    opacity: 0.55,
+    opacity: 0.7,
   },
   // Fixed width so every step's content starts on the same column.
   stepLabel: {
