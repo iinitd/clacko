@@ -416,33 +416,34 @@ export function WorkspacePane({
 
   return (
     <>
-    {onAddConnection ? (
-      <View style={styles.topBar}>
-        <PressableRow
-          style={styles.addPill}
-          onPress={() => {
-            hapticTap("light");
-            onAddConnection();
-          }}
-          haptic="light"
-          scale={false}
-          accessibilityRole="button"
-          accessibilityLabel={t("workspace.addConnection")}
-        >
-          <Icon name="plus" size={12} color={THEME.colors.textSecondary} />
-          <Text style={styles.addPillText}>{t("workspace.addConnection")}</Text>
-        </PressableRow>
-      </View>
-    ) : null}
     <ScrollView style={styles.container}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
         styles.content,
         {
           paddingBottom: bottomInset + THEME.spacing.md,
-          paddingTop: onAddConnection ? 0 : THEME.spacing.md,
+          paddingTop: THEME.spacing.sm,
         },
       ]}>
+      {/* The toolbar scrolls with the list instead of hanging over it. */}
+      {onAddConnection ? (
+        <View style={styles.topBar}>
+          <PressableRow
+            style={styles.addPill}
+            onPress={() => {
+              hapticTap("light");
+              onAddConnection();
+            }}
+            haptic="light"
+            scale={false}
+            accessibilityRole="button"
+            accessibilityLabel={t("workspace.addConnection")}
+          >
+            <Icon name="plus" size={12} color={THEME.colors.textSecondary} />
+            <Text style={styles.addPillText}>{t("workspace.addConnection")}</Text>
+          </PressableRow>
+        </View>
+      ) : null}
       {loading && entries.length === 0 ? (
         <View style={styles.loadingState}>
           <RingSpinner size={14} tone="muted" />
