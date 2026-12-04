@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -300,6 +301,30 @@ export function WorkspacePane({
     if (!newWorkspaceVisible) setNewWorkspaceSource(null);
   }, [newWorkspaceVisible]);
 
+  // Removing a workspace is a list operation, not a delete: the backend keeps the
+  // directory and every session in it, and opening the folder again brings the
+  // row back. Sessions are only archived from the session list, so this never
+  // cascades into archiveAgent().
+  function confirmRemoveWorkspace(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
+    const label = ws.label;
+    const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
+    Alert.alert(
+      t("workspace.removeWorkspaceTitle", { name: label }),
+      active ? t("workspace.removeWorkspaceActiveBody") : t("workspace.removeWorkspaceBody"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("common.remove"),
+          style: "destructive",
+          onPress: () => {
+            hapticTap("warning");
+            usePreferencesStore.getState().hideWorkspace(source.connectionId, ws.cwd);
+          },
+        },
+      ],
+    );
+  }
+
   function renderRow(source: BackendCatalogEntry, contextKey: string | undefined, ws: DirectoryWorkspace) {
     const key = catalogItemKey(source.connectionId, ws.cwd);
     const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
@@ -315,6 +340,9 @@ export function WorkspacePane({
         <PressableRow
           style={[styles.row, active && styles.rowActive]}
           onPress={() => void switchTo(source, ws)}
+          onLongPress={() => confirmRemoveWorkspace(source, ws)}
+          pressDelay={180}
+          delayLongPress={350}
           haptic="selection"
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
