@@ -69,6 +69,8 @@ export const zh: Record<MessageKey, string> = {
   "settings.languageEnglish": "English",
   "settings.languageChinese": "中文",
   "settings.version": "版本 {version}",
+  "settings.docReset": "已重新生成 CLACKO.md",
+  "settings.docResetAction": "重新生成 CLACKO.md",
   "settings.promptEditor.agentTitle": "系统提示词",
   "settings.promptEditor.filesTitle": "文件提示词",
   "settings.promptEditor.save": "保存",

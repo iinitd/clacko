@@ -219,7 +219,7 @@ export default function WriterSessionScreen() {
     };
 
     const readme = root.find(
-      (n) => n.kind === "file" && /^readme(\.|$)/i.test(n.name),
+      (n) => n.kind === "file" && /^(clacko|readme)(\.|$)/i.test(n.name),
     );
 
     void (async () => {

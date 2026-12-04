@@ -1,5 +1,6 @@
 import {
   copyAsync,
+  deleteAsync,
   getInfoAsync,
   makeDirectoryAsync,
   moveAsync,
@@ -114,34 +115,95 @@ const APP_DATA_MANIFEST = {
 
 let readmeChecked = false;
 
-// Bump when the seeded README changes: the workspace copy is replaced once per
-// revision, so later edits by the reader are never overwritten again.
-const WORKSPACE_README_REVISION = 11;
+// Bump when the seeded document changes: the workspace copy is replaced once
+// per revision, so edits after that are never overwritten.
+const WORKSPACE_README_REVISION = 12;
+const WORKSPACE_DOC_NAME = "CLACKO.md";
+const LEGACY_DOC_NAME = "README.md";
+
+interface WorkspaceDocMarker {
+  revision: number;
+  file?: string;
+  /** Hash of what was written, so an edited copy is recognised and left alone. */
+  hash?: string;
+}
+
+function docHash(text: string): string {
+  return bytesToHex(sha256(utf8ToBytes(text)));
+}
+
+async function readDocMarker(): Promise<WorkspaceDocMarker> {
+  const raw = await readAsStringAsync(`${appDataRoot()}/workspace-readme.json`).catch(() => "");
+  try {
+    const parsed = JSON.parse(raw) as WorkspaceDocMarker;
+    return { revision: Number(parsed.revision ?? 0), file: parsed.file, hash: parsed.hash };
+  } catch {
+    return { revision: 0 };
+  }
+}
+
+async function writeDocMarker(marker: WorkspaceDocMarker): Promise<void> {
+  await writeAsStringAsync(
+    `${appDataRoot()}/workspace-readme.json`,
+    JSON.stringify(marker),
+  ).catch(() => {});
+}
 
 /**
- * Writes the workspace README once per revision. Tracked in the app's own data
- * folder rather than by comparing text: a file the reader or an agent rewrote
- * would otherwise look "custom" and never receive the current version.
+ * Writes CLACKO.md once per revision, and removes the README.md an earlier
+ * version seeded (only when that file still holds exactly what we wrote).
  */
 export async function ensureWorkspaceReadme(root: string): Promise<void> {
   if (readmeChecked) return;
   readmeChecked = true;
-  const markerUri = `${appDataRoot()}/workspace-readme.json`;
-  const raw = await readAsStringAsync(markerUri).catch(() => "");
-  let revision = 0;
-  try {
-    revision = Number((JSON.parse(raw) as { revision?: number }).revision ?? 0);
-  } catch {
-    revision = 0;
-  }
-  if (revision >= WORKSPACE_README_REVISION) return;
+
+  const marker = await readDocMarker();
+  const target = `${root}/${WORKSPACE_DOC_NAME}`;
+  const exists = await getInfoAsync(target).catch(() => ({ exists: false } as const));
+  if (marker.revision >= WORKSPACE_README_REVISION && exists.exists) return;
 
   const language = resolveLanguage(usePreferencesStore.getState().language);
-  await writeAsStringAsync(`${root}/README.md`, workspaceReadme(language)).catch(() => {});
-  await writeAsStringAsync(
-    markerUri,
-    JSON.stringify({ revision: WORKSPACE_README_REVISION }),
-  ).catch(() => {});
+  const content = workspaceReadme(language);
+  await writeAsStringAsync(target, content).catch(() => {});
+
+  if (marker.file === LEGACY_DOC_NAME && marker.hash) {
+    const legacy = await readAsStringAsync(`${root}/${LEGACY_DOC_NAME}`).catch(() => null);
+    if (legacy !== null && docHash(legacy) === marker.hash) {
+      await deleteAsync(`${root}/${LEGACY_DOC_NAME}`, { idempotent: true }).catch(() => {});
+    }
+  }
+  await writeDocMarker({
+    revision: WORKSPACE_README_REVISION,
+    file: WORKSPACE_DOC_NAME,
+    hash: docHash(content),
+  });
+}
+
+/**
+ * Rewrites the document in the current language, but only while it still holds
+ * what this app wrote. Called when the interface language changes.
+ */
+export async function refreshWorkspaceDocLanguage(): Promise<void> {
+  const marker = await readDocMarker();
+  if (marker.file !== WORKSPACE_DOC_NAME || !marker.hash) return;
+  const root = localWorkspaceRoot();
+  const current = await readAsStringAsync(`${root}/${WORKSPACE_DOC_NAME}`).catch(() => null);
+  if (current === null || docHash(current) !== marker.hash) return;
+  const content = workspaceReadme(resolveLanguage(usePreferencesStore.getState().language));
+  await writeAsStringAsync(`${root}/${WORKSPACE_DOC_NAME}`, content).catch(() => {});
+  await writeDocMarker({ ...marker, hash: docHash(content) });
+}
+
+/** Writes CLACKO.md fresh, replacing whatever is there. */
+export async function resetWorkspaceDoc(): Promise<void> {
+  const root = localWorkspaceRoot();
+  const content = workspaceReadme(resolveLanguage(usePreferencesStore.getState().language));
+  await writeAsStringAsync(`${root}/${WORKSPACE_DOC_NAME}`, content);
+  await writeDocMarker({
+    revision: WORKSPACE_README_REVISION,
+    file: WORKSPACE_DOC_NAME,
+    hash: docHash(content),
+  });
 }
 
 export async function ensureLocalWorkspace(): Promise<string> {
