@@ -178,6 +178,7 @@ const DisplayRowItem = memo(function DisplayRowItem({
 });
 
 function AgentTranscript() {
+  const { t } = useI18n();
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
@@ -203,9 +204,17 @@ function AgentTranscript() {
   // Inverted list: offset 0 is the newest edge. Follow new content only while
   // the reader is already there; scrolling up must not be yanked back down.
   const atNewestRef = useRef(true);
+  // Inverted list: a positive offset means the reader has scrolled away from
+  // the newest message, which is when the jump-back button appears.
+  const [showJump, setShowJump] = useState(false);
   const handleScroll = useCallback(
     (event: { nativeEvent: { contentOffset: { y: number } } }) => {
-      atNewestRef.current = event.nativeEvent.contentOffset.y <= 28;
+      const offset = event.nativeEvent.contentOffset.y;
+      atNewestRef.current = offset <= 28;
+      setShowJump((current) => {
+        const next = offset > 72;
+        return current === next ? current : next;
+      });
     },
     [],
   );
@@ -242,6 +251,7 @@ function AgentTranscript() {
   );
 
   return (
+    <View style={styles.transcriptWrap}>
     <FlatList
       ref={listRef}
       style={styles.messageList}
@@ -273,6 +283,23 @@ function AgentTranscript() {
       removeClippedSubviews={false}
       inverted
     />
+      {showJump ? (
+        <PressableRow
+          style={styles.jumpButton}
+          haptic="light"
+          scale={false}
+          onPress={() => {
+            hapticTap("light");
+            listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            setShowJump(false);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.jumpToLatest")}
+        >
+          <Icon name="arrow-down" size={16} color={THEME.colors.textSecondary} />
+        </PressableRow>
+      ) : null}
+    </View>
   );
 }
 
@@ -1579,8 +1606,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: THEME.spacing.md,
   },
+  transcriptWrap: {
+    flex: 1,
+    minHeight: 0,
+  },
   messageList: {
     flex: 1,
+  },
+  jumpButton: {
+    position: "absolute",
+    bottom: 10,
+    alignSelf: "center",
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
   },
   pendingRow: {
     flexDirection: "row",

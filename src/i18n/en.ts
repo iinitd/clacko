@@ -209,6 +209,7 @@ export const en = {
   "chat.permissionAllow": "Allow",
   "chat.permissionDeny": "Deny",
   "chat.permissionAnswerPlaceholder": "Type your answer",
+  "chat.jumpToLatest": "Jump to the latest message",
   "chat.name": "Name",
   "chat.changeModel": "Change model",
   "chat.apply": "Apply",

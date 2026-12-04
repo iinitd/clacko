@@ -211,6 +211,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.permissionAllow": "允许",
   "chat.permissionDeny": "拒绝",
   "chat.permissionAnswerPlaceholder": "输入你的回答",
+  "chat.jumpToLatest": "回到最新消息",
   "chat.name": "名称",
   "chat.changeModel": "切换模型",
   "chat.apply": "应用",
