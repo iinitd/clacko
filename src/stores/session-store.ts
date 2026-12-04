@@ -779,6 +779,7 @@ export const useSessionStore = create<SessionStore>()(
     pendingPermission: null,
     respondToPermission: async (actionId, answer) => {
       const request = get().pendingPermission;
+      console.log("[perm] respond", { actionId, answer, hasRequest: Boolean(request), agentId: get().agentId });
       const agentId = get().agentId;
       const client = useConnectionStore.getState().client;
       if (!request || !agentId || !client) return;
@@ -786,8 +787,10 @@ export const useSessionStore = create<SessionStore>()(
       set({ pendingPermission: null });
       try {
         await client.respondToPermission(agentId, request.id, {
-          behavior: action?.behavior ?? (actionId ? "allow" : "deny"),
+          // A typed answer is an allow with text, not a dismissal.
+          behavior: action?.behavior ?? (actionId || answer !== undefined ? "allow" : "deny"),
           ...(actionId ? { selectedActionId: actionId } : {}),
+          ...(answer !== undefined ? { answer } : {}),
         });
       } catch {
         // The daemon may have resolved it already; the turn continues either way.

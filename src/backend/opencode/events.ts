@@ -480,6 +480,9 @@ export class OpenCodeEvents {
 
     const requestId = `${state.formID}#${state.index}`;
     this.forms.set(requestId, state);
+    if (typeof __DEV__ !== "undefined" && __DEV__) {
+      console.log("[opencode] form pending", requestId);
+    }
     const request: BackendPermissionRequest = {
       id: requestId,
       kind: "question",
@@ -568,6 +571,15 @@ export class OpenCodeEvents {
     selectedActionId?: string,
     answer?: string,
   ): Promise<void> {
+    if (typeof __DEV__ !== "undefined" && __DEV__) {
+      console.log("[opencode] respond", requestId, {
+        forms: this.forms.size,
+        hasForm: this.forms.has(requestId),
+        permissions: this.permissions.size,
+        decision,
+        answer,
+      });
+    }
     const form = this.forms.get(requestId);
     if (form) {
       this.forms.delete(requestId);
