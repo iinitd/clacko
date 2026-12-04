@@ -22,6 +22,7 @@ import {
 } from "../stores/preferences-store";
 import { COMMENT_PROMPT_PLACEHOLDERS } from "../editor/comment-prompt";
 import { exportConfig, importConfig } from "./config-transfer";
+import { refreshWorkspaceDocLanguage, resetWorkspaceDoc } from "../backend/local/files";
 import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
@@ -52,6 +53,7 @@ export function SettingsPane() {
   const readingMode = usePreferencesStore((state) => state.readingMode);
   const setReadingMode = usePreferencesStore((state) => state.setReadingMode);
   const [readingModeOpen, setReadingModeOpen] = useState(false);
+  const [docNotice, setDocNotice] = useState<string | null>(null);
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
@@ -393,6 +395,9 @@ export function SettingsPane() {
                     hapticTap("selection");
                     setLanguage(value);
                     setLanguageOpen(false);
+                    // CLACKO.md follows the interface language while it is
+                    // still the copy this app wrote.
+                    void refreshWorkspaceDocLanguage();
                   }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
@@ -428,7 +433,28 @@ export function SettingsPane() {
         </Pressable>
       </View>
 
-      <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
+      <Pressable
+        style={styles.footerButton}
+        onPress={() => {
+          hapticTap("light");
+          void resetWorkspaceDoc()
+            .then(() => {
+              setDocNotice(t("settings.docReset"));
+            })
+            .catch((error: unknown) => {
+              setDocNotice(error instanceof Error ? error.message : t("settings.docResetFailed"));
+            })
+            .finally(() => {
+              setTimeout(() => setDocNotice(null), 2400);
+            });
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={t("settings.docResetAction")}
+        hitSlop={10}
+      >
+        <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
+      </Pressable>
+      {docNotice ? <Text style={styles.footerNotice}>{docNotice}</Text> : null}
 
       <Modal visible={CONFIG_TRANSFER_VISIBLE && importVisible} transparent animationType="fade" onRequestClose={() => setImportVisible(false)}>
         <View style={styles.modalOverlay}>
@@ -731,8 +757,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: THEME.colors.textMuted,
   },
+  footerButton: {
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  footerNotice: {
+    marginTop: THEME.spacing.xs,
+    fontSize: 11,
+    textAlign: "center",
+    color: THEME.colors.textMuted,
+  },
   footer: {
-    marginTop: THEME.spacing.sm,
+    marginTop: 0,
     fontSize: 11,
     letterSpacing: 0.3,
     textAlign: "center",

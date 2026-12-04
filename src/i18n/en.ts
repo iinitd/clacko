@@ -68,6 +68,7 @@ export const en = {
   "settings.languageChinese": "中文",
   "settings.version": "Version {version}",
   "settings.docReset": "CLACKO.md regenerated",
+  "settings.docResetFailed": "Could not write CLACKO.md",
   "settings.docResetAction": "Regenerate CLACKO.md",
   "settings.promptEditor.agentTitle": "System prompt",
   "settings.promptEditor.filesTitle": "Files prompt",
