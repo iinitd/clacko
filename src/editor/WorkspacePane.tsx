@@ -716,27 +716,25 @@ export function WorkspacePane({
         </View>
       ) : null}
 
-
+      {onEditConnection && activeConnectionId ? (
+        <View style={styles.editRow}>
+          <PressableRow
+            style={styles.addPill}
+            onPress={() => {
+              hapticTap("light");
+              onEditConnection(activeConnectionId);
+            }}
+            haptic="light"
+            scale={false}
+            accessibilityRole="button"
+            accessibilityLabel={t("workspace.editConnection")}
+          >
+            <Icon name="sliders" size={12} color={THEME.colors.textSecondary} />
+            <Text style={styles.addPillText}>{t("workspace.editConnection")}</Text>
+          </PressableRow>
+        </View>
+      ) : null}
     </ScrollView>
-
-    {onEditConnection && activeConnectionId ? (
-      <View style={styles.editFooter}>
-        <PressableRow
-          style={styles.editButton}
-          onPress={() => {
-            hapticTap("light");
-            onEditConnection(activeConnectionId);
-          }}
-          haptic="light"
-          scale={false}
-          accessibilityRole="button"
-          accessibilityLabel={t("workspace.editConnection")}
-        >
-          <Icon name="sliders" size={13} color={THEME.colors.textSecondary} />
-          <Text style={styles.editButtonText}>{t("workspace.editConnection")}</Text>
-        </PressableRow>
-      </View>
-    ) : null}
 
     {newWorkspaceVisible && newWorkspaceSource ? (
       <Modal
@@ -819,27 +817,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.colors.surface,
   },
-  editFooter: {
+  editRow: {
     alignItems: "center",
-    paddingVertical: THEME.spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.borderSoft,
-    backgroundColor: THEME.colors.background,
-  },
-  editButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
-  },
-  editButtonText: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
+    paddingTop: THEME.spacing.md,
+    paddingBottom: THEME.spacing.sm,
   },
   content: {
     flexGrow: 1,
