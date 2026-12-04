@@ -385,7 +385,6 @@ export function ConnectionForm({
         <View style={[styles.card, styles.cardOpen]}>
           <View style={[styles.cardHeader, styles.cardHeaderOpen]}>
             <Text style={styles.cardTitle}>{t("connection.builtIn")}</Text>
-            <Icon name="chat" size={16} color={THEME.colors.accent} />
           </View>
           <View style={styles.cardBody}>
             <Text style={styles.label}>{t("connection.name")}</Text>
