@@ -904,10 +904,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       ) : onRequestClose ? (
         <>
           <View style={styles.mobileHeader}>
-            {/* Navigation sits on the left edge, matching the document page's
-                file button under the workspace button. */}
+            {/* The title is the way to another session; the details live on the
+                right, mirroring the document header. */}
+            <View style={styles.mobileHeaderSide} />
             <TouchableOpacity
-              style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
+              style={styles.mobileHeaderCenter}
               activeOpacity={0.6}
               accessibilityRole="button"
               accessibilityLabel={switcherOpen ? t("chat.closeSessionList") : t("chat.openSessionList")}
@@ -917,15 +918,21 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 setInfoOpen(false);
                 setSwitcherOpen((v) => !v);
               }}
-              hitSlop={8}
             >
-              <View style={styles.mobileHeaderEntryIcon}>
-                <Icon name="chat" size={17} color={THEME.colors.textMuted} />
-                {hasUnreadSession ? <View style={styles.mobileHeaderUnread} /> : null}
+              <View style={styles.mobileHeaderTitleRow} pointerEvents="none">
+                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
+                  {sessionTitle}
+                </Text>
+                {/* Outside the centring box so the name stays on the screen's
+                    centre line; the caret hangs off its right edge. */}
+                {hasUnreadSession ? <View style={styles.titleUnread} /> : null}
+                <View style={styles.mobileHeaderCaret}>
+                  <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
+                </View>
               </View>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.mobileHeaderCenter}
+              style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
               activeOpacity={0.6}
               accessibilityRole="button"
               accessibilityLabel={t("chat.sessionInfo")}
@@ -935,23 +942,12 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 setSwitcherOpen(false);
                 setInfoOpen((v) => !v);
               }}
+              hitSlop={8}
             >
-              <View style={styles.mobileHeaderTitleRow} pointerEvents="none">
-                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
-                  {sessionTitle}
-                </Text>
-                {/* Outside the centring box so the name stays on the screen's
-                    centre line; the caret hangs off its right edge. */}
-                <View style={styles.mobileHeaderCaret}>
-                  <Icon
-                    name={infoOpen ? "chevron-up" : "chevron-down"}
-                    size={14}
-                    color={THEME.colors.textMuted}
-                  />
-                </View>
+              <View style={styles.mobileHeaderEntryIcon}>
+                <Icon name="sliders" size={18} color={THEME.colors.textMuted} />
               </View>
             </TouchableOpacity>
-            <View style={styles.mobileHeaderSide} />
           </View>
         </>
       ) : null}
@@ -1327,6 +1323,13 @@ const styles = StyleSheet.create({
   mobileHeaderSide: {
     width: 40,
     height: 34,
+  },
+  titleUnread: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 2,
+    backgroundColor: THEME.colors.accent,
   },
   mobileHeaderEntryIcon: {
     width: 18,

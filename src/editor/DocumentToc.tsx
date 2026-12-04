@@ -46,47 +46,46 @@ export function DocumentToc({
     <View style={styles.wrap}>
       <TouchableOpacity
         style={styles.titleBar}
-        activeOpacity={hasToc ? 0.6 : 1}
-        onPress={hasToc ? () => {
+        activeOpacity={onOpenFiles ? 0.6 : 1}
+        onPress={onOpenFiles ? () => {
           hapticTap("light");
-          onToggle();
+          onOpenFiles();
         } : undefined}
-        accessibilityRole={hasToc ? "button" : undefined}
-        accessibilityLabel={hasToc ? "Toggle table of contents" : undefined}
+        accessibilityRole={onOpenFiles ? "button" : undefined}
+        accessibilityLabel={onOpenFiles ? "Choose another file" : undefined}
       >
         <View style={styles.titleRow} pointerEvents="none">
           <Text style={styles.titleText} numberOfLines={1}>
             {title}
           </Text>
-          {hasToc ? (
+          {onOpenFiles ? (
             // Laid out outside the centring box: the name should sit on the
             // screen's centre line, and the caret hanging off its right edge
             // must not pull it left.
             <View style={styles.titleCaret}>
-              <Icon
-                name={open ? "chevron-up" : "chevron-down"}
-                size={14}
-                color={THEME.colors.textMuted}
-              />
+              <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
             </View>
           ) : null}
         </View>
       </TouchableOpacity>
 
-      {onOpenFiles ? (
-        // Navigation belongs on the left edge, under the workspace button; the
-        // outline is signalled by the chevron inside the title instead of a
-        // second icon on the right, which made the two rows read as a grid.
+      {hasToc ? (
+        // Tapping the title chooses the file; the outline lives on the right.
         <Pressable
-          style={({ pressed }) => [styles.filesButton, pressed && styles.filesButtonPressed]}
+          style={({ pressed }) => [styles.tocButton, pressed && styles.filesButtonPressed]}
           onPress={() => {
             hapticTap("light");
-            onOpenFiles();
+            onToggle();
           }}
           accessibilityRole="button"
-          accessibilityLabel="Open files"
+          accessibilityLabel="Toggle table of contents"
+          accessibilityState={{ expanded: open }}
         >
-          <Icon name="folder" size={19} color={THEME.colors.textMuted} />
+          <Icon
+            name="list"
+            size={19}
+            color={open ? THEME.colors.text : THEME.colors.textMuted}
+          />
         </Pressable>
       ) : null}
 
@@ -166,9 +165,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.01,
     color: THEME.colors.text,
   },
-  filesButton: {
+  tocButton: {
     position: "absolute",
-    left: THEME.spacing.xs,
+    right: THEME.spacing.xs,
     top: 0,
     bottom: 0,
     width: 40,
