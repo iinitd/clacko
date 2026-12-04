@@ -103,12 +103,16 @@ export interface BackendPermissionRequest {
   name?: string;
   title?: string;
   description?: string;
+  /** Set when the reader has to type an answer rather than pick one. */
+  input?: { kind: "text" | "number" };
   actions?: BackendPermissionAction[];
 }
 
 export interface BackendPermissionResponse {
   behavior: "allow" | "deny";
   selectedActionId?: string;
+  /** Typed answer for a request that asked for input. */
+  answer?: string;
 }
 
 export type BackendTimelineItem =

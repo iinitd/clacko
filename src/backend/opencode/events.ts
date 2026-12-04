@@ -427,6 +427,8 @@ export class OpenCodeEvents {
           behavior: "allow",
         });
       });
+    } else if (type === "string" || type === "number" || type === "integer") {
+      // No options to offer; the card collects the text instead.
     } else if (type === "boolean") {
       values.set("yes", true);
       values.set("no", false);
@@ -442,6 +444,9 @@ export class OpenCodeEvents {
       kind: "question",
       title,
       ...(description ? { description } : {}),
+      ...(type === "string" || type === "number" || type === "integer"
+        ? { input: { kind: type === "string" ? ("text" as const) : ("number" as const) } }
+        : {}),
       actions,
     };
     this.emit(sessionID, { type: "permission_requested", request });
@@ -479,6 +484,7 @@ export class OpenCodeEvents {
     requestId: string,
     decision: "once" | "reject",
     selectedActionId?: string,
+    answer?: string,
   ): Promise<void> {
     const form = this.forms.get(requestId);
     if (form) {
@@ -489,14 +495,15 @@ export class OpenCodeEvents {
           { method: "DELETE" },
         );
       } else {
+        const typed = answer !== undefined
+          ? (form.type === "string" ? answer : Number(answer))
+          : form.values.get(selectedActionId ?? "");
         await this.transport.requestJson(
           `/api/session/${encodeURIComponent(form.sessionID)}/form/${encodeURIComponent(requestId)}/reply`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              answer: { [form.key]: form.values.get(selectedActionId ?? "") },
-            }),
+            body: JSON.stringify({ answer: { [form.key]: typed } }),
           },
         );
       }

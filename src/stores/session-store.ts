@@ -52,7 +52,7 @@ interface SessionStore {
   isStreaming: boolean;
   /** A permission or question the agent is waiting on, shown above the composer. */
   pendingPermission: BackendPermissionRequest | null;
-  respondToPermission: (actionId: string | null) => Promise<void>;
+  respondToPermission: (actionId: string | null, answer?: string) => Promise<void>;
   // Messages the user sent while a turn was already running. They are kept out
   // of the transcript and shown as an editable/deletable queue; when the turn
   // ends they're merged into a single message and dispatched together.
@@ -777,7 +777,7 @@ export const useSessionStore = create<SessionStore>()(
     olderSeq: null,
     isStreaming: false,
     pendingPermission: null,
-    respondToPermission: async (actionId) => {
+    respondToPermission: async (actionId, answer) => {
       const request = get().pendingPermission;
       const agentId = get().agentId;
       const client = useConnectionStore.getState().client;

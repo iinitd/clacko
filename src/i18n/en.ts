@@ -206,6 +206,7 @@ export const en = {
   "chat.permissionAllow": "Allow",
   "chat.devQuestion": "Simulate question (dev)",
   "chat.permissionDeny": "Deny",
+  "chat.permissionAnswerPlaceholder": "Type your answer",
   "chat.name": "Name",
   "chat.changeModel": "Change model",
   "chat.apply": "Apply",

@@ -134,7 +134,7 @@ export class OpenCodeBackend implements WriterBackend {
   respondToPermission(id: string, requestId: string, response: BackendPermissionResponse): Promise<void> {
     const selected = response.selectedActionId;
     const decision = response.behavior === "allow" && selected !== "reject" ? "once" : "reject";
-    return this.events.respondToPermission(id, requestId, decision, selected);
+    return this.events.respondToPermission(id, requestId, decision, selected, response.answer);
   }
 
   onAgentStream: WriterBackend["onAgentStream"] = (listener) => this.events.onAgentStream(listener);

@@ -9,6 +9,7 @@ import {
   Platform,
   Alert,
   Pressable,
+  TextInput,
   TouchableOpacity,
 } from "react-native";
 import {
@@ -283,6 +284,10 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
   const { t } = useI18n();
   const request = useSessionStore((state) => state.pendingPermission);
   const respond = useSessionStore((state) => state.respondToPermission);
+  const [answer, setAnswer] = useState("");
+  useEffect(() => {
+    setAnswer("");
+  }, [request?.id]);
   if (!request) return null;
 
   const title =
@@ -300,6 +305,37 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
       </Text>
       {request.description ? (
         <Text style={styles.permissionText}>{request.description}</Text>
+      ) : null}
+      {request.input ? (
+        <View style={styles.permissionInputRow}>
+          <TextInput
+            style={styles.permissionInput}
+            value={answer}
+            onChangeText={setAnswer}
+            placeholder={t("chat.permissionAnswerPlaceholder")}
+            keyboardType={request.input.kind === "number" ? "numbers-and-punctuation" : "default"}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="send"
+            onSubmitEditing={() => {
+              const value = answer.trim();
+              if (!value) return;
+              void respond(null, value);
+            }}
+          />
+          <TouchableOpacity
+            style={[styles.permissionAction, !answer.trim() && styles.permissionActionDisabled]}
+            activeOpacity={0.7}
+            disabled={!answer.trim()}
+            accessibilityRole="button"
+            onPress={() => {
+              hapticTap("selection");
+              void respond(null, answer.trim());
+            }}
+          >
+            <Text style={styles.permissionActionText}>{t("chat.send")}</Text>
+          </TouchableOpacity>
+        </View>
       ) : null}
       <View style={styles.permissionActions}>
         {actions.map((action) => {
@@ -1136,6 +1172,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: THEME.colors.textSecondary,
+  },
+  permissionInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+  permissionInput: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 14,
+    color: THEME.colors.text,
+  },
+  permissionActionDisabled: {
+    opacity: 0.4,
   },
   permissionActions: {
     flexDirection: "row",
