@@ -26,6 +26,7 @@ import { HalfSheet } from "../../src/components/HalfSheet";
 import { useResolvedAppearance } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ChatInput } from "../../src/agent/ChatInput";
+import { ComposerModelBar } from "../../src/agent/ModelSwitcher";
 import { useComposerStatusHint } from "../../src/components/ComposerField";
 import { Icon } from "../../src/components/Icon";
 import { PressableRow } from "../../src/components/PressableRow";
@@ -730,6 +731,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             ]}
           >
             <ChatInput variant="embedded" />
+            <ComposerModelBar />
             <DisabledComposerHint hint={disabledHint} />
             {tocOpen ? (
               <Pressable

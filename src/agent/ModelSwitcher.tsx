@@ -346,6 +346,150 @@ export function ProviderModelPickerModal({
 }
 
 // Existing sessions may change model in place, but their provider is immutable.
+/**
+ * Model and thinking level as one compact row under the composer. The session
+ * details panel keeps usage and archive; the controls that shape the next turn
+ * sit next to the input they apply to.
+ */
+export function ComposerModelBar() {
+  const { t } = useI18n();
+  const provider = useSessionStore((state) => state.provider);
+  const model = useSessionStore((state) => state.model);
+  const cwd = useSessionStore((state) => state.cwd);
+  const setModel = useSessionStore((state) => state.setModel);
+  const setRouting = useSessionStore((state) => state.setRouting);
+  const localBackend = useConnectionStore((state) => state.client?.kind === "local");
+  const entries = useProvidersStore((state) => state.entries);
+  const setLastProvider = usePreferencesStore((state) => state.setLastProvider);
+  const setLastModel = usePreferencesStore((state) => state.setLastModel);
+  const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
+  const modelReasoning = usePreferencesStore((state) => state.modelReasoning);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const currentEntry = entries.find((entry) => entry.provider === provider);
+  const currentModel = currentEntry?.models.find((candidate) => candidate.id === model);
+  const label = currentModel?.label ?? model ?? t("model.none");
+  const reasoningMeta = currentModel?.reasoning;
+  const efforts = reasoningMeta?.efforts ?? [];
+  const choice = (model ? modelReasoning[model] : undefined) ?? { enabled: false };
+
+  async function applySelection(selection: ProviderModelSelection) {
+    setError(null);
+    setBusy(true);
+    try {
+      if (localBackend && selection.provider !== provider) {
+        await setRouting(selection.provider, selection.model);
+      } else {
+        await setModel(selection.model);
+      }
+      setLastProvider(selection.provider);
+      setLastModel(selection.model);
+      if (selection.model && selection.reasoning) {
+        setModelReasoning(selection.model, selection.reasoning);
+      }
+      setOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("model.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <View style={styles.bar}>
+        <TouchableOpacity
+          style={styles.barModel}
+          activeOpacity={0.7}
+          onPress={() => {
+            hapticTap("light");
+            setError(null);
+            setOpen(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.changeModel")}
+        >
+          <Text style={styles.barModelText} numberOfLines={1}>
+            {label}
+          </Text>
+          <Text style={styles.barCaret}>▾</Text>
+        </TouchableOpacity>
+        {reasoningMeta?.supported ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.barChips}>
+            {reasoningMeta.toggle !== false ? (
+              <TouchableOpacity
+                style={[styles.barChip, !choice.enabled && styles.barChipActive]}
+                onPress={() => {
+                  if (!model) return;
+                  hapticTap("selection");
+                  setModelReasoning(model, { enabled: false });
+                }}
+              >
+                <Text style={[styles.barChipText, !choice.enabled && styles.barChipTextActive]}>
+                  {t("model.thinkingOff")}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {efforts.length === 0 ? (
+              <TouchableOpacity
+                style={[styles.barChip, choice.enabled && styles.barChipActive]}
+                onPress={() => {
+                  if (!model) return;
+                  hapticTap("selection");
+                  setModelReasoning(model, { enabled: true });
+                }}
+              >
+                <Text style={[styles.barChipText, choice.enabled && styles.barChipTextActive]}>
+                  {t("model.thinkingOn")}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              efforts.map((effort) => {
+                const active = choice.enabled === true && (choice.effort ?? efforts[0]) === effort;
+                return (
+                  <TouchableOpacity
+                    key={effort}
+                    style={[styles.barChip, active && styles.barChipActive]}
+                    onPress={() => {
+                      if (!model) return;
+                      hapticTap("selection");
+                      setModelReasoning(model, { enabled: true, effort });
+                    }}
+                  >
+                    <Text style={[styles.barChipText, active && styles.barChipTextActive]}>
+                      {effortLabel(t, effort)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </ScrollView>
+        ) : null}
+      </View>
+
+      <ProviderModelPickerModal
+        visible={open}
+        initialProvider={provider}
+        initialModel={model}
+        allowProviderChange
+        title={t("model.changeTitle")}
+        confirmLabel={t("chat.apply")}
+        cwd={cwd}
+        busy={busy}
+        error={error}
+        onCancel={() => {
+          if (busy) return;
+          setOpen(false);
+          setError(null);
+        }}
+        onConfirm={applySelection}
+      />
+    </>
+  );
+}
+
 export function ModelSwitcher() {
   const { t } = useI18n();
   const localApiReady = useLocalApiReady();
@@ -438,6 +582,51 @@ function effortLabel(t: (key: MessageKey) => string, effort: string): string {
 }
 
 const styles = StyleSheet.create({
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingTop: 6,
+  },
+  barModel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    flexShrink: 0,
+    maxWidth: "46%",
+  },
+  barModelText: {
+    fontSize: 11,
+    color: THEME.colors.textMuted,
+  },
+  barCaret: {
+    fontSize: 9,
+    color: THEME.colors.textMuted,
+  },
+  barChips: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  barChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+  },
+  barChipActive: {
+    backgroundColor: THEME.colors.surface,
+    borderColor: THEME.colors.textMuted,
+  },
+  barChipText: {
+    fontSize: 11,
+    color: THEME.colors.textMuted,
+  },
+  barChipTextActive: {
+    color: THEME.colors.text,
+    fontWeight: "600",
+  },
   trigger: {
     flexDirection: "row",
     alignItems: "center",
