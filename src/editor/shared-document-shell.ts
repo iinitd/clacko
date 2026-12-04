@@ -618,13 +618,25 @@ export function buildSharedDocumentHtml(contentHtml: string, dark = false, reade
     .kel-empty-document {
       min-height: calc(100vh - 32px);
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 14px;
       box-sizing: border-box;
       padding: 24px;
       color: #94a3b8;
       font-size: 14px;
       text-align: center;
+    }
+    .kel-empty-action {
+      appearance: none;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(128, 128, 128, 0.35);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-weight: 500;
     }
     ${EDITOR_DOC_CSS}
     ${dark ? EDITOR_DOC_DARK_CSS : ""}

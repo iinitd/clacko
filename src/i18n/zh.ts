@@ -181,6 +181,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.showFiles": "显示文件",
   "chat.showChat": "显示对话",
   "chat.openFiles": "打开文件",
+  "content.emptyHint": "从文件列表里选一个文件来预览。",
   "chat.openWorkspaces": "打开工作区",
   "chat.openWorkspacesFinished": "打开工作区，有 agent 已完成",
   "chat.closeOutline": "关闭大纲",

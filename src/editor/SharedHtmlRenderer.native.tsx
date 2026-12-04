@@ -169,6 +169,9 @@ export function SharedHtmlRendererNative({
         return;
       }
       switch (msg.type) {
+        case "open_files":
+          useEditorStore.getState().openFilesSheet();
+          return;
         case "ready":
           readyRef.current = true;
           restoreScroll();

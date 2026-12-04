@@ -4,8 +4,15 @@ import type { ActiveSelection } from "../types/annotation";
 import type { DocumentAssetPatch } from "../editor/resolve-doc-images";
 import type { BackendAttachment } from "../backend";
 
-const EMPTY_DOCUMENT_HTML =
-  '<div class="kel-empty-document">Select a file from Files to preview it.</div>';
+// The empty page carries its own "open files" button: the header only exists
+// once a document is open, so this is the only way in from here.
+function emptyDocumentHtml(hint: string, action: string): string {
+  const button =
+    `<button type="button" class="kel-empty-action" ` +
+    `onclick="window.ReactNativeWebView&&window.ReactNativeWebView.postMessage('{\\"type\\":\\"open_files\\"}')">` +
+    `${action}</button>`;
+  return `<div class="kel-empty-document"><div>${hint}</div>${button}</div>`;
+}
 
 // A live bridge the active editor (web TipTap or native WebView) publishes so a
 // comment bar rendered *outside* the editor — e.g. the mobile dock that fuses
@@ -107,7 +114,7 @@ interface EditorStore {
   showDocumentView: () => void;
   setContent: (html: string) => void;
   resetDocument: () => void;
-  showEmptyDocument: () => void;
+  showEmptyDocument: (labels?: { hint: string; action: string }) => void;
   openDocument: (path: string, title: string, html: string, editable?: boolean) => void;
   // Replace the current document's HTML in place (same file, new content from
   // disk). Bumps externalContentVersion so the editor re-syncs.
@@ -171,9 +178,12 @@ export const useEditorStore = create<EditorStore>()(
         changedBlockSigs: [],
       })),
 
-    showEmptyDocument: () =>
+    showEmptyDocument: (labels) =>
       set((state) => ({
-        content: EMPTY_DOCUMENT_HTML,
+        content: emptyDocumentHtml(
+          labels?.hint ?? "Select a file from Files to preview it.",
+          labels?.action ?? "Open files",
+        ),
         externalContentVersion: state.externalContentVersion + 1,
       })),
 

@@ -44,7 +44,7 @@ import { useAgentActivityStore } from "../../src/stores/agent-activity-store";
 import { useWriterOpeningStore } from "../../src/stores/writer-opening-store";
 import { restoreCachedDocument } from "../../src/stores/document-cache-store";
 import { sweepDocumentInbox } from "../../src/storage/sweep-document-inbox";
-import { useI18n } from "../../src/i18n";
+import { currentLanguage, translate, useI18n } from "../../src/i18n";
 import { normalizeWorkspaceCwd } from "../../src/stores/workspace-session-key";
 import { useEditorStore } from "../../src/stores/editor-store";
 import { previewDirectoryEntries, useFilesStore } from "../../src/stores/files-store";
@@ -288,7 +288,10 @@ export default function WriterSessionScreen() {
 
         if (isCurrent()) {
           useContentStore.getState().reset();
-          useEditorStore.getState().showEmptyDocument();
+          useEditorStore.getState().showEmptyDocument({
+            hint: translate(currentLanguage(), "content.emptyHint"),
+            action: translate(currentLanguage(), "chat.openFiles"),
+          });
         }
       } finally {
         settled = true;
@@ -665,22 +668,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               onRequestAgent={openAgent}
               active
             />
-            {/* Without a document there is no title bar to hold the file
-                button, so the empty page offers it instead. */}
-            {!openDocumentPath ? (
-              <View style={styles.emptyDocument} pointerEvents="box-none">
-                <PressableRow
-                  style={styles.emptyDocumentAction}
-                  onPress={openFiles}
-                  haptic="light"
-                  accessibilityRole="button"
-                  accessibilityLabel={t("chat.openFiles")}
-                >
-                  <Icon name="folder" size={18} color={THEME.colors.textSecondary} />
-                  <Text style={styles.emptyDocumentLabel}>{t("chat.openFiles")}</Text>
-                </PressableRow>
-              </View>
-            ) : null}
           </View>
           {hasInput ? (
             <View
@@ -1132,27 +1119,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.xl,
     paddingTop: THEME.spacing.md,
   },
-  emptyDocument: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyDocumentAction: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
-  },
-  emptyDocumentLabel: { fontSize: 14, color: THEME.colors.textSecondary },
   navBody: {
     flex: 1,
     minHeight: 0,

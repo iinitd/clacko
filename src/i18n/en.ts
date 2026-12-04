@@ -179,6 +179,7 @@ export const en = {
   "chat.showFiles": "Show files",
   "chat.showChat": "Show chat",
   "chat.openFiles": "Open files",
+  "content.emptyHint": "Select a file from Files to preview it.",
   "chat.openWorkspaces": "Open workspaces",
   "chat.openWorkspacesFinished": "Open workspaces, an agent finished",
   "chat.closeOutline": "Close outline",
