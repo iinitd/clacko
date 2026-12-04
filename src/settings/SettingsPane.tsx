@@ -30,6 +30,7 @@ import { useI18n } from "../i18n";
 import { isBuiltInLocalConnection, useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
 import { openWorkspaceDocument } from "../editor/open-document";
+import { appWorkspaceRoot } from "../storage/app-paths";
 
 // Import replaces every connection and preference in one tap, and the exported
 // format is still settling. Keep the transfer code wired but out of the UI.
@@ -451,6 +452,11 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                 .savedConnections.find((entry) => isBuiltInLocalConnection(entry));
               if (!builtIn) throw new Error("The built-in workspace is missing.");
               if (useConnectionStore.getState().client?.kind !== "local") {
+                // Remember the target before switching: the workspace restores
+                // its last document as it loads, and that must be this one.
+                usePreferencesStore
+                  .getState()
+                  .setLastDocument(appWorkspaceRoot(), "CLACKO.md");
                 await useConnectionStore.getState().connectSaved(builtIn.id);
               }
               const deadline = Date.now() + 8000;
