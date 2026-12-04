@@ -1309,6 +1309,7 @@ const styles = StyleSheet.create({
   infoActions: {
     marginTop: THEME.spacing.sm,
     flexDirection: "row",
+    justifyContent: "flex-end",
     gap: 6,
   },
   infoAction: {
