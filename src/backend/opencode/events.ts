@@ -377,9 +377,14 @@ export class OpenCodeEvents {
     if (!id || !sessionID || this.permissions.has(id)) return;
     const permission: BackendPermissionRequest = {
       id,
+      kind: "tool",
+      ...(asString(request.permission) ?? asString(request.type)
+        ? { name: asString(request.permission) ?? asString(request.type) }
+        : {}),
+      ...(asString(request.title) ? { title: asString(request.title) } : {}),
       actions: [
-        { id: "once", behavior: "allow" },
-        { id: "reject", behavior: "deny" },
+        { id: "once", label: "Allow", behavior: "allow" },
+        { id: "reject", label: "Deny", behavior: "deny" },
       ],
     };
     this.permissions.set(id, sessionID);

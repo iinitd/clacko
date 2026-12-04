@@ -275,6 +275,60 @@ function AgentTranscript() {
   );
 }
 
+/**
+ * A permission request or a question the agent is waiting on. It used to be
+ * auto-approved, which meant the reader never saw anything.
+ */
+const PendingPermissionCard = memo(function PendingPermissionCard() {
+  const { t } = useI18n();
+  const request = useSessionStore((state) => state.pendingPermission);
+  const respond = useSessionStore((state) => state.respondToPermission);
+  if (!request) return null;
+
+  const title =
+    request.title ||
+    request.name ||
+    (request.kind === "question" ? t("chat.questionTitle") : t("chat.permissionTitle"));
+  const actions = request.actions?.length
+    ? request.actions
+    : [{ id: "", label: t("chat.permissionDeny"), behavior: "deny" as const }];
+
+  return (
+    <View style={styles.permissionCard}>
+      <Text style={styles.permissionTitle} numberOfLines={3}>
+        {title}
+      </Text>
+      {request.description ? (
+        <Text style={styles.permissionText}>{request.description}</Text>
+      ) : null}
+      <View style={styles.permissionActions}>
+        {actions.map((action) => {
+          const deny = action.behavior === "deny";
+          return (
+            <TouchableOpacity
+              key={action.id || "deny"}
+              style={[styles.permissionAction, deny && styles.permissionActionDeny]}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              onPress={() => {
+                hapticTap("selection");
+                void respond(action.id || null);
+              }}
+            >
+              <Text
+                style={[styles.permissionActionText, deny && styles.permissionActionTextDeny]}
+                numberOfLines={1}
+              >
+                {action.label || (deny ? t("chat.permissionDeny") : t("chat.permissionAllow"))}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+});
+
 function effortLabel(effort: string): string {
   // "xhigh" reads as a level, not a word.
   const spaced = effort === "xhigh" ? "x-high" : effort;
@@ -1021,6 +1075,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       />
 
       <AgentTranscript />
+      <PendingPermissionCard />
 
       {showInput && <ChatInput />}
     </Wrapper>
@@ -1032,6 +1087,53 @@ const styles = StyleSheet.create({
     flex: 1,
     position: "relative",
     backgroundColor: THEME.colors.backgroundSecondary,
+  },
+  permissionCard: {
+    marginHorizontal: THEME.spacing.md,
+    marginBottom: THEME.spacing.sm,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: THEME.spacing.md,
+    gap: 6,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
+  },
+  permissionTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: THEME.colors.text,
+  },
+  permissionText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: THEME.colors.textSecondary,
+  },
+  permissionActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 4,
+  },
+  permissionAction: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: THEME.colors.primary,
+  },
+  permissionActionDeny: {
+    backgroundColor: THEME.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+  },
+  permissionActionText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: THEME.colors.onPrimary,
+  },
+  permissionActionTextDeny: {
+    color: THEME.colors.textSecondary,
   },
   header: {
     zIndex: 21,

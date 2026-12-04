@@ -50,6 +50,9 @@ interface SessionStore {
   olderSeq: number | null;
   loadOlder: () => Promise<void>;
   isStreaming: boolean;
+  /** A permission or question the agent is waiting on, shown above the composer. */
+  pendingPermission: BackendPermissionRequest | null;
+  respondToPermission: (actionId: string | null) => Promise<void>;
   // Messages the user sent while a turn was already running. They are kept out
   // of the transcript and shown as an editable/deletable queue; when the turn
   // ends they're merged into a single message and dispatched together.
@@ -428,7 +431,12 @@ function installAgentSubscriptions(
     // rather than as a top-level `agent_permission_request`. Route either path
     // through the same auto-allow handler so the agent never stalls waiting on us.
     if (typedEvent.type === "permission_requested") {
-      void autoAllowPermission(client, msgAgentId, typedEvent.request);
+      set({ pendingPermission: typedEvent.request });
+      return;
+    }
+
+    if (typedEvent.type === "permission_resolved") {
+      set({ pendingPermission: null });
       return;
     }
 
@@ -493,6 +501,7 @@ function installAgentSubscriptions(
     // being edited. Other workspaces' revise targets are left alone.
     if (turnEnded) {
       useEditorStore.getState().setReviseTargetForCwd(get().cwd, null);
+      if (get().pendingPermission) set({ pendingPermission: null });
     }
 
     // A provider can emit its last text chunk and its completion event in the
@@ -556,7 +565,7 @@ function installAgentSubscriptions(
     const agentId = message.agentId;
     const request = message.request;
     if (agentId !== get().agentId) return;
-    void autoAllowPermission(client, agentId, request);
+    set({ pendingPermission: request });
   });
 
   return {
@@ -767,6 +776,23 @@ export const useSessionStore = create<SessionStore>()(
     loadingOlder: false,
     olderSeq: null,
     isStreaming: false,
+    pendingPermission: null,
+    respondToPermission: async (actionId) => {
+      const request = get().pendingPermission;
+      const agentId = get().agentId;
+      const client = useConnectionStore.getState().client;
+      if (!request || !agentId || !client) return;
+      const action = request.actions?.find((entry) => entry.id === actionId);
+      set({ pendingPermission: null });
+      try {
+        await client.respondToPermission(agentId, request.id, {
+          behavior: action?.behavior ?? (actionId ? "allow" : "deny"),
+          ...(actionId ? { selectedActionId: actionId } : {}),
+        });
+      } catch {
+        // The daemon may have resolved it already; the turn continues either way.
+      }
+    },
     queued: [],
     _unsubStream: null,
     _unsubUpdate: null,
@@ -815,6 +841,7 @@ export const useSessionStore = create<SessionStore>()(
         tail: preserved.tail,
         head: preserved.head,
         isStreaming: false,
+        pendingPermission: null,
       });
 
       // Subscriptions must be installed before createAgent resolves, otherwise
@@ -1234,6 +1261,7 @@ export const useSessionStore = create<SessionStore>()(
             tail: state.tail.filter((item) => item.id !== optimisticItem.id),
             agentStatus: "idle",
             isStreaming: false,
+            pendingPermission: null,
           };
         });
       }
@@ -1346,6 +1374,7 @@ export const useSessionStore = create<SessionStore>()(
           queued: state.queued.some((q) => q.id === target.id) ? state.queued : [target, ...state.queued],
           agentStatus: "idle",
           isStreaming: false,
+          pendingPermission: null,
         }));
         persistVisibleQueue(agentId, get().queued.filter((q) => q.id !== target.id), get().queued);
       }
@@ -1447,6 +1476,7 @@ export const useSessionStore = create<SessionStore>()(
             : [inFlightEntry, ...state.queued],
           agentStatus: "idle",
           isStreaming: false,
+          pendingPermission: null,
         }));
       }
     },
@@ -1540,6 +1570,7 @@ export const useSessionStore = create<SessionStore>()(
         loadingOlder: false,
         olderSeq: null,
         isStreaming: false,
+        pendingPermission: null,
         queued: [],
         _unsubStream: null,
         _unsubUpdate: null,

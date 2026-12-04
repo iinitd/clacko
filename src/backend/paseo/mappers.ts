@@ -104,8 +104,13 @@ export function mapWorkspace(entry: FetchWorkspacesEntry): BackendWorkspaceEntry
 export function mapPermissionRequest(request: AgentPermissionRequest): BackendPermissionRequest {
   return {
     id: request.id,
+    kind: request.kind,
+    name: request.name,
+    ...(request.title ? { title: request.title } : {}),
+    ...(request.description ? { description: request.description } : {}),
     actions: request.actions?.map((action) => ({
       id: action.id,
+      label: action.label,
       behavior: action.behavior,
     })),
   };

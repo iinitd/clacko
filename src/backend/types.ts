@@ -90,13 +90,24 @@ export interface CreateAgentOptions {
   initialPrompt?: string;
 }
 
+export interface BackendPermissionAction {
+  id: string;
+  label?: string;
+  behavior: "allow" | "deny";
+}
+
 export interface BackendPermissionRequest {
   id: string;
-  actions?: Array<{ id: string; behavior: "allow" | "deny" }>;
+  /** "question" is the agent asking for a decision, not for tool approval. */
+  kind?: "tool" | "plan" | "question" | "mode" | "other";
+  name?: string;
+  title?: string;
+  description?: string;
+  actions?: BackendPermissionAction[];
 }
 
 export interface BackendPermissionResponse {
-  behavior: "allow";
+  behavior: "allow" | "deny";
   selectedActionId?: string;
 }
 
