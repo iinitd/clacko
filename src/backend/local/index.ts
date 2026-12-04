@@ -1,6 +1,13 @@
+import { toByteArray } from "base64-js";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
-import { stepCountIs, streamText, type ModelMessage, type UserContent } from "ai";
+import {
+  generateText,
+  stepCountIs,
+  streamText,
+  type ModelMessage,
+  type UserContent,
+} from "ai";
 import {
   getInfoAsync,
   makeDirectoryAsync,
@@ -44,6 +51,7 @@ import {
   normalizeLocalCwd,
   readLocalFile,
   resolveLocalRelativeCwd,
+  writeLocalBinary,
 } from "./files";
 import { readLocalInstructions } from "./instructions";
 import { readLocalMemory } from "./memory";
@@ -76,6 +84,8 @@ interface LocalSession {
   epoch: string;
   seq: number;
   controller: AbortController | null;
+  /** Running summary of the turns that fell out of the context window. */
+  summary?: { through: number; text: string };
 }
 
 interface PersistedLocalSession {
@@ -86,6 +96,7 @@ interface PersistedLocalSession {
   entries: BackendTimelineEntry[];
   epoch: string;
   seq: number;
+  summary?: { through: number; text: string };
 }
 
 // The transcript may be very long; only a recent slice is sent to the model.
@@ -103,17 +114,41 @@ const TOKENS_PER_IMAGE = 1_600;
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BASE64 = 6_000_000;
 
-function userContent(
-  text: string,
+/**
+ * Images stay inline as content parts. Anything else is written into the
+ * workspace, because the model can only reach a file that exists there.
+ */
+async function stageAttachments(
+  session: LocalSession,
   attachments?: BackendAttachment[],
-): UserContent {
-  if (!attachments?.length) return text;
+): Promise<{ images: BackendAttachment[]; paths: string[] }> {
+  if (!attachments?.length) return { images: [], paths: [] };
   const images = attachments
     .filter((item) => item.mime.startsWith("image/") && item.base64.length <= MAX_IMAGE_BASE64)
     .slice(0, MAX_IMAGES);
   const others = attachments.filter((item) => !images.includes(item));
-  const note = others.length > 0
-    ? `${text}\n\n(Attached files the agent can open with the file tools: ${others.map((item) => item.name).join(", ")})`
+  const cwd = normalizeLocalCwd(session.agent.cwd);
+  const paths: string[] = [];
+  for (const item of others) {
+    const safe = item.name.replace(/[/\\:]/g, "_").slice(0, 80) || "attachment";
+    const path = `attachments/${Date.now()}-${safe}`;
+    try {
+      await writeLocalBinary(cwd, path, toByteArray(item.base64));
+      paths.push(path);
+    } catch (error) {
+      console.log("[local] attachment failed", { name: item.name, error: String(error) });
+    }
+  }
+  return { images, paths };
+}
+
+function userContent(
+  text: string,
+  images: BackendAttachment[],
+  paths: string[] = [],
+): UserContent {
+  const note = paths.length > 0
+    ? `${text}\n\n(Attached files, saved in the workspace: ${paths.join(", ")})`
     : text;
   if (images.length === 0) return note;
   return [
@@ -487,6 +522,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         entries: session.entries,
         epoch: session.epoch,
         seq: session.seq,
+        ...(session.summary ? { summary: session.summary } : {}),
       };
       await writeAsStringAsync(sessionFile(session.agent.id), JSON.stringify(payload));
     } catch {
@@ -531,6 +567,9 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
           },
           systemPrompt: parsed.systemPrompt || SYSTEM_PROMPT,
           messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+          ...(parsed.summary && typeof parsed.summary.text === "string"
+            ? { summary: parsed.summary }
+            : {}),
           entries: (() => {
             const stored = coalesceTimelineEntries(parsed.entries);
             const messages = Array.isArray(parsed.messages) ? parsed.messages : [];
@@ -801,6 +840,68 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     return session;
   };
 
+  /**
+   * Keeps a running summary of the turns that dropped out of the context
+   * window, so a long conversation loses detail gradually instead of everything
+   * before the last few messages disappearing. Re-summarised only once a handful
+   * more messages have fallen out, which keeps the extra call rare.
+   */
+  const summarizeDropped = async (
+    session: LocalSession,
+    omitted: number,
+    model: Parameters<typeof generateText>[0]["model"],
+    opening: string | null,
+  ): Promise<string> => {
+    const cached = session.summary;
+    if (cached && cached.through >= omitted - 6) {
+      return `# Earlier in this conversation\n\n${cached.text}`;
+    }
+    const from = cached?.through ?? 0;
+    const excerpt = session.messages
+      .slice(from, omitted)
+      .map((message) => {
+        const role = message.role === "assistant" ? "Assistant" : "User";
+        const content = typeof message.content === "string"
+          ? message.content
+          : message.content
+              .map((part) => {
+                if (part.type === "text") return part.text;
+                if (part.type === "tool-call") return `[tool: ${part.toolName}]`;
+                if (part.type === "tool-result") return "[tool result]";
+                return "";
+              })
+              .filter(Boolean)
+              .join(" ");
+        return `${role}: ${content}`.trim();
+      })
+      .filter((line) => line.length > 0)
+      .join("\n")
+      .slice(-24_000);
+    if (!excerpt.trim()) return "";
+
+    try {
+      const result = await generateText({
+        model,
+        system:
+          "Summarise this conversation excerpt for the assistant's own memory. Keep facts, decisions, file paths, and open questions. Plain prose, under 200 words, no preamble.",
+        prompt: `${cached ? `Earlier summary:\n${cached.text}\n\n` : ""}New messages:\n${excerpt}`,
+        maxOutputTokens: 500,
+      });
+      const text = result.text.trim();
+      if (text) {
+        session.summary = { through: omitted, text };
+        scheduleSave(session);
+        return `# Earlier in this conversation\n\n${text}`;
+      }
+    } catch (error) {
+      console.log("[local] summary failed", { message: String(error) });
+    }
+    // No summary this time: at least keep the opening of the conversation.
+    return opening
+      ? `# Conversation so far\n\nEarlier turns were omitted to stay inside the context window. The conversation began with:\n\n${opening}`
+      : "# Conversation so far\n\nEarlier turns were omitted to stay inside the context window.";
+  };
+
   const runTurn = async (
     session: LocalSession,
     userText: string,
@@ -815,7 +916,11 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     publishAgent(session);
     emitEvent(session, { type: "turn_started" });
 
-    session.messages.push({ role: "user", content: userContent(userText, attachments) });
+    const files = await stageAttachments(session, attachments);
+    session.messages.push({
+      role: "user",
+      content: userContent(userText, files.images, files.paths),
+    });
     const controller = new AbortController();
     session.controller = controller;
 
@@ -926,16 +1031,15 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         readLocalInstructions(workspaceCwd).catch(() => ""),
       ]);
       const window = recentMessages(session.messages);
-      const omittedNote = window.omitted > 0
-        ? `# Conversation so far\n\nEarlier turns were omitted to stay inside the context window${
-            window.opening ? `. The conversation began with:\n\n${window.opening}` : ""
-          }`
-        : "";
+      let summaryNote = "";
+      if (window.omitted > 0) {
+        summaryNote = await summarizeDropped(session, window.omitted, model, window.opening);
+      }
       const systemPrompt = [
         session.systemPrompt,
         instructions ? `# Project instructions\n\n${instructions}` : "",
         memory ? `# Memory\n${memory}` : "",
-        omittedNote,
+        summaryNote,
       ]
         .filter(Boolean)
         .join("\n\n");

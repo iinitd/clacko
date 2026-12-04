@@ -237,6 +237,8 @@ export const zh: Record<MessageKey, string> = {
   "model.thinking": "思考",
   "model.effort": "推理强度",
   "model.thinkingOff": "关闭",
+  "model.typeModelPlaceholder": "模型 id，例如 deepseek-chat",
+  "model.typeModelHint": "服务商没有返回模型列表，直接填写它要求的模型 id。",
   "model.effortNone": "关闭",
   "model.effortLow": "低",
   "model.effortMedium": "中",

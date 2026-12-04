@@ -58,6 +58,7 @@ import { getPlugin, listPreviewPlugins } from "../../src/plugins";
 import { discoverPluginInstances } from "../../src/plugins/plugin-instance-cache";
 import { measureStartupTrace, noteStartupTrace } from "../../src/utils/startup-trace";
 import { dismissKeyboard } from "../../src/utils/dismiss-keyboard";
+import { startVisibilityAwarePoller } from "../../src/utils/visibility-poller";
 import { PdfTextHost } from "../../src/components/PdfTextHost";
 
 const COMPACT_BREAKPOINT = 576;
@@ -457,6 +458,16 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // The file sheet lives in the editor store so the document header can open
   // it from inside the renderer.
   const filesSheetOpen = useEditorStore((state) => state.filesSheetOpen);
+  // The local workspace has no file watcher: while the file sheet is open, its
+  // listing is polled so files the agent (or another app) wrote show up.
+  useEffect(() => {
+    if (!filesSheetOpen) return;
+    return startVisibilityAwarePoller(
+      () => setFilesRefreshToken((token) => token + 1),
+      5000,
+      { runImmediately: true },
+    );
+  }, [filesSheetOpen]);
   const closeFiles = useCallback(() => {
     dismissKeyboard();
     useEditorStore.getState().closeFilesSheet();

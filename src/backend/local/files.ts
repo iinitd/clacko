@@ -291,6 +291,19 @@ export async function writeLocalFile(cwd: string, path: string, content: string)
   await writeAsStringAsync(uri, content);
 }
 
+export async function writeLocalBinary(cwd: string, path: string, bytes: Uint8Array): Promise<void> {
+  const relative = normalizeRelative(path);
+  if (!relative) throw new Error("A file path is required.");
+  const uri = resolveLocalPath(cwd, relative);
+  const slash = uri.lastIndexOf("/");
+  const parent = slash > 0 ? uri.slice(0, slash) : "";
+  if (parent) {
+    const info = await getInfoAsync(parent);
+    if (!info.exists) await makeDirectoryAsync(parent, { intermediates: true });
+  }
+  await writeAsStringAsync(uri, fromByteArray(bytes), { encoding: "base64" });
+}
+
 interface EntryTransferResult {
   from: string;
   to: string;

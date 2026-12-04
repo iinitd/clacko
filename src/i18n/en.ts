@@ -235,6 +235,8 @@ export const en = {
   "model.thinking": "Thinking",
   "model.effort": "Reasoning effort",
   "model.thinkingOff": "Off",
+  "model.typeModelPlaceholder": "Model id, e.g. deepseek-chat",
+  "model.typeModelHint": "The provider did not return a model list, so type the id it expects.",
   "model.effortNone": "Off",
   "model.effortLow": "Low",
   "model.effortMedium": "Medium",
