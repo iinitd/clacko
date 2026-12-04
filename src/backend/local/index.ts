@@ -738,7 +738,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
           const reasoningCapability = reasoningApplies && reasoning
             ? reasoning
             : messagesRoute
-              ? { supported: true, toggle: true, efforts: [] }
+              ? { supported: true, toggle: true, efforts: ["low", "medium", "high", "max"] }
               : undefined;
           return {
             id,
@@ -940,15 +940,26 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
         .filter(Boolean)
         .join("\n\n");
       const reasoningPref = usePreferencesStore.getState().modelReasoning[modelId];
-      const thinking = reasoningPref
-        ? (reasoningPref.enabled
-            ? { type: "enabled" as const, budgetTokens: 4096 }
-            : { type: "disabled" as const })
-        : deepSeekMessages ? { type: "disabled" as const } : undefined;
       const effort = reasoningPref?.enabled
         ? (["low", "medium", "high", "xhigh", "max"] as const)
             .find((value) => value === reasoningPref.effort)
         : undefined;
+      // The level, not a fixed number, decides how much room thinking gets.
+      const THINKING_BUDGETS: Record<string, number> = {
+        low: 2_048,
+        medium: 4_096,
+        high: 8_192,
+        xhigh: 12_000,
+        max: 16_000,
+      };
+      const thinking = reasoningPref
+        ? (reasoningPref.enabled
+            ? {
+                type: "enabled" as const,
+                budgetTokens: THINKING_BUDGETS[reasoningPref.effort ?? "medium"] ?? 4_096,
+              }
+            : { type: "disabled" as const })
+        : deepSeekMessages ? { type: "disabled" as const } : undefined;
       const providerOptions = anthropic && (thinking || effort)
         ? { anthropic: { ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}) } }
         : undefined;

@@ -236,6 +236,7 @@ export const zh: Record<MessageKey, string> = {
   "model.provider": "服务商",
   "model.thinking": "思考",
   "model.effort": "推理强度",
+  "model.thinkingOff": "关闭",
   "model.effortNone": "关闭",
   "model.effortLow": "低",
   "model.effortMedium": "中",

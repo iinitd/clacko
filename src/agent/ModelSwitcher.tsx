@@ -243,7 +243,48 @@ export function ProviderModelPickerModal({
           </ScrollView>
 
           {reasoningMeta?.supported ? (
-            <>
+            efforts.length > 0 ? (
+              <>
+                <Text style={styles.sectionLabel}>{t("model.thinking")}</Text>
+                <View style={styles.chipRow}>
+                  {reasoningMeta.toggle !== false ? (
+                    <TouchableOpacity
+                      style={[styles.chip, !draftReasoning?.enabled && styles.chipActive]}
+                      disabled={busy}
+                      onPress={() => {
+                        hapticTap("selection");
+                        setDraftReasoning({ enabled: false });
+                      }}
+                    >
+                      <Text
+                        style={[styles.chipText, !draftReasoning?.enabled && styles.chipTextActive]}
+                      >
+                        {t("model.thinkingOff")}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {efforts.map((effort) => {
+                    const active =
+                      draftReasoning?.enabled === true && draftReasoning.effort === effort;
+                    return (
+                      <TouchableOpacity
+                        key={effort}
+                        style={[styles.chip, active && styles.chipActive]}
+                        disabled={busy}
+                        onPress={() => {
+                          hapticTap("selection");
+                          setDraftReasoning({ enabled: true, effort });
+                        }}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                          {effortLabel(t, effort)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            ) : (
               <View style={styles.reasoningRow}>
                 <Text style={styles.sectionLabel}>{t("model.thinking")}</Text>
                 <Switch
@@ -260,34 +301,7 @@ export function ProviderModelPickerModal({
                   accessibilityLabel={t("model.thinking")}
                 />
               </View>
-              {draftReasoning?.enabled && efforts.length > 0 ? (
-                <>
-                  <Text style={styles.sectionLabel}>{t("model.effort")}</Text>
-                  <View style={styles.chipRow}>
-                    {efforts.map((effort) => {
-                      const active = draftReasoning.effort === effort;
-                      return (
-                        <TouchableOpacity
-                          key={effort}
-                          style={[styles.chip, active && styles.chipActive]}
-                          disabled={busy}
-                          onPress={() => {
-                            hapticTap("selection");
-                            setDraftReasoning((current) => current
-                              ? { ...current, effort }
-                              : { enabled: true, effort });
-                          }}
-                        >
-                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                            {effortLabel(t, effort)}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </>
-              ) : null}
-            </>
+            )
           ) : null}
 
           {error || providersError ? (

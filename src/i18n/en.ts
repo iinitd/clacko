@@ -234,6 +234,7 @@ export const en = {
   "model.provider": "Provider",
   "model.thinking": "Thinking",
   "model.effort": "Reasoning effort",
+  "model.thinkingOff": "Off",
   "model.effortNone": "Off",
   "model.effortLow": "Low",
   "model.effortMedium": "Medium",
