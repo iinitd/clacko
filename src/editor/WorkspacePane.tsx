@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
-  Alert,
   Modal,
 } from "react-native";
 import { catalogItemKey, useBackendCatalog, useBackendCatalogStore, type BackendCatalogEntry } from "../stores/backend-catalog-store";
@@ -301,63 +300,6 @@ export function WorkspacePane({
     if (!newWorkspaceVisible) setNewWorkspaceSource(null);
   }, [newWorkspaceVisible]);
 
-  function openConnectionMenu(source: BackendCatalogEntry, alias: string, live: boolean) {
-    const mode = connections.find((entry) => entry.id === source.connectionId)?.mode
-      ?? savedConnections.find((entry) => entry.id === source.connectionId)?.mode;
-    // Local is the built-in workspace and cannot be disconnected.
-    const canDisconnect = mode !== "local" && mode !== "demo";
-    const edit = () => onEditConnection?.(source.connectionId);
-    const disconnect = () => {
-      Alert.alert(
-        t("workspace.disconnectTitle", { name: alias }),
-        t("workspace.disconnectBody"),
-        [
-          { text: t("common.cancel"), style: "cancel" },
-          {
-            text: t("common.disconnect"),
-            style: "destructive",
-            onPress: () => void useConnectionStore.getState().disconnect(source.connectionId),
-          },
-        ],
-      );
-    };
-
-    Alert.alert(alias, undefined, [
-      { text: t("common.edit"), onPress: edit },
-      ...(live && canDisconnect
-        ? [{ text: t("common.disconnect"), style: "destructive" as const, onPress: disconnect }]
-        : []),
-      ...(!live
-        ? [{ text: t("common.connect"), onPress: () => void useConnectionStore.getState().connectSaved(source.connectionId) }]
-        : []),
-      { text: t("common.cancel"), style: "cancel" },
-    ]);
-  }
-
-  // Removing a workspace is a list operation, not a delete: the backend keeps the
-  // directory and every session in it, and opening the folder again brings the
-  // row back. Sessions are only archived from the session list, so this never
-  // cascades into archiveAgent().
-  function confirmRemoveWorkspace(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
-    const label = ws.label;
-    const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
-    Alert.alert(
-      t("workspace.removeWorkspaceTitle", { name: label }),
-      active ? t("workspace.removeWorkspaceActiveBody") : t("workspace.removeWorkspaceBody"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("common.remove"),
-          style: "destructive",
-          onPress: () => {
-            hapticTap("warning");
-            usePreferencesStore.getState().hideWorkspace(source.connectionId, ws.cwd);
-          },
-        },
-      ],
-    );
-  }
-
   function renderRow(source: BackendCatalogEntry, contextKey: string | undefined, ws: DirectoryWorkspace) {
     const key = catalogItemKey(source.connectionId, ws.cwd);
     const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
@@ -373,9 +315,6 @@ export function WorkspacePane({
         <PressableRow
           style={[styles.row, active && styles.rowActive]}
           onPress={() => void switchTo(source, ws)}
-          onLongPress={() => confirmRemoveWorkspace(source, ws)}
-          pressDelay={180}
-          delayLongPress={350}
           haptic="selection"
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
@@ -572,9 +511,6 @@ export function WorkspacePane({
                     ? void openConnection(source)
                     : preferences.toggleWorkspaceSource(source.connectionId)
                 }
-                onLongPress={() => openConnectionMenu(source, alias, Boolean(live))}
-                pressDelay={180}
-                delayLongPress={350}
                 haptic="light"
                 // A gentle press-in instead of a tint: the row dips very
                 // slightly, then settles when the list collapses or expands.

@@ -131,6 +131,34 @@ export function ConnectionForm({
   const [nameError, setNameError] = useState<string | null>(null);
   const { t } = useI18n();
   const isEditing = Boolean(editing);
+  const liveConnection = isEditing
+    ? connections.find((entry) => entry.id === editing?.id) ?? null
+    : null;
+  const canDisconnect = Boolean(
+    editing &&
+      editing.mode !== "local" &&
+      editing.mode !== "demo" &&
+      liveConnection?.connectionState.status === "connected",
+  );
+
+  function confirmDisconnect() {
+    if (!editing) return;
+    Alert.alert(
+      t("workspace.disconnectTitle", { name: editing.alias?.trim() || editing.label }),
+      t("workspace.disconnectBody"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("common.disconnect"),
+          style: "destructive",
+          onPress: () => {
+            void useConnectionStore.getState().disconnect(editing.id);
+            onSaved?.();
+          },
+        },
+      ],
+    );
+  }
   const builtInLocal = editing ? isBuiltInLocalConnection(editing) : false;
   const connectPending = useRef(false);
   const nameInput = useRef<TextInput | null>(null);
@@ -694,6 +722,19 @@ export function ConnectionForm({
         );
       })}
 
+      {canDisconnect ? (
+        <TouchableOpacity
+          style={styles.disconnectButton}
+          onPress={() => {
+            hapticTap("light");
+            confirmDisconnect();
+          }}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+        >
+          <Text style={styles.disconnectText}>{t("common.disconnect")}</Text>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
@@ -818,6 +859,16 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: THEME.colors.textMuted,
     marginTop: -THEME.spacing.xs,
+  },
+  disconnectButton: {
+    marginTop: THEME.spacing.lg,
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  disconnectText: {
+    fontSize: 14,
+    color: THEME.colors.error,
   },
   button: {
     height: 46,
