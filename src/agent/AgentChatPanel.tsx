@@ -1213,8 +1213,8 @@ const styles = StyleSheet.create({
   },
   permissionActionText: {
     fontSize: 13,
-    fontWeight: "600",
-    color: THEME.colors.accent,
+    fontWeight: "500",
+    color: THEME.colors.text,
   },
   permissionActionTextDeny: {
     color: THEME.colors.textSecondary,

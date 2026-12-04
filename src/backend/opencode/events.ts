@@ -525,8 +525,12 @@ export class OpenCodeEvents {
           body: JSON.stringify({ answer: state.answers }),
         },
       );
-    } catch {
-      // The form may have expired; the agent moves on either way.
+    } catch (error) {
+      // The form may have expired; the agent moves on either way, but the
+      // reason is worth seeing while this is new.
+      if (typeof __DEV__ !== "undefined" && __DEV__) {
+        console.log("[opencode] form reply failed", String(error));
+      }
     }
     this.emit(state.sessionID, { type: "permission_resolved" });
   }
@@ -578,6 +582,9 @@ export class OpenCodeEvents {
       const field = form.fields[form.index] ?? {};
       const key = asString(field.key) ?? `field-${form.index}`;
       form.answers[key] = this.answerFor(field, selectedActionId, answer);
+      if (typeof __DEV__ !== "undefined" && __DEV__) {
+        console.log("[opencode] form answer", key, JSON.stringify(form.answers[key]));
+      }
       form.index += 1;
       // The next question takes the card's place; the form is only sent once
       // every applicable field has an answer.
