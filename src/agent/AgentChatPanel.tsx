@@ -999,7 +999,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           {switcherError ? <Text style={styles.switcherError}>{switcherError}</Text> : null}
           <ScrollView
             style={styles.switcherList}
-            contentContainerStyle={styles.switcherListContent}
+            contentContainerStyle={[
+              styles.switcherListContent,
+              // An empty list centres its one line; a filled one starts at the top.
+              sessionSources.length === 0 ? styles.switcherListEmpty : null,
+            ]}
             keyboardShouldPersistTaps="handled"
           >
             {sessionSources.length === 0 ? (
@@ -1466,6 +1470,10 @@ const styles = StyleSheet.create({
     paddingTop: THEME.spacing.md,
     paddingBottom: THEME.spacing.lg,
   },
+  switcherListEmpty: {
+    flexGrow: 1,
+    justifyContent: "center",
+  },
   switcherSource: {
     paddingHorizontal: THEME.spacing.xs,
     paddingTop: THEME.spacing.md,
@@ -1535,6 +1543,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: THEME.colors.textMuted,
     paddingVertical: THEME.spacing.sm,
+    paddingHorizontal: THEME.spacing.lg,
+    textAlign: "center",
   },
   infoBody: {
     paddingBottom: THEME.spacing.xs,
