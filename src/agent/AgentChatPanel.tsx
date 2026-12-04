@@ -189,6 +189,10 @@ function AgentTranscript() {
   // white glow instead, or it simply disappears.
   const glowColor = appearance === "dark" ? "#ffffff" : "#0f172a";
   const glowStops = appearance === "dark" ? [0.07, 0.035, 0.012] : [0.17, 0.08, 0.02];
+  // A little translucency lets the halo read through the button instead of
+  // stopping at a hard edge.
+  const buttonFill =
+    appearance === "dark" ? "rgba(35,35,39,0.8)" : "rgba(255,255,255,0.8)";
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
@@ -355,7 +359,7 @@ function AgentTranscript() {
             <Circle cx={55} cy={55} r={55} fill="url(#jumpGlow)" />
           </Svg>
           <PressableRow
-            style={styles.jumpButton}
+            style={[styles.jumpButton, { backgroundColor: buttonFill }]}
             haptic="light"
             scale={false}
             onPress={() => {
@@ -1710,9 +1714,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    // Matches an assistant bubble: white on a light page, a lift off the dark
-    // background rather than a hole in it.
-    backgroundColor: THEME.colors.chatAssistantBubble,
   },
   pendingRow: {
     flexDirection: "row",
