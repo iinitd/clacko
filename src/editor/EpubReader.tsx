@@ -361,8 +361,6 @@ export function EpubReader() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(1);
   const [selection, setSelection] = useState<string | null>(null);
-  // Development-only readout: proves which mode is live and how slow a turn was.
-  const [lastTurnMs, setLastTurnMs] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [toc, setToc] = useState<Array<{ label: string; href: string; level: number }>>([]);
   const tocOpen = useEditorStore((state) => state.tocOpen);
@@ -404,7 +402,6 @@ export function EpubReader() {
     if (stallRef.current) clearTimeout(stallRef.current);
     stallRef.current = setTimeout(() => {
       console.log("[epub] turn stalled: no location after 2s");
-      setLastTurnMs(-1);
     }, 2000);
   }, []);
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
@@ -530,8 +527,6 @@ export function EpubReader() {
       if (message.type === "diag") {
         // Timing notes from the page, e.g. a page turn that took a while.
         console.log("[epub] diag", message.message ?? "");
-        const took = /turn took (\d+)ms/.exec(message.message ?? "");
-        if (took) setLastTurnMs(Number(took[1]));
         return;
       }
       if (message.type === "toc") {
@@ -545,7 +540,6 @@ export function EpubReader() {
           clearTimeout(stallRef.current);
           stallRef.current = null;
         }
-        if (startedAt) setLastTurnMs(Date.now() - startedAt);
         console.log("[epub] location", message.page, message.total, startedAt ? `${Date.now() - startedAt}ms after tap` : "");
         setPage(message.page ?? 1);
         setTotal(message.total ?? 1);
@@ -625,12 +619,6 @@ export function EpubReader() {
         <Text style={styles.pageText}>
           {page} / {total}
         </Text>
-        {__DEV__ ? (
-          <Text style={styles.pageText}>
-            {readingMode}
-            {lastTurnMs === null ? "" : lastTurnMs < 0 ? " · stalled" : ` · ${lastTurnMs}ms`}
-          </Text>
-        ) : null}
       </View>
 
     </View>
