@@ -784,6 +784,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         onRequestClose={closeWorkspaces}
         onDismiss={() => {
           setAddConnectionOpen(false);
+          setPickingConnection(false);
           setEditingConnectionId(null);
           setNavOpen(false);
         }}
@@ -862,7 +863,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                           haptic="light"
                           scale={false}
                           onPress={() => {
-                            setPickingConnection(false);
+                            // Keep the list underneath: the form's back arrow
+                            // returns here, not to the workspace page.
                             setEditingConnectionId(entry.id);
                           }}
                           accessibilityRole="button"
