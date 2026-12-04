@@ -185,8 +185,8 @@ export default function WriterSessionScreen() {
   }, [client, workspaceCwd]);
 
   // Once the root listing and persisted preferences arrive, restore the last
-  // file for this workspace first. Only then fall back through plugin preview
-  // → root README → empty state. Runs once per workspace load.
+  // file for this workspace first, then fall back through plugin previews to
+  // the empty state. Runs once per workspace load.
   const root = useFilesStore((s) => s.root);
   const rootLoading = useFilesStore((s) => s.rootLoading);
   const filesCwd = useFilesStore((s) => s.cwd);
@@ -218,10 +218,6 @@ export default function WriterSessionScreen() {
       );
     };
 
-    const readme = root.find(
-      (n) => n.kind === "file" && /^(clacko|readme)(\.|$)/i.test(n.name),
-    );
-
     void (async () => {
       try {
         const pluginContext = createPluginContext(client, cwd, workspaceId, isCurrent);
@@ -240,7 +236,7 @@ export default function WriterSessionScreen() {
             if (opened) return;
           } catch {
             // The file may have been renamed or deleted since the last visit.
-            // Continue through plugin previews, README and the empty state.
+            // Continue through plugin previews to the empty state.
           }
         }
 
@@ -285,25 +281,11 @@ export default function WriterSessionScreen() {
             return;
           } catch {
             // A candidate can disappear between discovery and open. Continue to
-            // the next plugin, then README, rather than locking on the fallback.
+            // the next plugin rather than locking on the fallback.
             if (isCurrent()) useContentStore.getState().reset();
           }
         }
 
-        if (readme) {
-          noteStartupTrace("workspace auto-open: readme fallback", { path: readme.path });
-          try {
-            const opened = await measureStartupTrace(
-              "workspace.openReadmeFallback",
-              () => openWorkspaceDocument(cwd, readme.path, { isCurrent }),
-              { path: readme.path },
-            );
-            if (!isCurrent()) return;
-            if (opened) return;
-          } catch {
-            // Unreadable README falls through to the final empty state.
-          }
-        }
         if (isCurrent()) {
           useContentStore.getState().reset();
           useEditorStore.getState().showEmptyDocument();

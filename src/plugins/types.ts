@@ -98,7 +98,7 @@ export interface PreviewPlugin {
   // openWorkspaceDocument / useWebPreviewStore.load entry points — plugins
   // just forward. Phase 2 moves those bodies behind this API.
   // Return false when the target could not be opened so the host may continue
-  // to the next default candidate (and eventually README / empty state).
+  // to the next default candidate (and eventually the empty state).
   open?: (ctx: PluginContext, target: PreviewTarget) => Promise<boolean | void> | boolean | void;
 
   // The React component rendered inside the preview pane for this plugin.
