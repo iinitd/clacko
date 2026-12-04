@@ -75,10 +75,32 @@ async function searchWeb(query: string, apiKey: string): Promise<string> {
 export function createLocalTools(options: {
   cwd: string;
   searchApiKey?: string;
+  /** Asks the reader something; resolves with the chosen option, or null. */
+  askUser?: (question: string, options: string[]) => Promise<string | null>;
 }) {
-  const { cwd, searchApiKey } = options;
+  const { cwd, searchApiKey, askUser } = options;
 
   return {
+    ask_user: tool({
+      description:
+        "Ask the reader a question and wait for their answer. Use it only when a decision is genuinely theirs to make. The answer comes back as the chosen option; if they dismiss it, nothing is chosen.",
+      inputSchema: zodSchema(
+        z.object({
+          question: z.string().describe("The question to show the reader."),
+          options: z
+            .array(z.string())
+            .min(1)
+            .max(6)
+            .describe("Choices to offer, as short labels."),
+        }),
+      ),
+      execute: async ({ question, options }) => {
+        if (!askUser) return "The reader cannot be asked anything right now.";
+        const answer = await askUser(question, options);
+        return answer === null ? "The reader dismissed the question." : `The reader chose: ${answer}`;
+      },
+    }),
+
     read_file: tool({
       description:
         "Read a text file, an EPUB/MOBI ebook, or a PDF in the local workspace. Ebooks are converted to Markdown and PDFs to plain text. Paths are relative to the workspace root. Large files are read in slices: the result names the total length and the offset to continue from.",

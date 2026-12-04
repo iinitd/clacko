@@ -19,6 +19,7 @@ import type {
   BackendAttachment,
   BackendDirectory,
   BackendFile,
+  BackendPermissionRequest,
   BackendPermissionRequestMessage,
   BackendPermissionResponse,
   BackendProvidersSnapshot,
@@ -324,6 +325,7 @@ const SYSTEM_PROMPT = `You are a writing and coding assistant inside Clacko, a l
 
 Work in the local workspace with the tools you have:
 - read_file, write_file, edit_file, move_file, copy_file, list_directory, grep
+- ask_user when a choice is the reader's to make: it shows them a question and waits
 - remember for durable memory
 - web_search and fetch_url for current facts and references
 
@@ -557,6 +559,11 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
   const streamListeners = new Set<(message: BackendAgentStreamMessage) => void>();
   const updateListeners = new Set<(message: BackendAgentUpdateMessage) => void>();
   const permissionListeners = new Set<(message: BackendPermissionRequestMessage) => void>();
+  // Questions the agent is waiting on, keyed by request id.
+  const pendingQuestions = new Map<
+    string,
+    { resolve: (answer: string | null) => void; labels: Map<string, string> }
+  >();
 
   const publishStatus = (next: ConnectionState) => {
     state = next;
@@ -877,6 +884,32 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       const localTools = createLocalTools({
         cwd: normalizeLocalCwd(session.agent.cwd),
         searchApiKey: options.searchApiKey,
+        askUser: (question, choices) => {
+          const id = uniqueId("ask");
+          const labels = new Map(choices.map((label, index) => [`option-${index}`, label]));
+          const request: BackendPermissionRequest = {
+            id,
+            kind: "question",
+            title: question,
+            actions: choices.map((label, index) => ({
+              id: `option-${index}`,
+              label,
+              behavior: "allow" as const,
+            })),
+          };
+          const answer = new Promise<string | null>((resolve) => {
+            pendingQuestions.set(id, { resolve, labels });
+            // Never leave the turn hanging if the reader walks away.
+            setTimeout(() => {
+              if (pendingQuestions.delete(id)) resolve(null);
+            }, 5 * 60_000);
+          });
+          emitEvent(session, { type: "permission_requested", request });
+          for (const listener of permissionListeners) {
+            listener({ agentId: session.agent.id, request });
+          }
+          return answer;
+        },
       });
       // The hosted tool owns the `web_search` name; keeping the Tavily tool too
       // would send two tools with the same name.
@@ -1280,7 +1313,15 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       return { entries };
     },
 
-    async respondToPermission(_agentId: string, _requestId: string, _response: BackendPermissionResponse) {},
+    async respondToPermission(_agentId: string, requestId: string, response: BackendPermissionResponse) {
+      const pending = pendingQuestions.get(requestId);
+      if (!pending) return;
+      pendingQuestions.delete(requestId);
+      const selected = response.selectedActionId
+        ? pending.labels.get(response.selectedActionId) ?? null
+        : null;
+      pending.resolve(response.behavior === "deny" ? null : selected);
+    },
 
     onAgentStream(listener) {
       streamListeners.add(listener);
