@@ -1106,6 +1106,57 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 </View>
               </TouchableOpacity>
             ) : null}
+            <View style={styles.switcherModelRow}>
+              <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
+              <ModelSwitcher />
+            </View>
+            {model ? (
+              <View style={styles.switcherModelRow}>
+                <Text style={styles.switcherModelLabel}>{t("chat.reasoning")}</Text>
+                {reasoningMeta?.supported ? (
+                  <View style={styles.reasoningChips}>
+                    {reasoningMeta.toggle !== false ? (
+                      <ThinkingChip
+                        label={t("chat.reasoningOff")}
+                        active={reasoningChoice.enabled !== true}
+                        onPress={() => {
+                          hapticTap("selection");
+                          setModelReasoning(model, { enabled: false });
+                        }}
+                      />
+                    ) : null}
+                    {reasoningEfforts.length === 0 ? (
+                      <ThinkingChip
+                        label={t("chat.reasoningOn")}
+                        active={reasoningChoice.enabled === true}
+                        onPress={() => {
+                          hapticTap("selection");
+                          setModelReasoning(model, { enabled: true });
+                        }}
+                      />
+                    ) : null}
+                    {reasoningEfforts.map((effort) => (
+                      <ThinkingChip
+                        key={effort}
+                        label={effortLabel(effort)}
+                        active={
+                          reasoningChoice.enabled === true &&
+                          (reasoningChoice.effort ?? reasoningEfforts[0]) === effort
+                        }
+                        onPress={() => {
+                          hapticTap("selection");
+                          setModelReasoning(model, { enabled: true, effort });
+                        }}
+                      />
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.reasoningUnsupported}>
+                    {t("chat.reasoningUnsupported")}
+                  </Text>
+                )}
+              </View>
+            ) : null}
             <SessionUsageRow />
             {currentSession ? (
               <View style={styles.infoActions}>
