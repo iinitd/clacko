@@ -408,45 +408,24 @@ export function SettingsPane() {
         ) : null}
       </View>
 
-      <Text style={styles.sectionLabel}>{t("settings.about")}</Text>
-      <View style={styles.card}>
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          pressTint={false}
+      <View style={styles.legalRow}>
+        <Pressable
           onPress={() => void Linking.openURL(PRIVACY_URL)}
           accessibilityRole="link"
           accessibilityLabel={t("settings.privacy")}
+          hitSlop={8}
         >
-          <View style={styles.rowGlyph}>
-            <Icon name="eye" size={16} color={THEME.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>{t("settings.privacy")}</Text>
-            <Text style={styles.rowHint}>{t("settings.privacyHint")}</Text>
-          </View>
-          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
-        </PressableRow>
-        <View style={styles.divider} />
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          pressTint={false}
+          <Text style={styles.legalLink}>{t("settings.privacy")}</Text>
+        </Pressable>
+        <Text style={styles.legalDot}>·</Text>
+        <Pressable
           onPress={() => void Linking.openURL(SUPPORT_URL)}
           accessibilityRole="link"
           accessibilityLabel={t("settings.support")}
+          hitSlop={8}
         >
-          <View style={styles.rowGlyph}>
-            <Icon name="chat" size={16} color={THEME.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>{t("settings.support")}</Text>
-            <Text style={styles.rowHint}>{t("settings.supportHint")}</Text>
-          </View>
-          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
-        </PressableRow>
+          <Text style={styles.legalLink}>{t("settings.support")}</Text>
+        </Pressable>
       </View>
 
       <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
@@ -737,8 +716,23 @@ const styles = StyleSheet.create({
     marginLeft: 42,
     backgroundColor: THEME.colors.border,
   },
-  footer: {
+  legalRow: {
     marginTop: THEME.spacing.xl,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  legalLink: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+  },
+  legalDot: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+  },
+  footer: {
+    marginTop: THEME.spacing.sm,
     fontSize: 11,
     letterSpacing: 0.3,
     textAlign: "center",
