@@ -15,6 +15,7 @@ import {
 } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
+import { localProviderPreset } from "../backend/local/presets";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore } from "../stores/preferences-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
@@ -468,23 +469,33 @@ export function WorkspacePane({
           (live?.connectionState.status === "disconnected" &&
             Boolean(live.connectionState.reason));
         const statusLabel = connected ? "Connected" : offline ? "Offline" : errored ? "Error" : "Connecting";
+        const saved = savedConnections.find((entry) => entry.id === source.connectionId);
+        const builtInSource = saved ? isBuiltInLocalConnection(saved) : false;
+        // The built-in connection has no server address worth showing, so the
+        // meta line names the provider its key belongs to instead.
+        const builtInProviderLabel = (() => {
+          if (!builtInSource) return null;
+          const labels = (saved?.localProviders ?? [])
+            .filter((provider) => provider.enabled !== false && Boolean(provider.apiKey?.trim()))
+            .map((provider) => localProviderPreset(provider.preset)?.label ?? t("connection.apiPresetCustom"));
+          if (labels.length === 0) return null;
+          return labels.length > 1 ? `${labels[0]} +${labels.length - 1}` : labels[0];
+        })();
         // "OpenCode · host" on one line is a mouthful; split it into a name and
         // the address it points at.
         const [backendName, ...restLabel] = source.label.split(" · ");
         const backendDisplayName = backendName === "Built-in" ? t("connection.builtIn") : backendName;
         const endpointHost = source.endpoint.replace(/^local:\/\//, "").split("/")[0];
-        const backendHost = restLabel.join(" · ") || (
+        const backendHost = builtInProviderLabel ?? (restLabel.join(" · ") || (
           source.endpoint.startsWith("local://")
             ? (endpointHost === "harness" ? "" : endpointHost)
             : source.endpoint
-        );
-        const saved = savedConnections.find((entry) => entry.id === source.connectionId);
+        ));
         const alias = saved && isBuiltInLocalConnection(saved)
           ? "Clacko"
           : saved?.alias?.trim() || (saved ? t("workspace.connection") : "");
         // Without a usable key the built-in connection cannot start a chat, so
         // the "new workspace" button becomes the way to set one up.
-        const builtInSource = saved ? isBuiltInLocalConnection(saved) : false;
         const builtInNeedsKey = builtInSource && !(saved?.localProviders ?? []).some(
           (provider) => provider.enabled !== false && Boolean(provider.apiKey?.trim()),
         );
