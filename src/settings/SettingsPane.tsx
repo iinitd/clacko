@@ -27,7 +27,7 @@ import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
-import { useConnectionStore } from "../stores/connection-store";
+import { isBuiltInLocalConnection, useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
 import { openWorkspaceDocument } from "../editor/open-document";
 
@@ -443,11 +443,36 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           void (async () => {
             try {
               await resetWorkspaceDoc();
-              const client = useConnectionStore.getState().client;
+
+              // The file lives in the built-in workspace, so switch there when
+              // another connection is active, then wait for its files to load.
+              const builtIn = useConnectionStore
+                .getState()
+                .savedConnections.find((entry) => isBuiltInLocalConnection(entry));
+              if (!builtIn) throw new Error("The built-in workspace is missing.");
+              if (useConnectionStore.getState().client?.kind !== "local") {
+                await useConnectionStore.getState().connectSaved(builtIn.id);
+              }
+              const deadline = Date.now() + 8000;
+              while (Date.now() < deadline) {
+                const cwd = useFilesStore.getState().cwd;
+                if (
+                  useConnectionStore.getState().client?.kind === "local" &&
+                  cwd &&
+                  cwd.startsWith("file://")
+                ) {
+                  break;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 120));
+              }
+
               const cwd = useFilesStore.getState().cwd;
-              // The file was just written to the built-in workspace; open it
-              // there, which only works while that connection is the active one.
-              if (client?.kind !== "local" || !cwd) return;
+              if (useConnectionStore.getState().client?.kind !== "local" || !cwd) {
+                throw new Error(t("settings.docResetFailed"));
+              }
+              // Remember it too, so the workspace's own restore opens the same
+              // file instead of racing us with the previous one.
+              usePreferencesStore.getState().setLastDocument(cwd, "CLACKO.md");
               const opened = await openWorkspaceDocument(cwd, "CLACKO.md", {
                 isCurrent: () => true,
               });
