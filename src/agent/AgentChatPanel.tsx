@@ -1308,9 +1308,12 @@ const styles = StyleSheet.create({
   },
   infoActions: {
     marginTop: THEME.spacing.sm,
+    paddingTop: THEME.spacing.sm,
     flexDirection: "row",
     justifyContent: "flex-end",
     gap: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.colors.borderSoft,
   },
   infoAction: {
     flexDirection: "row",
