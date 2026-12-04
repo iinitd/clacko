@@ -206,6 +206,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.permissionTitle": "等待你确认",
   "chat.questionTitle": "agent 想问你",
   "chat.permissionAllow": "允许",
+  "chat.devQuestion": "模拟提问（开发）",
   "chat.permissionDeny": "拒绝",
   "chat.name": "名称",
   "chat.changeModel": "切换模型",
