@@ -13,6 +13,8 @@ import {
   View,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { deleteAsync, readDirectoryAsync } from "expo-file-system/legacy";
+import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../storage/app-paths";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import { Icon } from "../components/Icon";
@@ -37,18 +39,16 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 // format is still settling. Keep the transfer code wired but out of the UI.
 const CONFIG_TRANSFER_VISIBLE: boolean = false;
 
-// Everything this app persists. The dev reset removes exactly these, then
-// reloads, so the next launch is a first launch.
-const DEV_RESET_KEYS = [
-  "clacko-connection",
-  "clacko-preferences",
-  "clacko-catalog-cache",
-  "clacko-transcript-cache",
-  "clacko-transcript-sessions",
-  "clacko-document-cache",
-  "clacko-files-cache",
-  "clacko.epub.positions",
-];
+// A dev reset is a first install: every app-owned byte goes, including the
+// workspace files. The double confirmation is the only guard.
+async function clearDirectoryContents(uri: string): Promise<void> {
+  try {
+    const names = await readDirectoryAsync(uri);
+    await Promise.all(names.map((name) => deleteAsync(`${uri}/${name}`, { idempotent: true })));
+  } catch {
+    // A missing directory is already empty.
+  }
+}
 
 /**
  * App-level settings: connections, prompts, about. Config transfer stays behind
@@ -128,9 +128,23 @@ export function SettingsPane() {
 
   async function performDevReset() {
     try {
-      await AsyncStorage.multiRemove(DEV_RESET_KEYS);
+      await AsyncStorage.clear();
     } catch {
       // Even a partial clear is worth the reload; the screen reports nothing.
+    }
+    if (Platform.OS !== "web") {
+      try {
+        // The workspace itself is kept as an empty folder: deleting the
+        // Documents container while the app runs is not worth the risk.
+        const [workspace] = await Promise.all([
+          appWorkspaceRoot(),
+          deleteAsync(appDataRoot(), { idempotent: true }),
+          deleteAsync(appCacheRoot(), { idempotent: true }),
+        ]);
+        await clearDirectoryContents(workspace);
+      } catch {
+        // Paths are unavailable on some runtimes; the reload still applies.
+      }
     }
     if (Platform.OS === "web" && typeof window !== "undefined") {
       window.location.reload();

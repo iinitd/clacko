@@ -65,7 +65,7 @@ export const en = {
   "dev.section": "Developer",
   "dev.reset": "Reset app",
   "dev.resetTitle": "Reset the app?",
-  "dev.resetBody": "This deletes every connection, preference, cached session and workspace from this device, then reloads.",
+  "dev.resetBody": "This deletes every connection, preference, cached session, and every file in the workspace, then reloads.",
   "dev.continue": "Continue",
   "dev.resetConfirmTitle": "Reset everything?",
   "dev.resetConfirmBody": "There is no undo. The app will start from a clean state.",

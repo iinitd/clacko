@@ -67,7 +67,7 @@ export const zh: Record<MessageKey, string> = {
   "dev.section": "开发",
   "dev.reset": "重置 App",
   "dev.resetTitle": "重置 App？",
-  "dev.resetBody": "会删除这台设备上的所有连接、偏好、缓存的会话和工作区，然后重新加载。",
+  "dev.resetBody": "会删除所有连接、偏好、缓存会话，以及工作区里的全部文件，然后重新加载。",
   "dev.continue": "继续",
   "dev.resetConfirmTitle": "确定全部重置？",
   "dev.resetConfirmBody": "无法撤销，App 会从空白状态重新开始。",
