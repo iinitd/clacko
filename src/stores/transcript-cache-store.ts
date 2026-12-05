@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { StreamItem } from "../types/stream";
 import { useBackendCatalogStore } from "./backend-catalog-store";
 import { useConnectionStore } from "./connection-store";
-import { useSessionStore } from "./session-store";
+import { setAbandonedTranscriptHandler, useSessionStore } from "./session-store";
 
 // The last visible conversation, kept so the chat pane is not blank while the
 // app is reconnecting. It is display-only: the session store still decides when
@@ -54,6 +54,10 @@ export const useTranscriptCacheStore = create<TranscriptCacheStore>()((set) => (
   sessions: {},
   setSnapshot: (snapshot) => set({ snapshot }),
   remember: (snapshot) => {
+    // Switching away before the history read landed leaves nothing to remember.
+    // Replacing the older copy with an empty one is what made a session that
+    // had been visited twice still open with a loading line.
+    if (snapshot.tail.length === 0 && snapshot.head.length === 0) return;
     set((state) => {
       const key = transcriptCacheKey(snapshot.connectionId, snapshot.agentId);
       const sessions = { ...state.sessions, [key]: snapshot };
@@ -108,7 +112,11 @@ export function useCachedTranscript(
 ): CachedTranscript | null {
   return useTranscriptCacheStore((state) => {
     if (agentId) {
-      const remembered = state.sessions[transcriptCacheKey(connectionId, agentId)];
+      // Agent ids are unique across connections, so a hit under another
+      // connection key (captured while connecting) is still this session.
+      const remembered =
+        state.sessions[transcriptCacheKey(connectionId, agentId)] ??
+        Object.values(state.sessions).find((entry) => entry.agentId === agentId);
       if (remembered) return remembered;
     }
     return state.snapshot;
@@ -164,6 +172,9 @@ function buildSnapshot(): CachedTranscript | null {
 async function saveSnapshot(): Promise<void> {
   const snapshot = buildSnapshot();
   if (!snapshot) return;
+  // An empty conversation is usually a session whose history is still loading,
+  // not one that was cleared. Keep the last real transcript for cold start.
+  if (snapshot.tail.length === 0 && snapshot.head.length === 0) return;
   let raw = JSON.stringify(snapshot);
   while (raw.length > MAX_CHARS && snapshot.tail.length > 1) {
     snapshot.tail = snapshot.tail.slice(Math.ceil(snapshot.tail.length / 4));
@@ -243,6 +254,24 @@ async function loadSessions(): Promise<void> {
     // A corrupt map falls back to the live session only.
   }
 }
+
+// A history read that finished after the user switched away still describes a
+// real conversation. Keep it, so the next visit does not re-read it.
+setAbandonedTranscriptHandler((transcript) => {
+  const connectionId = useConnectionStore.getState().activeConnectionId;
+  useTranscriptCacheStore.getState().remember({
+    connectionId,
+    cwd: transcript.cwd,
+    workspaceId: transcript.workspaceId,
+    agentId: transcript.agentId,
+    title: sessionTitle(connectionId, transcript.agentId),
+    provider: transcript.provider,
+    model: transcript.model,
+    tail: cacheableItems(transcript.tail),
+    head: cacheableItems(transcript.head),
+    savedAt: new Date().toISOString(),
+  });
+});
 
 void loadSnapshot();
 void loadSessions();

@@ -369,6 +369,43 @@ function installTimelineCapture(
   };
 }
 
+export interface AbandonedTranscript {
+  agentId: string;
+  cwd: string;
+  workspaceId: string | null;
+  provider: string | null;
+  model: string | null;
+  tail: StreamItem[];
+  head: StreamItem[];
+}
+
+let abandonedTranscriptHandler: ((transcript: AbandonedTranscript) => void) | null = null;
+
+/** Registered by the transcript cache; see the abandoned branch of hydration. */
+export function setAbandonedTranscriptHandler(
+  handler: ((transcript: AbandonedTranscript) => void) | null,
+): void {
+  abandonedTranscriptHandler = handler;
+}
+
+function rememberAbandonedTranscript(
+  agentId: string,
+  timeline: Awaited<ReturnType<WriterBackend["fetchAgentTimeline"]>>,
+): void {
+  const agent = timeline.agent;
+  if (!abandonedTranscriptHandler || !agent || !agent.cwd) return;
+  const reduced = reduceTimeline(timeline.entries.map((entry) => entry.item));
+  abandonedTranscriptHandler({
+    agentId,
+    cwd: agent.cwd,
+    workspaceId: agent.workspaceId ?? null,
+    provider: agent.provider,
+    model: agent.model,
+    tail: reduced.tail,
+    head: reduced.head,
+  });
+}
+
 function reduceTimeline(items: TimelineItem[]): Pick<SessionStore, "tail" | "head"> {
   let tail: StreamItem[] = [];
   let head: StreamItem[] = [];
@@ -630,9 +667,11 @@ async function hydrateAgentTimeline(args: {
   }
 
   // A newer workspace/session switch owns the store now. Never let this older
-  // history request overwrite it when it eventually resolves.
+  // history request overwrite it when it eventually resolves — but keep the
+  // history itself for that session, so switching back paints immediately.
   if (!isCurrentHydration(get, agentId, restoreGeneration, timelineGeneration)) {
     stopCapturing();
+    rememberAbandonedTranscript(agentId, timeline);
     return;
   }
 
