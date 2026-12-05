@@ -19,7 +19,7 @@ import { hapticTap } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
 import { HalfSheet } from "../components/HalfSheet";
 import { Icon } from "../components/Icon";
-import { SessionModeSheet, useSessionModes } from "./SessionMode";
+import { useSessionModes } from "./SessionMode";
 import { showToast } from "../components/Toast";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
@@ -44,8 +44,15 @@ interface ProviderModelPickerModalProps {
   cwd?: string | null;
   busy?: boolean;
   error?: string | null;
-  /** Show the working-mode row (new conversations). */
+  /** Show the working-mode row. */
   showModePicker?: boolean;
+  /** Current mode, so an existing conversation opens on its own choice. */
+  initialModeId?: string | null;
+  /**
+   * Apply a mode the moment its chip is tapped (existing conversations). New
+   * conversations leave it out and pass the mode on create instead.
+   */
+  onModeSelect?: (modeId: string) => void;
   /**
    * Apply a choice as soon as a model row is tapped (existing conversations).
    * The footer disappears because there is nothing left to confirm.
@@ -69,6 +76,8 @@ export function ProviderModelPickerModal({
   busy = false,
   error,
   showModePicker = false,
+  initialModeId = null,
+  onModeSelect,
   applyOnSelect = false,
   onCancel,
   onConfirm,
@@ -96,6 +105,12 @@ export function ProviderModelPickerModal({
   const [draftReasoning, setDraftReasoning] = useState<{ enabled: boolean; effort?: string } | null>(null);
   const [draftMode, setDraftMode] = useState<string | null>(null);
   const sessionModes = useSessionModes(showModePicker ? cwd ?? null : null);
+  const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
+
+  function applyReasoning(next: { enabled: boolean; effort?: string }) {
+    setDraftReasoning(next);
+    if (applyOnSelect && draftModel) setModelReasoning(draftModel, next);
+  }
 
   const readyEntries = useMemo(
     () => allEntries.filter((entry) => entry.available),
@@ -114,16 +129,17 @@ export function ProviderModelPickerModal({
     void loadProviders({ cwd: cwd ?? undefined });
   }, [cwd, initialModel, initialProvider, loadProviders, visible]);
 
-  // Seed the mode from the backend default once the list has loaded.
+  // Seed the mode from the conversation, then the backend default.
   useEffect(() => {
     if (!visible || !showModePicker || sessionModes.length === 0) return;
     setDraftMode((current) => {
       if (current && sessionModes.some((mode) => mode.id === current)) return current;
+      if (initialModeId && sessionModes.some((mode) => mode.id === initialModeId)) return initialModeId;
       const providerDefault = allEntries.find((entry) => entry.provider === draftProvider)?.defaultModeId;
       if (providerDefault && sessionModes.some((mode) => mode.id === providerDefault)) return providerDefault;
       return sessionModes[0]!.id;
     });
-  }, [allEntries, draftProvider, sessionModes, showModePicker, visible]);
+  }, [allEntries, draftProvider, initialModeId, sessionModes, showModePicker, visible]);
 
   const selectedModel = draftModels.find((candidate) => candidate.id === draftModel);
   const reasoningMeta = selectedModel?.reasoning;
@@ -203,6 +219,7 @@ export function ProviderModelPickerModal({
                       onPress={() => {
                         hapticTap("selection");
                         setDraftMode(mode.id);
+                        if (mode.id !== initialModeId) onModeSelect?.(mode.id);
                       }}
                     >
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -313,7 +330,7 @@ export function ProviderModelPickerModal({
                       disabled={busy}
                       onPress={() => {
                         hapticTap("selection");
-                        setDraftReasoning({ enabled: false });
+                        applyReasoning({ enabled: false });
                       }}
                     >
                       <Text
@@ -333,7 +350,7 @@ export function ProviderModelPickerModal({
                         disabled={busy}
                         onPress={() => {
                           hapticTap("selection");
-                          setDraftReasoning({ enabled: true, effort });
+                          applyReasoning({ enabled: true, effort });
                         }}
                       >
                         <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -351,10 +368,10 @@ export function ProviderModelPickerModal({
                   value={draftReasoning?.enabled ?? false}
                   onValueChange={(enabled) => {
                     hapticTap("selection");
-                    setDraftReasoning((current) => ({
+                    applyReasoning({
                       enabled,
-                      effort: current?.effort ?? efforts[0],
-                    }));
+                      effort: draftReasoning?.effort ?? efforts[0],
+                    });
                   }}
                   trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
                   thumbColor={theme.colors.onPrimary}
@@ -431,7 +448,6 @@ export function ComposerModelBar() {
   const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
   const modelReasoning = usePreferencesStore((state) => state.modelReasoning);
   const [open, setOpen] = useState(false);
-  const [modeOpen, setModeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const modes = useSessionModes(cwd);
@@ -469,28 +485,8 @@ export function ComposerModelBar() {
   return (
     <>
       <View style={styles.bar}>
-        {/* Mode is a session property, not a provider: it sits next to the
-            model it applies to instead of inside the provider list. */}
-        {modes.length > 1 && agentId ? (
-          <>
-            <TouchableOpacity
-              style={styles.barMode}
-              activeOpacity={0.7}
-              onPress={() => {
-                hapticTap("light");
-                setModeOpen(true);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.mode")}
-            >
-              <Text style={styles.barModeText} numberOfLines={1}>
-                {currentMode?.name ?? modeId ?? modes[0]!.name}
-              </Text>
-              <Text style={styles.barCaret}>▾</Text>
-            </TouchableOpacity>
-            <View style={styles.barDivider} />
-          </>
-        ) : null}
+        {/* Mode and model are one choice: the caption names how the session
+            works, the sheet behind it sets both. */}
         <TouchableOpacity
           style={styles.barModel}
           activeOpacity={0.7}
@@ -503,7 +499,7 @@ export function ComposerModelBar() {
           accessibilityLabel={t("chat.changeModel")}
         >
           <Text style={styles.barModelText} numberOfLines={1}>
-            {label}
+            {modes.length > 1 && currentMode ? `${currentMode.name} · ${label}` : label}
           </Text>
           <Text style={styles.barCaret}>▾</Text>
         </TouchableOpacity>
@@ -561,25 +557,19 @@ export function ComposerModelBar() {
         ) : null}
       </View>
 
-      <SessionModeSheet
-        visible={modeOpen}
-        modes={modes}
-        currentModeId={modeId}
-        onClose={() => setModeOpen(false)}
-        onSelect={(nextMode) => {
-          setModeOpen(false);
-          void setMode(nextMode).catch((cause) => {
-            showToast(cause instanceof Error ? cause.message : t("chat.modeFailed"));
-          });
-        }}
-      />
-
       <ProviderModelPickerModal
         visible={open}
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
         applyOnSelect
+        showModePicker={modes.length > 1}
+        initialModeId={modeId}
+        onModeSelect={(nextMode) => {
+          void setMode(nextMode).catch((cause) => {
+            showToast(cause instanceof Error ? cause.message : t("chat.modeFailed"));
+          });
+        }}
         title={t("model.changeTitle")}
         confirmLabel={t("chat.apply")}
         cwd={cwd}
@@ -603,6 +593,8 @@ export function ModelSwitcher() {
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
   const cwd = useSessionStore((state) => state.cwd);
+  const modeId = useSessionStore((state) => state.modeId);
+  const setMode = useSessionStore((state) => state.setMode);
   const setModel = useSessionStore((state) => state.setModel);
   const setRouting = useSessionStore((state) => state.setRouting);
   const localBackend = useConnectionStore((state) => state.client?.kind === "local");
@@ -619,6 +611,8 @@ export function ModelSwitcher() {
     currentEntry?.models.find((candidate) => candidate.id === model)?.label ??
     model ??
     "default";
+  const modes = useSessionModes(cwd);
+  const currentMode = modes.find((mode) => mode.id === modeId);
 
   async function applySelection(selection: ProviderModelSelection) {
     setError(null);
@@ -654,7 +648,9 @@ export function ModelSwitcher() {
         disabled={!provider || !localApiReady}
       >
         <Text style={styles.triggerText} numberOfLines={1}>
-          {provider ?? t("model.providerFallback")} · {currentModelLabel}
+          {modes.length > 1 && currentMode
+            ? `${currentMode.name} · ${currentModelLabel}`
+            : currentModelLabel}
         </Text>
         <Text style={styles.triggerChevron}>▾</Text>
       </TouchableOpacity>
@@ -665,6 +661,13 @@ export function ModelSwitcher() {
         initialModel={model}
         allowProviderChange={localBackend}
         applyOnSelect
+        showModePicker={modes.length > 1}
+        initialModeId={modeId}
+        onModeSelect={(nextMode) => {
+          void setMode(nextMode).catch((cause) => {
+            showToast(cause instanceof Error ? cause.message : t("chat.modeFailed"));
+          });
+        }}
         title={t("chat.changeModel")}
         confirmLabel={t("chat.apply")}
         cwd={cwd}
@@ -717,7 +720,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     gap: 4,
     flexShrink: 0,
-    maxWidth: "52%",
+    maxWidth: "70%",
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
