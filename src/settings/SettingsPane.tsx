@@ -22,15 +22,13 @@ import {
 } from "../stores/preferences-store";
 import { COMMENT_PROMPT_PLACEHOLDERS } from "../editor/comment-prompt";
 import { exportConfig, importConfig } from "./config-transfer";
-import { refreshWorkspaceDocLanguage, resetWorkspaceDoc } from "../backend/local/files";
+import { refreshWorkspaceDocLanguage } from "../backend/local/files";
+import { workspaceReadme } from "../backend/local/workspace-readme";
 import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { THEME, THEMES, THEME_NAMES, isThemeName } from "../styles/theme";
 import { useI18n } from "../i18n";
-import { isBuiltInLocalConnection, useConnectionStore } from "../stores/connection-store";
-import { useFilesStore } from "../stores/files-store";
-import { openWorkspaceDocument } from "../editor/open-document";
-import { appWorkspaceRoot } from "../storage/app-paths";
+import { MarkdownText } from "../components/MarkdownText";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // Import replaces every connection and preference in one tap, and the exported
@@ -41,10 +39,10 @@ const CONFIG_TRANSFER_VISIBLE: boolean = false;
  * App-level settings: connections, prompts, about. Config transfer stays behind
  * `CONFIG_TRANSFER_VISIBLE` until importing is safe to hand to anyone.
  */
-export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => void } = {}) {
+export function SettingsPane() {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
-  const { t, preference: languagePreference } = useI18n();
+  const { t, language, preference: languagePreference } = useI18n();
   const setLanguage = usePreferencesStore((state) => state.setLanguage);
   const agentPrompt = usePreferencesStore((state) => state.agentPrompt);
   const commentPrompt = usePreferencesStore((state) => state.commentPrompt);
@@ -60,7 +58,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
   const readingMode = usePreferencesStore((state) => state.readingMode);
   const setReadingMode = usePreferencesStore((state) => state.setReadingMode);
   const [readingModeOpen, setReadingModeOpen] = useState(false);
-  const [docNotice, setDocNotice] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
@@ -438,64 +436,28 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
       </View>
 
       <Pressable
-        style={styles.footerButton}
+        style={({ pressed }) => [styles.footerButton, pressed && styles.footerButtonPressed]}
         onPress={() => {
           hapticTap("light");
-          void (async () => {
-            try {
-              await resetWorkspaceDoc();
-
-              // The file lives in the built-in workspace, so switch there when
-              // another connection is active, then wait for its files to load.
-              const builtIn = useConnectionStore
-                .getState()
-                .savedConnections.find((entry) => isBuiltInLocalConnection(entry));
-              if (!builtIn) throw new Error("The built-in workspace is missing.");
-              if (useConnectionStore.getState().client?.kind !== "local") {
-                // Remember the target before switching: the workspace restores
-                // its last document as it loads, and that must be this one.
-                usePreferencesStore
-                  .getState()
-                  .setLastDocument(appWorkspaceRoot(), "CLACKO.md");
-                await useConnectionStore.getState().connectSaved(builtIn.id);
-              }
-              const deadline = Date.now() + 8000;
-              while (Date.now() < deadline) {
-                const cwd = useFilesStore.getState().cwd;
-                if (
-                  useConnectionStore.getState().client?.kind === "local" &&
-                  cwd &&
-                  cwd.startsWith("file://")
-                ) {
-                  break;
-                }
-                await new Promise((resolve) => setTimeout(resolve, 120));
-              }
-
-              const cwd = useFilesStore.getState().cwd;
-              if (useConnectionStore.getState().client?.kind !== "local" || !cwd) {
-                throw new Error(t("settings.docResetFailed"));
-              }
-              // Remember it too, so the workspace's own restore opens the same
-              // file instead of racing us with the previous one.
-              usePreferencesStore.getState().setLastDocument(cwd, "CLACKO.md");
-              const opened = await openWorkspaceDocument(cwd, "CLACKO.md", {
-                isCurrent: () => true,
-              });
-              if (opened) onDocumentOpened?.();
-            } catch (error) {
-              setDocNotice(error instanceof Error ? error.message : t("settings.docResetFailed"));
-              setTimeout(() => setDocNotice(null), 2400);
-            }
-          })();
+          setAboutOpen(true);
         }}
         accessibilityRole="button"
-        accessibilityLabel={t("settings.docResetAction")}
-        hitSlop={10}
+        accessibilityLabel={version ? `Clacko ${version}` : "Clacko"}
+        hitSlop={8}
       >
         <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
       </Pressable>
-      {docNotice ? <Text style={styles.footerNotice}>{docNotice}</Text> : null}
+
+      <HalfSheet
+        visible={aboutOpen}
+        title={version ? `Clacko ${version}` : "Clacko"}
+        onClose={() => setAboutOpen(false)}
+        heightRatio={0.8}
+      >
+        <View style={styles.aboutBody}>
+          <MarkdownText text={workspaceReadme(language)} />
+        </View>
+      </HalfSheet>
 
       <Modal visible={CONFIG_TRANSFER_VISIBLE && importVisible} transparent animationType="fade" onRequestClose={() => setImportVisible(false)}>
         <View style={styles.modalOverlay}>
@@ -800,8 +762,20 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   footerButton: {
     alignSelf: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  footerButtonPressed: {
+    opacity: 0.7,
+  },
+  aboutBody: {
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.lg,
   },
   footerNotice: {
     marginTop: THEME.spacing.xs,
