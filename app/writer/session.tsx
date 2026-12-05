@@ -243,6 +243,18 @@ export default function WriterSessionScreen() {
           }
         }
 
+        // No remembered document means a fresh workspace (first launch, or a
+        // reset). Show the workspace introduction instead of the empty page.
+        if (client.kind === "local") {
+          try {
+            const opened = await openWorkspaceDocument(cwd, "CLACKO.md", { isCurrent });
+            if (!isCurrent()) return;
+            if (opened) return;
+          } catch {
+            // A workspace without the document continues to previews.
+          }
+        }
+
         const previewPlugins = listPreviewPlugins().filter(
           (plugin) => plugin.scope !== "file" && plugin.listInstances && plugin.open,
         );
