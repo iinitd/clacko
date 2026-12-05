@@ -301,7 +301,11 @@ export const useConnectionStore = create<ConnectionStore>()(
               ? JSON.stringify(profile.localProviders ?? []) === JSON.stringify(known?.localProviders ?? []) &&
                 (profile.localSearchApiKey ?? "") === (known?.localSearchApiKey ?? "")
               : true;
-          if (existing && (existingStatus === "connected" || existingStatus === "connecting" || (existingStatus !== "disposed" && credentialsMatch))) {
+          // A live client keeps the credentials it was built with. Reusing it
+          // after the saved profile gained a model key (or a new password) left
+          // the old, empty catalog in place, so the picker stayed empty until
+          // the app restarted. Only an unchanged profile may skip the rebuild.
+          if (existing && credentialsMatch && existingStatus !== "disposed") {
             if (existingStatus !== "connected" && existingStatus !== "connecting") {
               const retryGeneration = generations.get(existing.id);
               await existing.client.connect();
@@ -496,6 +500,11 @@ export const useConnectionStore = create<ConnectionStore>()(
               get().connections.some((entry) => entry.id === id)
             ) {
               await get().connectSaved(id);
+              // Saving a key builds a new client, and a fresh client has no
+              // model catalog yet. Fetch it now so the model bar and picker are
+              // usable right away instead of after a restart.
+              const { useProvidersStore } = await import("./providers-store");
+              await useProvidersStore.getState().loadProviders({ force: true });
             }
           },
 
