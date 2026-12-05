@@ -227,14 +227,6 @@ export function AddWorkspacePane({
 
   return (
     <View style={styles.pane}>
-      <View style={styles.headerBand}>
-        <View style={styles.pathBody}>
-          <Text style={styles.pathTitle} numberOfLines={1}>
-            {currentLabel || t("files.folder")}
-          </Text>
-        </View>
-      </View>
-
       {canManageFiles ? (
         <View style={styles.actionBand}>
           <Pressable
@@ -263,6 +255,14 @@ export function AddWorkspacePane({
           </Pressable>
         </View>
       ) : null}
+
+      <View style={styles.headerBand}>
+        <View style={styles.pathBody}>
+          <Text style={styles.pathTitle} numberOfLines={1}>
+            {currentLabel || t("files.folder")}
+          </Text>
+        </View>
+      </View>
 
       <ScrollView
         style={styles.list}
