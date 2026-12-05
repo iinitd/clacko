@@ -111,6 +111,7 @@ export const en = {
   "settings.importHint": "Paste an exported config JSON.",
   "settings.importPlaceholder": "Paste config JSON…",
 
+  "workspace.connections": "Connections",
   "workspace.addConnection": "New connection",
   "workspace.empty": "No workspaces yet.",
   "workspace.emptyHint": "Connect a backend or add a folder to start.",
