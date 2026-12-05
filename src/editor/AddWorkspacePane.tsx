@@ -8,6 +8,9 @@ import {
 } from "react-native";
 import type { BackendDirectoryEntry } from "../backend";
 import { useConnectionStore } from "../stores/connection-store";
+import { PromptDialog } from "../components/PromptDialog";
+import { showToast } from "../components/Toast";
+import { importFilesToWorkspace } from "./import-file";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import { hapticTap } from "../components/PressableRow";
@@ -73,7 +76,14 @@ export function AddWorkspacePane({
   const [entries, setEntries] = useState<BackendDirectoryEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
   const generation = useRef(0);
+  const client = useConnectionStore((state) =>
+    state.connections.find((connection) => connection.id === connectionId)?.client ?? null,
+  );
+  // Only the built-in local workspace can create folders and take imported
+  // files: a remote backend has no such endpoint.
+  const canManageFiles = Boolean(client?.kind === "local" && client.createDirectory);
 
   const load = useCallback(async (nextRoot: string, nextPath: string) => {
     if (!connectionId) return;
@@ -119,6 +129,34 @@ export function AddWorkspacePane({
   }, [connectionId, rootCwd, load]);
 
   const currentAbsolute = browseRoot ? joinAbsolute(browseRoot, path) : null;
+
+  async function createFolder(name: string) {
+    const value = name.trim();
+    if (!value || !currentAbsolute || !client?.createDirectory) return;
+    try {
+      await client.createDirectory(currentAbsolute, value);
+      hapticTap("selection");
+      if (browseRoot) void load(browseRoot, path);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : t("files.operationFailed"));
+    }
+  }
+
+  async function importFiles() {
+    if (!currentAbsolute) return;
+    try {
+      const result = await importFilesToWorkspace(currentAbsolute, "");
+      if (result.canceled) return;
+      showToast(
+        result.imported === 1
+          ? t("files.importedOne")
+          : t("files.importedMany", { count: result.imported }),
+      );
+      if (browseRoot) void load(browseRoot, path);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : t("files.couldNotImport"));
+    }
+  }
   const normalizePath = (value: string) => value.replace(/\/+$/, "");
   const atBoundary = Boolean(
     currentAbsolute &&
@@ -175,6 +213,35 @@ export function AddWorkspacePane({
           </Text>
         </View>
       </View>
+
+      {canManageFiles ? (
+        <View style={styles.actionBand}>
+          <Pressable
+            style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
+            onPress={() => {
+              hapticTap("light");
+              setNewFolderOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t("files.newFolder")}
+          >
+            <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+            <Text style={styles.actionPillText}>{t("files.newFolder")}</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
+            onPress={() => {
+              hapticTap("light");
+              void importFiles();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t("chat.importFiles")}
+          >
+            <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+            <Text style={styles.actionPillText}>{t("chat.importFiles")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <ScrollView
         style={styles.list}
@@ -253,6 +320,18 @@ export function AddWorkspacePane({
           </Text>
         </Pressable>
       </View>
+
+      <PromptDialog
+        visible={newFolderOpen}
+        title={t("files.newFolderTitle")}
+        placeholder={t("files.newFolder")}
+        confirmLabel={t("files.createFolder")}
+        onCancel={() => setNewFolderOpen(false)}
+        onSubmit={(value) => {
+          setNewFolderOpen(false);
+          void createFolder(value);
+        }}
+      />
     </View>
   );
 }
@@ -285,6 +364,30 @@ const styles = StyleSheet.create({
     fontSize: 16,
     letterSpacing: 0.2,
     color: THEME.colors.text,
+  },
+  actionBand: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingHorizontal: THEME.spacing.md,
+    paddingBottom: THEME.spacing.sm,
+    backgroundColor: THEME.colors.background,
+  },
+  actionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
+  },
+  actionPillPressed: { opacity: 0.6 },
+  actionPillText: {
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
   },
   list: {
     flex: 1,
