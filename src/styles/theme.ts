@@ -99,6 +99,9 @@ export const THEME = {
     // Solid fallback where the mask cannot paint a ramp (web): a favourited
     // workspace's glyph and name use this yellow.
     favorite: dynamic("#d5a307", "#e0b114"),
+    // The open workspace row keeps a pale wash of that yellow instead of the
+    // neutral selected grey.
+    favoriteSoft: dynamic("#fdf3cf", "rgba(224,177,20,0.16)"),
     overlay: dynamic("rgba(15,23,42,0.32)", "rgba(0,0,0,0.55)"),
     overlaySoft: dynamic("rgba(15,23,42,0.18)", "rgba(0,0,0,0.45)"),
     overlayStrong: dynamic("rgba(15,23,42,0.82)", "rgba(0,0,0,0.86)"),

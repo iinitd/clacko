@@ -384,7 +384,10 @@ export function WorkspacePane({
     return (
       <View key={key}>
         <PressableRow
-          style={[styles.row, active && styles.rowActive]}
+          style={[
+            styles.row,
+            active && (pinned ? styles.rowActiveFavorite : styles.rowActive),
+          ]}
           onPress={() => void switchTo(source, ws)}
           onLongPress={() => confirmRemoveWorkspace(source, ws)}
           pressDelay={120}
@@ -896,6 +899,9 @@ const styles = StyleSheet.create({
   row: {
     borderRadius: 9,
     marginVertical: 1,
+  },
+  rowActiveFavorite: {
+    backgroundColor: THEME.colors.favoriteSoft,
   },
   rowActive: {
     backgroundColor: THEME.colors.surface,
