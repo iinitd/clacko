@@ -29,6 +29,10 @@ export interface RecentWorkspace {
   // the sidebar uses the past week to decide whether the workspace earned its
   // "frequent" icon.
   recentOpens?: string[];
+  // User messages dispatched from inside the workspace, newest last. A week of
+  // real conversation marks the workspace as frequent even if it was only
+  // opened once.
+  recentTurns?: string[];
   // Set when the user pins the workspace to the top of the sidebar list.
   // Pinned entries are not evicted by the MAX_RECENT_WORKSPACES cap.
   pinnedAt?: string;
@@ -36,18 +40,28 @@ export interface RecentWorkspace {
 
 const OPEN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const OPEN_HISTORY_LIMIT = 100;
+const TURN_HISTORY_LIMIT = 200;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Opens of this workspace inside the last seven days. */
-export function workspaceWeeklyOpens(workspace: RecentWorkspace | null | undefined): number {
-  if (!workspace?.recentOpens?.length) return 0;
+function countThisWeek(stamps: string[] | undefined): number {
+  if (!stamps?.length) return 0;
   const cutoff = Date.now() - WEEK_MS;
   let count = 0;
-  for (const iso of workspace.recentOpens) {
+  for (const iso of stamps) {
     const at = Date.parse(iso);
     if (Number.isFinite(at) && at >= cutoff) count += 1;
   }
   return count;
+}
+
+/** Opens of this workspace inside the last seven days. */
+export function workspaceWeeklyOpens(workspace: RecentWorkspace | null | undefined): number {
+  return countThisWeek(workspace?.recentOpens);
+}
+
+/** User turns sent from this workspace inside the last seven days. */
+export function workspaceWeeklyTurns(workspace: RecentWorkspace | null | undefined): number {
+  return countThisWeek(workspace?.recentTurns);
 }
 
 // A queued follow-up the user typed while a turn was still running. Persisted
@@ -217,6 +231,7 @@ interface PreferencesStore {
   setQueuedMessagesForAgent: (agentId: string, queued: PersistedQueuedMessage[]) => void;
   clearQueuedMessagesForAgent: (agentId: string) => void;
   addRecentWorkspace: (workspace: RecentWorkspace) => void;
+  noteWorkspaceTurn: (cwd: string) => void;
   removeRecentWorkspace: (cwd: string) => void;
   togglePinWorkspace: (workspace: RecentWorkspace) => void;
   addRecentSession: (session: RecentSession) => void;
@@ -356,6 +371,7 @@ export const usePreferencesStore = create<PreferencesStore>()(
             ...workspace,
             lastOpenedAt: workspace.lastOpenedAt ?? openedAt.toISOString(),
             recentOpens,
+            recentTurns: prior?.recentTurns,
             pinnedAt: workspace.pinnedAt ?? prior?.pinnedAt,
           };
           const next = [stamped, ...rest];
@@ -367,6 +383,25 @@ export const usePreferencesStore = create<PreferencesStore>()(
               ...unpinned.slice(0, Math.max(0, MAX_RECENT_WORKSPACES - pinned.length)),
             ],
           };
+        }),
+      noteWorkspaceTurn: (cwd) =>
+        set((state) => {
+          const cutoff = Date.now() - OPEN_RETENTION_MS;
+          let matched = false;
+          const recentWorkspaces = state.recentWorkspaces.map((workspace) => {
+            if (workspace.cwd !== cwd) return workspace;
+            matched = true;
+            const recentTurns = [...(workspace.recentTurns ?? []), new Date().toISOString()]
+              .filter((iso) => {
+                const at = Date.parse(iso);
+                return Number.isFinite(at) && at >= cutoff;
+              })
+              .slice(-TURN_HISTORY_LIMIT);
+            return { ...workspace, recentTurns };
+          });
+          // A workspace that is not in the recent list yet gets its stamp when
+          // it is opened; a turn arriving first is not worth resurrecting it.
+          return matched ? { recentWorkspaces } : state;
         }),
       removeRecentWorkspace: (cwd) =>
         set((state) => ({

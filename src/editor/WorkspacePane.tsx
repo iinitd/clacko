@@ -17,7 +17,7 @@ import { useSessionStore } from "../stores/session-store";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { localProviderPreset } from "../backend/local/presets";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
-import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore, workspaceWeeklyOpens } from "../stores/preferences-store";
+import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore, workspaceWeeklyOpens, workspaceWeeklyTurns } from "../stores/preferences-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { groupDirectoryWorkspaces, type DirectoryWorkspace } from "./directory-workspaces";
 import { AddWorkspacePane } from "./AddWorkspacePane";
@@ -376,9 +376,11 @@ export function WorkspacePane({
       Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
-    // The row that is open right now uses the same warm ramp as one that has
-    // been opened more than five times this week.
-    const highlighted = active || workspaceWeeklyOpens(recent) > 5;
+    // The row that is open right now uses the same warm ramp as one sitting in
+    // the user's routine: opened more than five times this week, or talked in
+    // for more than ten turns.
+    const highlighted =
+      active || workspaceWeeklyOpens(recent) > 5 || workspaceWeeklyTurns(recent) > 10;
     return (
       <View key={key}>
         <PressableRow

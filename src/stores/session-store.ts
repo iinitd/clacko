@@ -137,6 +137,13 @@ function watchFirstStreamStep(agentId: string, get: () => SessionStore): void {
   }, 5000);
 }
 
+// Opening a workspace is one signal of routine use; actually talking in it is
+// the stronger one, so every dispatched user message is stamped on the entry.
+function noteWorkspaceTurn(cwd: string | null): void {
+  if (!cwd) return;
+  usePreferencesStore.getState().noteWorkspaceTurn(cwd);
+}
+
 function createClientMessageId(): string {
   return `kel-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -1302,8 +1309,10 @@ export const useSessionStore = create<SessionStore>()(
         isStreaming: true,
       }));
 
+      const turnCwd = get().cwd;
       try {
         await client.sendAgentMessage(agentId, text, { messageId, attachments });
+        noteWorkspaceTurn(turnCwd);
         watchFirstStreamStep(agentId, get);
       } catch {
         if (
@@ -1414,11 +1423,13 @@ export const useSessionStore = create<SessionStore>()(
         isStreaming: true,
       }));
 
+      const turnCwd = get().cwd;
       try {
         await client.sendAgentMessage(agentId, target.text, {
           messageId,
           attachments: attachments.length > 0 ? attachments : undefined,
         });
+        noteWorkspaceTurn(turnCwd);
         watchFirstStreamStep(agentId, get);
         removePersistedQueueEntries(agentId, new Set([target.id]), new Set(), backendKey);
       } catch {
@@ -1506,11 +1517,13 @@ export const useSessionStore = create<SessionStore>()(
       persistVisibleQueue(agentId, queued, [inFlightEntry, ...remainingQueue]);
 
       const backendKey = usePreferencesStore.getState().activeBackendKey;
+      const turnCwd = get().cwd;
       try {
         await client.sendAgentMessage(agentId, merged, {
           messageId,
           attachments: attachments.length > 0 ? attachments : undefined,
         });
+        noteWorkspaceTurn(turnCwd);
         watchFirstStreamStep(agentId, get);
         removePersistedQueueEntries(agentId, new Set([inFlightEntry.id]), new Set(), backendKey);
       } catch {
