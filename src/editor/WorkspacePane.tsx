@@ -37,7 +37,7 @@ function directoryLabel(cwd: string): string {
 
 // A few dozen flat strips approximate the ramp well enough at text size, and
 // unlike an Svg fill they render reliably inside the mask on both architectures.
-const RAMP_STEPS = 18;
+const RAMP_STEPS = 28;
 
 function rampStrips(colors: readonly string[], steps: number): string[] {
   const parse = (hex: string) => {
