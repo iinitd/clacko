@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -527,6 +527,7 @@ export function ModelSwitcher() {
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
   const cwd = useSessionStore((state) => state.cwd);
+  const agentId = useSessionStore((state) => state.agentId);
   const modeId = useSessionStore((state) => state.modeId);
   const setMode = useSessionStore((state) => state.setMode);
   const setModel = useSessionStore((state) => state.setModel);
@@ -547,6 +548,26 @@ export function ModelSwitcher() {
     "default";
   const modes = useSessionModes(cwd);
   const currentMode = modes.find((mode) => mode.id === modeId);
+  const autoPickedRef = useRef<string | null>(null);
+
+  // A local session can outlive its model: it is created before the key is
+  // saved, or a stored choice disappears from the catalog. Rather than leaving
+  // the composer on "default", take the provider's default (or first) model
+  // once the catalog has one.
+  useEffect(() => {
+    if (!localBackend || !agentId || !provider) return;
+    const entry = entries.find((candidate) => candidate.provider === provider);
+    const models = entry?.models ?? [];
+    if (models.length === 0) return;
+    if (model && models.some((candidate) => candidate.id === model)) return;
+    const pick = models.find((candidate) => candidate.isDefault) ?? models[0];
+    const attempt = `${provider}:${pick.id}`;
+    if (autoPickedRef.current === attempt) return;
+    autoPickedRef.current = attempt;
+    void setModel(pick.id).catch(() => {
+      autoPickedRef.current = null;
+    });
+  }, [agentId, entries, localBackend, model, provider, setModel]);
 
   async function applySelection(selection: ProviderModelSelection) {
     setError(null);

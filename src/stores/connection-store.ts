@@ -234,10 +234,35 @@ interface ConnectionStore {
   connect: () => Promise<void>;
   activateConnection: (id: string) => Promise<void>;
   disconnect: (id?: string) => Promise<void>;
-  connectSaved: (id: string) => Promise<void>;
+  connectSaved: (id: string, options?: { reconnect?: boolean }) => Promise<void>;
   restoreConnections: () => Promise<void>;
   setDemoEnabled: (enabled: boolean) => Promise<void>;
   _setHydrated: () => void;
+}
+
+/**
+ * Whether two profiles would build the same client. The name is deliberately
+ * excluded: renaming a connection must not tear it down.
+ */
+function credentialsEqual(
+  a: Partial<SavedBackendConnection>,
+  b: Partial<SavedBackendConnection> | undefined,
+): boolean {
+  if (!b) return false;
+  switch (a.mode) {
+    case "direct":
+      return (a.password ?? "") === (b.password ?? "");
+    case "openclaw":
+      return (a.token ?? "") === (b.token ?? "");
+    case "opencode":
+      return (a.password ?? "") === (b.password ?? "") &&
+        (a.username ?? "") === (b.username ?? "");
+    case "local":
+      return JSON.stringify(a.localProviders ?? []) === JSON.stringify(b.localProviders ?? []) &&
+        (a.localSearchApiKey ?? "") === (b.localSearchApiKey ?? "");
+    default:
+      return true;
+  }
 }
 
 export const useConnectionStore = create<ConnectionStore>()(
@@ -287,25 +312,18 @@ export const useConnectionStore = create<ConnectionStore>()(
           }
         };
 
-        const ensureConnection = async (requested: SavedBackendConnection): Promise<string> => {
+        const ensureConnection = async (requested: SavedBackendConnection, reconnect = false): Promise<string> => {
           const contextKey = endpointContextKey(requested.mode, requested.endpoint);
           const known = get().savedConnections.find((entry) => endpointContextKey(entry.mode, entry.endpoint) === contextKey);
           const profile = { ...requested, id: known?.id ?? requested.id, label: known?.label ?? requested.label, autoConnect: true };
           const existing = get().connections.find((entry) => entry.contextKey === contextKey && !retiringClients.has(entry.client));
           const existingStatus = existing?.client.getConnectionState().status;
-          const credentialsMatch = profile.mode === "direct" ? (profile.password ?? "") === (known?.password ?? "")
-            : profile.mode === "openclaw" ? (profile.token ?? "") === (known?.token ?? "")
-            : profile.mode === "opencode" ? (profile.password ?? "") === (known?.password ?? "") &&
-              (profile.username ?? "") === (known?.username ?? "")
-            : profile.mode === "local"
-              ? JSON.stringify(profile.localProviders ?? []) === JSON.stringify(known?.localProviders ?? []) &&
-                (profile.localSearchApiKey ?? "") === (known?.localSearchApiKey ?? "")
-              : true;
           // A live client keeps the credentials it was built with. Reusing it
-          // after the saved profile gained a model key (or a new password) left
-          // the old, empty catalog in place, so the picker stayed empty until
-          // the app restarted. Only an unchanged profile may skip the rebuild.
-          if (existing && credentialsMatch && existingStatus !== "disposed") {
+          // after the profile gained a model key (or a new password) left the
+          // old, empty catalog in place, so the picker stayed empty until the
+          // app restarted. Only an unchanged profile may skip the rebuild, and
+          // the form asks for one explicitly when it knows the values changed.
+          if (!reconnect && existing && credentialsEqual(profile, known) && existingStatus !== "disposed") {
             if (existingStatus !== "connected" && existingStatus !== "connecting") {
               const retryGeneration = generations.get(existing.id);
               await existing.client.connect();
@@ -489,6 +507,9 @@ export const useConnectionStore = create<ConnectionStore>()(
               ...(builtIn ? { alias: "Clacko" } : {}),
               autoConnect: true,
             };
+            // Compare before the row is replaced: afterwards the saved entry is
+            // the new profile and a changed key would look unchanged.
+            const reconnect = !credentialsEqual(profile, existing);
             set((state) => ({
               savedConnections: state.savedConnections.some((entry) => entry.id === id)
                 ? state.savedConnections.map((entry) => entry.id === id ? profile : entry)
@@ -499,12 +520,27 @@ export const useConnectionStore = create<ConnectionStore>()(
               get().activeConnectionId === id ||
               get().connections.some((entry) => entry.id === id)
             ) {
-              await get().connectSaved(id);
+              await get().connectSaved(id, { reconnect });
               // Saving a key builds a new client, and a fresh client has no
               // model catalog yet. Fetch it now so the model bar and picker are
               // usable right away instead of after a restart.
               const { useProvidersStore } = await import("./providers-store");
               await useProvidersStore.getState().loadProviders({ force: true });
+              if (get().client?.kind === "local") {
+                // The key is usable but a session may still carry an empty or
+                // retired model. Choose the first listed one so the composer
+                // has something to send with.
+                const { useSessionStore } = await import("./session-store");
+                const session = useSessionStore.getState();
+                const entry = useProvidersStore.getState().entries.find(
+                  (candidate) => candidate.provider === session.provider,
+                );
+                const models = entry?.models ?? [];
+                if (session.agentId && models.length > 0 && !models.some((model) => model.id === session.model)) {
+                  const pick = models.find((model) => model.isDefault) ?? models[0];
+                  await session.setModel(pick.id).catch(() => {});
+                }
+              }
             }
           },
 
@@ -594,11 +630,11 @@ export const useConnectionStore = create<ConnectionStore>()(
             }
           },
 
-          connectSaved: async (id) => {
+          connectSaved: async (id, options) => {
             const selection = ++selectionGeneration;
             const profile = get().savedConnections.find((entry) => entry.id === id);
             if (!profile) throw new Error("Saved backend connection was not found");
-            const connectedId = await ensureConnection(profile);
+            const connectedId = await ensureConnection(profile, options?.reconnect === true);
             await serializeActivation(async () => {
               if (selection !== selectionGeneration) throw new Error("Connection selection was superseded by a newer selection");
               await activate(connectedId);
