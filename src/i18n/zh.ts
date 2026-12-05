@@ -227,7 +227,6 @@ export const zh: Record<MessageKey, string> = {
   "chat.mode": "模式",
   "chat.modeReadOnly": "只读",
   "chat.modeFailed": "切换模式失败",
-  "chat.modeHint": "这个会话的工作方式",
   "chat.reasoning": "思考强度",
   "chat.reasoningOff": "关闭",
   "chat.reasoningOn": "开启",

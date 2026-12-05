@@ -204,10 +204,7 @@ export function ProviderModelPickerModal({
       <View style={styles.sheet}>
           {showModePicker && sessionModes.length > 1 ? (
             <>
-              <View style={styles.modeHeader}>
-                <Text style={styles.sectionLabel}>{t("chat.mode")}</Text>
-                <Text style={styles.modeHint}>{t("chat.modeHint")}</Text>
-              </View>
+              <Text style={styles.sectionLabel}>{t("chat.mode")}</Text>
               <View style={styles.chipRow}>
                 {sessionModes.map((mode) => {
                   const active = draftMode === mode.id;
@@ -793,17 +790,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.sm,
     gap: THEME.spacing.sm,
-  },
-  modeHeader: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  modeHint: {
-    flexShrink: 1,
-    fontSize: 11,
-    color: theme.colors.textMuted,
   },
   // A quiet caption, not a second heading: the sheet title carries the weight.
   sectionLabel: {

@@ -225,7 +225,6 @@ export const en = {
   "chat.mode": "Mode",
   "chat.modeReadOnly": "Read-only",
   "chat.modeFailed": "Could not switch mode",
-  "chat.modeHint": "How this conversation works",
   "chat.reasoning": "Thinking",
   "chat.reasoningOff": "Off",
   "chat.reasoningOn": "On",
