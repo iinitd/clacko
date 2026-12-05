@@ -17,6 +17,7 @@ import {
   isSessionRestoreSuperseded,
   useSessionStore,
 } from "../stores/session-store";
+import { useEditorStore } from "../stores/editor-store";
 import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import {
   catalogItemKey,
@@ -166,6 +167,33 @@ const PendingRow = memo(function PendingRow() {
     <View style={styles.pendingRow} accessible={false}>
       <ActivityDot running color={theme.colors.activityMuted} />
       <Text style={styles.pendingLabel}>THINKING</Text>
+    </View>
+  );
+});
+
+/**
+ * A local workspace with no model key: chat cannot run. Same shape as the
+ * document page's empty state, with the one action that fixes it.
+ */
+const LocalSetupFallback = memo(function LocalSetupFallback() {
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
+  return (
+    <View style={styles.setupFallback}>
+      <Text style={styles.setupHint}>{t("content.noApiHint")}</Text>
+      <PressableRow
+        style={styles.setupPill}
+        onPress={() => {
+          hapticTap("light");
+          useEditorStore.getState().requestSettings();
+        }}
+        haptic="light"
+        scale={false}
+        accessibilityRole="button"
+        accessibilityLabel={t("content.configureModel")}
+      >
+        <Text style={styles.setupPillText}>{t("content.configureModel")}</Text>
+      </PressableRow>
     </View>
   );
 });
@@ -618,6 +646,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // The row always reports which endpoint serves the session; only a local
   // connection with several providers makes it a switcher.
   const canSwitchProvider = client?.kind === "local" && availableProviders.length > 1;
+  const localNeedsSetup = client?.kind === "local" && !localApiReady;
   const currentProviderEntry = providerModels.find((entry) => entry.provider === provider);
   const currentProviderLabel =
     currentProviderEntry?.label === "Built-in"
@@ -1373,10 +1402,16 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         }}
       />
 
-      <AgentTranscript />
-      <PendingPermissionCard />
+      {localNeedsSetup ? (
+        <LocalSetupFallback />
+      ) : (
+        <>
+          <AgentTranscript />
+          <PendingPermissionCard />
 
-      {showInput && <ChatInput />}
+          {showInput && <ChatInput />}
+        </>
+      )}
     </Wrapper>
   );
 });
@@ -1735,6 +1770,30 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   providerRowTextActive: {
     fontWeight: "600",
     color: theme.colors.text,
+  },
+  setupFallback: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 14,
+    padding: 24,
+  },
+  setupHint: {
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: "center",
+    color: theme.colors.textMuted,
+  },
+  setupPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+  },
+  setupPillText: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
   },
   reasoningChips: {
     flexDirection: "row",

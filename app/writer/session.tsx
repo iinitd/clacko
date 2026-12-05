@@ -38,7 +38,6 @@ import { SidebarPreviewSlots } from "../../src/editor/SidebarPreviewSlots";
 import { useLocalFileActions } from "../../src/editor/use-local-file-actions";
 import {
   isBuiltInLocalConnection,
-  localApiConfigured,
   useConnectionStore,
   useLocalApiReady,
 } from "../../src/stores/connection-store";
@@ -133,7 +132,6 @@ export default function WriterSessionScreen() {
   const workspaceId = useSessionStore((state) => state.workspaceId);
   const restoreGeneration = useSessionStore((state) => state._restoreGeneration);
   const preferencesHydrated = usePreferencesStore((state) => state.hasHydrated);
-  const apiReady = useLocalApiReady();
   const loadRoot = useFilesStore((state) => state.loadRoot);
   const resetFiles = useFilesStore((state) => state.reset);
   const previousConnectionStatus = useRef(connectionStatus);
@@ -209,9 +207,7 @@ export default function WriterSessionScreen() {
   useEffect(() => {
     if (!cwd || !client || !preferencesHydrated) return;
     if (normalizeWorkspaceCwd(filesCwd ?? "") !== workspaceCwd || rootLoading) return;
-    // Re-run when a key is added: the same workspace goes from the empty
-    // configuration page to its introduction.
-    const attemptKey = `${workspaceCwd}|${apiReady}`;
+    const attemptKey = workspaceCwd;
     if (autoOpenAttemptRef.current === attemptKey) return;
     autoOpenAttemptRef.current = attemptKey;
     let cancelled = false;
@@ -228,21 +224,6 @@ export default function WriterSessionScreen() {
 
     void (async () => {
       try {
-        // A local workspace without a model key cannot chat. Point at the
-        // configuration instead of opening a document as if all were well.
-        const activeSaved = useConnectionStore
-          .getState()
-          .savedConnections.find((entry) => entry.id === useConnectionStore.getState().activeConnectionId);
-        if (client.kind === "local" && !localApiConfigured(activeSaved)) {
-          useContentStore.getState().reset();
-          useEditorStore.getState().showEmptyDocument({
-            hint: translate(currentLanguage(), "content.noApiHint"),
-            action: translate(currentLanguage(), "content.configureModel"),
-            actionType: "open_settings",
-          });
-          return;
-        }
-
         const pluginContext = createPluginContext(client, cwd, workspaceId, isCurrent);
         const rememberedFile = usePreferencesStore.getState().lastDocumentByCwd[cwd];
         if (rememberedFile) {
@@ -342,7 +323,7 @@ export default function WriterSessionScreen() {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceCwd, client, filesCwd, root, rootLoading, preferencesHydrated, restoreGeneration, apiReady]);
+  }, [workspaceCwd, client, filesCwd, root, rootLoading, preferencesHydrated, restoreGeneration]);
 
   const { width: screenWidth } = useWindowDimensions();
   const isCompact = screenWidth < COMPACT_BREAKPOINT || isPhonePortraitWeb();
@@ -420,6 +401,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const [filesFolder, setFilesFolder] = useState("");
   const liveFilesCwd = useFilesStore((state) => state.cwd);
   const liveFilesRoot = useFilesStore((state) => state.root);
+  const apiReady = useLocalApiReady();
   const previewCwd = useFilesStore((state) => state.previewCwd);
   const previewRoot = useFilesStore((state) => state.previewRoot);
   const showingFilesPreview = previewRoot.length > 0 &&
@@ -790,7 +772,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               switcherControl={chatSwitcherControl}
             />
           </View>
-          {/* Same dock and same embedded composer as the document page. */}
+          {/* Same dock and same embedded composer as the document page. Hidden
+              when the local workspace has no key: the panel shows the setup page. */}
+          {localBackend && !apiReady ? null : (
           <View
             nativeID="kel-agent-composer"
             style={[
@@ -822,6 +806,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               </Pressable>
             ) : null}
           </View>
+          )}
         </View>
       </Animated.View>
 
