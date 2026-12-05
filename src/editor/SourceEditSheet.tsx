@@ -125,12 +125,14 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
-      allowSwipeDismissal={false}
+      transparent
       onRequestClose={() => {
         void requestClose();
       }}
     >
+      {/* The dim layer takes no press handler: tapping it does nothing, and
+          there is no drag gesture, so the only ways out are × and ✓. */}
+      <View style={styles.backdrop}>
       <View
         style={[styles.container, { paddingBottom: focused ? keyboardInset : 0 }]}
       >
@@ -199,13 +201,22 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
           scrollEnabled
         />
       </View>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  backdrop: {
     flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: THEME.colors.overlay,
+  },
+  container: {
+    height: "90%",
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    overflow: "hidden",
     backgroundColor: THEME.colors.background,
   },
   header: {
