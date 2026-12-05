@@ -6,8 +6,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { SPINNER_COLOR, SPINNER_MUTED, SPINNER_TRACK } from "../styles/theme";
-import { useResolvedAppearance } from "../styles/use-appearance";
+import { useTheme } from "../styles/use-appearance";
 
 /**
  * The app's loading ring: a thin circle with the top and right arcs in the
@@ -29,9 +28,10 @@ export function RingSpinner({
   strokeWidth?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const appearance = useResolvedAppearance();
-  const ringColor = color ?? (tone === "muted" ? SPINNER_MUTED[appearance] : SPINNER_COLOR[appearance]);
-  const ringTrack = trackColor ?? SPINNER_TRACK[appearance];
+  const theme = useTheme();
+  const ringColor =
+    color ?? (tone === "muted" ? theme.palette.spinner.muted : theme.palette.spinner.primary);
+  const ringTrack = trackColor ?? theme.palette.spinner.track;
   const spin = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {

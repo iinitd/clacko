@@ -1,3 +1,5 @@
+import type { ThemeName } from "../styles/themes";
+
 // The document rendering CSS shared by the web editor (injected into <head>)
 // and the native editor (embedded inside the WebView document). Keeping a
 // single source means a highlighted passage looks identical on both platforms.
@@ -487,3 +489,13 @@ export const EDITOR_DOC_DARK_CSS = `
   .tiptap .kel-empty-document { color: #85858e; }
   .tiptap .kel-media::after { background: rgba(0,0,0,0.72); color: #fff; }
 `;
+
+/**
+ * Extra document CSS per theme. A new theme must add an entry here; that is
+ * what makes the document, table and callout rules follow it instead of the
+ * system appearance.
+ */
+export const DOCUMENT_THEME_CSS: Record<ThemeName, string> = {
+  light: "",
+  dark: EDITOR_DOC_DARK_CSS,
+};

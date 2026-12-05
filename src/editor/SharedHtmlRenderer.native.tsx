@@ -106,7 +106,7 @@ export function SharedHtmlRendererNative({
   const appearance = useResolvedAppearance();
   const reader = isEbookPath(useEditorStore.getState().documentPath ?? "");
   const html = useMemo(
-    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance === "dark", reader),
+    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance, reader),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [externalContentVersion, SHARED_DOCUMENT_SHELL_VERSION, appearance, reader],
   );

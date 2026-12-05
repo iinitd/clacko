@@ -21,9 +21,9 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { STATUS_DOT_RING, THEME } from "../../src/styles/theme";
+import { THEME } from "../../src/styles/theme";
 import { HalfSheet } from "../../src/components/HalfSheet";
-import { useResolvedAppearance } from "../../src/styles/use-appearance";
+import { useTheme } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ChatInput } from "../../src/agent/ChatInput";
 import { ComposerModelBar } from "../../src/agent/ModelSwitcher";
@@ -362,7 +362,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // workspace sheet first.
   const completedSessions = useAgentActivityStore((s) => s.completedAt);
   const runningSessions = useAgentActivityStore((s) => s.running);
-  const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
+  const dotRing = useTheme().palette.statusDotRing;
   // A session that started running again is showing its breathing icon; its
   // older completion mark must not also leave the header dot on.
   const hasCompletedSession = Object.keys(completedSessions).some(

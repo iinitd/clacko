@@ -1,4 +1,5 @@
-import { EDITOR_DOC_CSS, EDITOR_DOC_DARK_CSS } from "./editor-doc-css";
+import { DOCUMENT_THEME_CSS, EDITOR_DOC_CSS } from "./editor-doc-css";
+import type { ThemeName } from "../styles/themes";
 
 // Bump when the shell's DOM/CSS changes so a hot reload replaces a WebView
 // that is still holding the previous document HTML.
@@ -650,7 +651,11 @@ const READER_SCRIPT = `
   })();
 `;
 
-export function buildSharedDocumentHtml(contentHtml: string, dark = false, reader = false): string {
+export function buildSharedDocumentHtml(
+  contentHtml: string,
+  theme: ThemeName = "light",
+  reader = false,
+): string {
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -709,7 +714,7 @@ export function buildSharedDocumentHtml(contentHtml: string, dark = false, reade
       font-weight: 500;
     }
     ${EDITOR_DOC_CSS}
-    ${dark ? EDITOR_DOC_DARK_CSS : ""}
+    ${DOCUMENT_THEME_CSS[theme]}
     ${reader ? READER_CSS : ""}
   </style>
 </head>

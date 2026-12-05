@@ -25,7 +25,7 @@ import { exportConfig, importConfig } from "./config-transfer";
 import { refreshWorkspaceDocLanguage, resetWorkspaceDoc } from "../backend/local/files";
 import { PRIVACY_URL, SUPPORT_URL } from "./about-links";
 import { PressableRow, hapticTap } from "../components/PressableRow";
-import { THEME } from "../styles/theme";
+import { THEME, THEMES, THEME_NAMES, isThemeName } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { isBuiltInLocalConnection, useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
@@ -244,9 +244,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
             <Text style={styles.rowValue}>
               {appearance === "system"
                 ? t("settings.appearanceSystem")
-                : appearance === "light"
-                  ? t("settings.appearanceLight")
-                  : t("settings.appearanceDark")}
+                : t(THEMES[isThemeName(appearance) ? appearance : "light"].labelKey)}
             </Text>
             <Icon name={appearanceOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
           </View>
@@ -255,8 +253,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           <View style={styles.dropdown}>
             {([
               ["system", t("settings.appearanceSystem")],
-              ["light", t("settings.appearanceLight")],
-              ["dark", t("settings.appearanceDark")],
+              ...THEME_NAMES.map((name) => [name, t(THEMES[name].labelKey)] as const),
             ] as const).map(([value, label]) => {
               const active = appearance === value;
               return (

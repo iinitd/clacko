@@ -11,7 +11,8 @@ import { flushFilesPreview } from "../src/stores/files-store";
 import { flushPersistedState } from "../src/stores/persist-storage";
 import { flushTranscriptCache } from "../src/stores/transcript-cache-store";
 import { openLastImportedDocument, sweepDocumentInbox } from "../src/storage/sweep-document-inbox";
-import { SELECTION_TINT, THEME } from "../src/styles/theme";
+import { SELECTION_TINT, THEMES, THEME } from "../src/styles/theme";
+import { resolveThemeName } from "../src/styles/use-appearance";
 import { setSelectionTint } from "../modules/clacko-appearance";
 
 /**
@@ -226,7 +227,10 @@ export default function RootLayout() {
     setSelectionTint(SELECTION_TINT.light, SELECTION_TINT.dark);
     const applyAppearance = (preference: "system" | "light" | "dark") => {
       try {
-        Appearance.setColorScheme(preference === "system" ? "unspecified" : preference);
+        // UIKit controls follow the base appearance, so a theme that builds on
+        // light or dark forces that; "system" leaves UIKit alone.
+        const name = resolveThemeName(preference, Appearance.getColorScheme());
+        Appearance.setColorScheme(preference === "system" ? "unspecified" : THEMES[name].mode);
       } catch {
         // Older runtimes may not expose the override.
       }

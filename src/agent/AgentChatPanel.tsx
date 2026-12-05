@@ -28,7 +28,7 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
 import { useCachedTranscript } from "../stores/transcript-cache-store";
 import { t as translate, useI18n } from "../i18n";
-import { useResolvedAppearance } from "../styles/use-appearance";
+import { useTheme } from "../styles/use-appearance";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
@@ -47,7 +47,7 @@ import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import { PressableRow, hapticTap } from "../components/PressableRow";
-import { STATUS_DOT_RING, THEME } from "../styles/theme";
+import { THEME } from "../styles/theme";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 import type { BackendAgentEntry } from "../backend";
 
@@ -197,17 +197,16 @@ const DisplayRowItem = memo(function DisplayRowItem({
 
 function AgentTranscript() {
   const { t } = useI18n();
-  const appearance = useResolvedAppearance();
-  // react-native-svg cannot resolve a DynamicColorIOS token, so the halo is
-  // built from plain rgba strings for the current appearance.
+  // react-native-svg cannot resolve a dynamic token, so the halo reads the
+  // resolved palette: the same values, without a second copy of the colours.
   // A shadow reads as a dark smudge on white; on a dark page it has to be a
   // white glow instead, or it simply disappears.
-  const glowColor = appearance === "dark" ? "#ffffff" : "#0f172a";
-  const glowStops = appearance === "dark" ? [0.07, 0.035, 0.012] : [0.17, 0.08, 0.02];
+  const theme = useTheme();
+  const glowColor = theme.palette.chat.glow;
+  const glowStops = theme.palette.chat.glowStops;
   // A little translucency lets the halo read through the button instead of
   // stopping at a hard edge.
-  const buttonFill =
-    appearance === "dark" ? "rgba(35,35,39,0.8)" : "rgba(255,255,255,0.8)";
+  const buttonFill = theme.palette.chat.sendFill;
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
@@ -579,7 +578,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const localApiReady = useLocalApiReady();
   // The unread mark sits on top of a session glyph, so it needs the same ring
   // the workspace icon uses to separate the dot from whatever it covers.
-  const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
+  const dotRing = useTheme().palette.statusDotRing;
   const opening = useWriterOpeningStore((state) => state.opening);
   const agentId = useSessionStore((state) => state.agentId);
   const hasLiveTranscript = useSessionStore(

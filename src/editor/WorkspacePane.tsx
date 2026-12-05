@@ -26,8 +26,8 @@ import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import MaskedView from "@react-native-masked-view/masked-view";
-import { FAVORITE_RAMP, STATUS_DOT_RING, THEME } from "../styles/theme";
-import { useResolvedAppearance } from "../styles/use-appearance";
+import { THEME } from "../styles/theme";
+import { useTheme } from "../styles/use-appearance";
 import { useI18n } from "../i18n";
 import { dismissKeyboard } from "../utils/dismiss-keyboard";
 
@@ -74,7 +74,7 @@ function WorkspaceGridIcon({
   // Favourited (pinned): the glyph warms to yellow with the name.
   favorite: boolean;
 }) {
-  const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
+  const dotRing = useTheme().palette.statusDotRing;
   if (running) {
     return (
       <View style={styles.rowGlyph}>
@@ -167,8 +167,8 @@ export function WorkspacePane({
   const activeCwd = normalizeWorkspaceCwd(currentCwd ?? "");
   // Also subscribe to inactive preference snapshots so pins update immediately.
   const preferences = usePreferencesStore();
-  const appearance = useResolvedAppearance();
-  const ramp = useMemo(() => rampStrips(FAVORITE_RAMP[appearance], RAMP_STEPS), [appearance]);
+  const favoriteRamp = useTheme().palette.favoriteRamp;
+  const ramp = useMemo(() => rampStrips(favoriteRamp, RAMP_STEPS), [favoriteRamp]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   // Workspace rows aggregate the catalog's per-session activity, so other agents
   // remain visible from this list without opening their conversation.

@@ -60,7 +60,11 @@ export const DEFAULT_AGENT_PROMPT =
 
 /** The default template for file comments; editable in Settings. */
 export type LanguagePreference = "system" | "en" | "zh";
-export type AppearancePreference = "system" | "light" | "dark";
+import type { ThemeName } from "../styles/themes";
+
+// "system" defers to the device; every other value is a registered theme, so
+// adding a theme extends this union automatically.
+export type AppearancePreference = "system" | ThemeName;
 export type ReadingMode = "paged" | "scroll";
 
 export const DEFAULT_COMMENT_PROMPT = `File: {filename}

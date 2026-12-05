@@ -1,13 +1,45 @@
+import { useMemo } from "react";
 import { Appearance, useColorScheme } from "react-native";
 import { usePreferencesStore } from "../stores/preferences-store";
+import { THEMES, isThemeName, type ThemeDefinition, type ThemeName } from "./themes";
 
-/** The appearance actually in effect, including the in-app override. */
-export function useResolvedAppearance(): "light" | "dark" {
+/** Resolve the preference (or the system) to a concrete theme name. */
+export function resolveThemeName(
+  preference: string,
+  system: string | null | undefined,
+): ThemeName {
+  if (preference !== "system" && isThemeName(preference)) return preference;
+  return system === "dark" ? "dark" : "light";
+}
+
+/** The theme in effect, including the in-app override. */
+export function useResolvedAppearance(): ThemeName {
   // `useColorScheme` is null until the native value arrives, which painted the
   // first frame with the light palette even on a dark device. Fall back to the
   // value the native side already knows.
   const system = useColorScheme() ?? Appearance.getColorScheme();
   const preference = usePreferencesStore((state) => state.appearance);
-  if (preference === "system") return system === "dark" ? "dark" : "light";
-  return preference;
+  return resolveThemeName(preference, system);
+}
+
+/** The full theme definition for the appearance in effect. */
+export function useTheme(): ThemeDefinition {
+  return THEMES[useResolvedAppearance()];
+}
+
+/**
+ * Build a StyleSheet (or any style object) from the resolved palette.
+ *
+ * ```ts
+ * const makeStyles = (theme: ThemeDefinition) =>
+ *   StyleSheet.create({ title: { color: theme.palette.colors.text } });
+ * const styles = useThemedStyles(makeStyles);
+ * ```
+ *
+ * This is the migration target for the static `THEME.colors` styles: a third
+ * theme can only reach them through a palette resolved at render time.
+ */
+export function useThemedStyles<T>(factory: (theme: ThemeDefinition) => T): T {
+  const theme = useTheme();
+  return useMemo(() => factory(theme), [factory, theme]);
 }

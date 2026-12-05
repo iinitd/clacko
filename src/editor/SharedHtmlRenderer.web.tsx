@@ -102,7 +102,7 @@ export function SharedHtmlRendererWeb({
 
   const appearance = useResolvedAppearance();
   const html = useMemo(
-    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance === "dark"),
+    () => buildSharedDocumentHtml(useEditorStore.getState().content, appearance),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [externalContentVersion, SHARED_DOCUMENT_SHELL_VERSION, appearance],
   );

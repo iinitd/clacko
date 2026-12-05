@@ -15,7 +15,7 @@ import { useContentStore } from "../content/content-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
 import { usePreferencesStore } from "../stores/preferences-store";
-import { useResolvedAppearance } from "../styles/use-appearance";
+import { useTheme } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
 import { DocumentToc } from "./DocumentToc";
 import { bytesToBase64 } from "./resolve-doc-images";
@@ -61,7 +61,10 @@ const PAGE_HTML = `<!DOCTYPE html>
       }
 
       var rendition = null;
-      var pendingDark = false;
+      // The reader's own colours; the host injects the current theme after
+      // load. Keeping a resolved pair here (rather than a dark flag) lets a
+      // third theme reach the book without touching this script's logic.
+      var pendingTheme = null;
       var chunks = [];
       // "paged" turns columns on a tap; "scroll" stacks chapters and scrolls.
       var MODE = __EPUB_MODE__;
@@ -140,7 +143,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
-            window.kelApplyTheme(pendingDark);
+            if (pendingTheme) window.kelApplyTheme(pendingTheme);
             warmNeighbours();
           }).catch(function (error) {
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
@@ -221,13 +224,13 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       }
 
-      window.kelApplyTheme = function (dark) {
-        pendingDark = dark;
-        document.body.style.background = dark ? "#17171a" : "#fafafa";
+      window.kelApplyTheme = function (colors) {
+        pendingTheme = colors;
+        document.body.style.background = colors.background;
         if (!rendition || !rendition.manager) return;
         try {
-          rendition.themes.override("color", dark ? "#e4e4e7" : "#18181b", true);
-          rendition.themes.override("background", dark ? "#17171a" : "#fafafa", true);
+          rendition.themes.override("color", colors.text, true);
+          rendition.themes.override("background", colors.background, true);
         } catch (error) {
           post({ type: "error", message: "theme: " + (error && error.message ? error.message : error) });
         }
@@ -349,7 +352,7 @@ export function EpubReader() {
   const path = useContentStore((state) => state.active.path);
   const cwd = useFilesStore((state) => state.cwd);
   const client = useConnectionStore((state) => state.client);
-  const dark = useResolvedAppearance() === "dark";
+  const readingTheme = useTheme().palette.epub;
   const webviewRef = useRef<WebView>(null);
   const bookRef = useRef<string | null>(null);
   const resumeRef = useRef<string | null>(null);
@@ -473,8 +476,10 @@ export function EpubReader() {
 
   useEffect(() => {
     if (!ready) return;
-    webviewRef.current?.injectJavaScript(`window.kelApplyTheme(${dark}); true;`);
-  }, [dark, ready]);
+    webviewRef.current?.injectJavaScript(
+      `window.kelApplyTheme(${JSON.stringify(readingTheme)}); true;`,
+    );
+  }, [readingTheme, ready]);
 
   const clearSelection = useCallback(() => {
     setSelection(null);
