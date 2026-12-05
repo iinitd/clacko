@@ -325,7 +325,9 @@ export function SharedHtmlRendererWeb({
   }, []);
 
   useEffect(() => {
-    if (!hideInlineCommentBar) return;
+    // In source mode the raw viewer owns the bridge (it reports its own text
+    // selection); clearing it here keeps the two from fighting.
+    if (!hideInlineCommentBar || documentView === "source") return;
     setCommentBridge({
       selectionText,
       imageRef: imageRef
@@ -343,6 +345,7 @@ export function SharedHtmlRendererWeb({
     selectionText,
     setCommentBridge,
     externalContentVersion,
+    documentView,
   ]);
 
   return (

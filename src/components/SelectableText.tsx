@@ -13,9 +13,12 @@ import { TextInput, type StyleProp, type TextStyle } from "react-native";
 export function SelectableText({
   text,
   style,
+  onSelectionChange,
 }: {
   text: string;
   style?: StyleProp<TextStyle>;
+  /** Reported on every selection change, like a TextInput's own event. */
+  onSelectionChange?: (range: { start: number; end: number }) => void;
 }) {
   const [height, setHeight] = useState(0);
   return (
@@ -24,6 +27,9 @@ export function SelectableText({
       multiline
       scrollEnabled={false}
       value={text}
+      onSelectionChange={(event) => {
+        onSelectionChange?.(event.nativeEvent.selection);
+      }}
       onContentSizeChange={(event) => {
         const next = Math.ceil(event.nativeEvent.contentSize.height);
         if (next !== height) setHeight(next);

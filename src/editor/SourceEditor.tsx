@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
+import { useAnnotationStore } from "../stores/annotation-store";
 import { Icon } from "../components/Icon";
 import { SelectableText } from "../components/SelectableText";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { SourceEditSheet } from "./SourceEditSheet";
+import type { BackendAttachment } from "../backend";
 
 /**
  * The raw file, rendered read-only. Editing lives in a separate sheet so the
@@ -21,6 +23,46 @@ export function SourceEditor() {
   const client = useConnectionStore((state) => state.client);
   const writable = typeof client?.writeTextFile === "function";
   const [editing, setEditing] = useState(false);
+  // Text selected in the source, bridged to the page's comment bar exactly as a
+  // passage selected in the rendered document is.
+  const [selection, setSelection] = useState<string | null>(null);
+  const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
+  const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
+  const sendComment = useAnnotationStore((state) => state.sendComment);
+
+  const send = useCallback(
+    async (comment: string, attachments?: BackendAttachment[]) => {
+      const selected = selection?.trim();
+      if (selected) {
+        setSelection(null);
+        await polishAnnotation(
+          {
+            id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            from: 0,
+            to: 0,
+            highlightedText: selection ?? selected,
+            blockIds: [],
+            comment: comment.trim(),
+            status: "pending",
+          },
+          attachments,
+        );
+        return;
+      }
+      await sendComment(comment.trim(), null, attachments);
+    },
+    [polishAnnotation, selection, sendComment],
+  );
+
+  useEffect(() => {
+    setCommentBridge({
+      selectionText: selection,
+      imageRef: null,
+      onSend: send,
+      onClearSelection: selection ? () => setSelection(null) : undefined,
+    });
+    return () => setCommentBridge(null);
+  }, [selection, send, setCommentBridge]);
 
   if (!path || sourceText === null) return null;
 
@@ -53,7 +95,14 @@ export function SourceEditor() {
       >
         {/* A real text view, not <Text selectable>: on iOS the latter only
             offers a whole-block Copy, with no range selection or handles. */}
-        <SelectableText text={sourceText} style={[styles.code, { fontFamily: MONO }]} />
+        <SelectableText
+          text={sourceText}
+          style={[styles.code, { fontFamily: MONO }]}
+          onSelectionChange={({ start, end }) => {
+            const selected = end > start ? sourceText.slice(start, end) : "";
+            setSelection(selected.trim() ? selected : null);
+          }}
+        />
       </ScrollView>
       <SourceEditSheet visible={editing} onClose={() => setEditing(false)} />
     </View>
