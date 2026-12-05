@@ -987,10 +987,18 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  // The key number is a group marker, not another field label: a small chip
+  // lifts it above the preset/format/url labels under it.
   providerTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
-    color: theme.colors.textMuted,
+    color: theme.colors.text,
+    alignSelf: "flex-start",
+    backgroundColor: theme.colors.surface,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    overflow: "hidden",
   },
   providerBaseUrl: {
     fontSize: 13,
