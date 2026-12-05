@@ -711,6 +711,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 onClearSelection={commentBridge?.onClearSelection}
                 secondaryAction={commentBridge?.secondaryAction}
               />
+              {/* Same bar as the chat composer: the comment goes to the same
+                  session, so the model and thinking choice belongs here too,
+                  and the two docks stay the same height. */}
+              <ComposerModelBar />
               <DisabledComposerHint hint={disabledHint} />
               {tocOpen ? (
                 <Pressable
