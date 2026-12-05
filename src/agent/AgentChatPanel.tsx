@@ -1217,14 +1217,18 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                   }}
                 >
                   <Text style={styles.switcherModelLabel}>{t("model.provider")}</Text>
-                  <View style={styles.infoNamePill}>
-                    <Text style={styles.infoNameText} numberOfLines={1}>
+                  {canSwitchProvider ? (
+                    <View style={styles.infoNamePill}>
+                      <Text style={styles.infoNameText} numberOfLines={1}>
+                        {currentProviderLabel}
+                      </Text>
+                      <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
+                    </View>
+                  ) : (
+                    <Text style={[styles.reasoningUnsupported, styles.providerValue]} numberOfLines={1}>
                       {currentProviderLabel}
                     </Text>
-                    {canSwitchProvider ? (
-                      <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
-                    ) : null}
-                  </View>
+                  )}
                 </TouchableOpacity>
                 {providerOpen ? (
                   <View style={styles.providerList}>
@@ -1706,6 +1710,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   reasoningUnsupported: {
     fontSize: 13,
     color: theme.colors.textMuted,
+  },
+  providerValue: {
+    flexShrink: 1,
+    textAlign: "right",
   },
   providerList: {
     marginTop: 2,
