@@ -36,6 +36,7 @@ export type IconName =
   | "list"
   | "sliders"
   | "more"
+  | "cpu"
   | "rows"
   | "archive"
   | "user";
@@ -204,6 +205,20 @@ export function Icon({
           <Rect x="3" y="4.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
           <Rect x="3" y="10.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
           <Rect x="3" y="16.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
+        </>
+      ) : null}
+      {name === "cpu" ? (
+        <>
+          <Rect x="4" y="4" width="16" height="16" rx="2" {...common} />
+          <Rect x="9" y="9" width="6" height="6" rx="1" {...common} />
+          <Line x1="9" y1="1.5" x2="9" y2="4" {...common} />
+          <Line x1="15" y1="1.5" x2="15" y2="4" {...common} />
+          <Line x1="9" y1="20" x2="9" y2="22.5" {...common} />
+          <Line x1="15" y1="20" x2="15" y2="22.5" {...common} />
+          <Line x1="1.5" y1="9" x2="4" y2="9" {...common} />
+          <Line x1="1.5" y1="15" x2="4" y2="15" {...common} />
+          <Line x1="20" y1="9" x2="22.5" y2="9" {...common} />
+          <Line x1="20" y1="15" x2="22.5" y2="15" {...common} />
         </>
       ) : null}
       {name === "more" ? (

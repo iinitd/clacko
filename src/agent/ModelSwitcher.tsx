@@ -260,12 +260,18 @@ export function ProviderModelPickerModal({
                 <TouchableOpacity
                   key={candidate.id}
                   style={[styles.modelRow, active && styles.modelRowActive]}
+                  activeOpacity={0.6}
                   disabled={busy}
                   onPress={() => {
                     hapticTap("selection");
                     setDraftModel(candidate.id);
                   }}
                 >
+                  <Icon
+                    name="cpu"
+                    size={16}
+                    color={active ? theme.colors.textSecondary : theme.colors.textMuted}
+                  />
                   <View style={styles.modelRowBody}>
                     <Text style={[styles.modelLabel, active && styles.modelLabelActive]}>
                       {candidate.label || candidate.id}
@@ -864,12 +870,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     minWidth: 0,
     gap: 2,
   },
+  // Unselected names step back; the check and the darker name mark the choice.
   modelLabel: {
     fontSize: 15,
-    color: theme.colors.text,
+    color: theme.colors.textSecondary,
   },
   modelLabelActive: {
     fontWeight: "600",
+    color: theme.colors.text,
   },
   modelDesc: {
     fontSize: 12,
