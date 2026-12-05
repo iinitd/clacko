@@ -17,7 +17,7 @@ import { useSessionStore } from "../stores/session-store";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { localProviderPreset } from "../backend/local/presets";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
-import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore, workspaceWeeklyOpens, workspaceWeeklyTurns } from "../stores/preferences-store";
+import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore } from "../stores/preferences-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { groupDirectoryWorkspaces, type DirectoryWorkspace } from "./directory-workspaces";
 import { AddWorkspacePane } from "./AddWorkspacePane";
@@ -26,7 +26,7 @@ import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import MaskedView from "@react-native-masked-view/masked-view";
-import { FREQUENT_RAMP, STATUS_DOT_RING, THEME } from "../styles/theme";
+import { FAVORITE_RAMP, STATUS_DOT_RING, THEME } from "../styles/theme";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { useI18n } from "../i18n";
 import { dismissKeyboard } from "../utils/dismiss-keyboard";
@@ -66,13 +66,13 @@ function WorkspaceGridIcon({
   running,
   active,
   completed,
-  frequent,
+  favorite,
 }: {
   running: boolean;
   active: boolean;
   completed: boolean;
-  // Opened more than five times in the past week: the glyph warms to yellow.
-  frequent: boolean;
+  // Favourited (pinned): the glyph warms to yellow with the name.
+  favorite: boolean;
 }) {
   const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
   if (running) {
@@ -89,8 +89,8 @@ function WorkspaceGridIcon({
         name="grid"
         size={16}
         color={
-          frequent
-            ? THEME.colors.frequent
+          favorite
+            ? THEME.colors.favorite
             : active
               ? THEME.colors.text
               : THEME.colors.textSecondary
@@ -166,7 +166,7 @@ export function WorkspacePane({
   // Also subscribe to inactive preference snapshots so pins update immediately.
   const preferences = usePreferencesStore();
   const appearance = useResolvedAppearance();
-  const ramp = useMemo(() => rampStrips(FREQUENT_RAMP[appearance], RAMP_STEPS), [appearance]);
+  const ramp = useMemo(() => rampStrips(FAVORITE_RAMP[appearance], RAMP_STEPS), [appearance]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   // Workspace rows aggregate the catalog's per-session activity, so other agents
   // remain visible from this list without opening their conversation.
@@ -376,12 +376,8 @@ export function WorkspacePane({
       Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
-    // Only a workspace in the user's routine gets the warm ramp: opened more
-    // than five times this week, or talked in for more than ten turns. Being
-    // open right now is not by itself proof of habit, so the selected row keeps
-    // the neutral treatment unless it already qualifies.
-    const frequent =
-      workspaceWeeklyOpens(recent) > 5 || workspaceWeeklyTurns(recent) > 10;
+    // Favouriting a workspace paints it with the warm ramp; the star and the
+    // name then agree instead of using two different yellows.
     return (
       <View key={key}>
         <PressableRow
@@ -395,7 +391,7 @@ export function WorkspacePane({
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
           <View style={styles.rowInner}>
-            {frequent ? (
+            {pinned ? (
               <>
                 {/* The glyph stays outside the mask: painted in the ramp's first
                     stop it joins the name seamlessly, and the status dot keeps
@@ -405,15 +401,15 @@ export function WorkspacePane({
                     running={workspaceRunning || busyKey === key}
                     active={active}
                     completed={workspaceCompleted}
-                    frequent
+                    favorite
                   />
                 </View>
                 <MaskedView
-                  style={styles.frequentMasked}
+                  style={styles.favoriteMasked}
                   maskElement={
-                    <View style={styles.frequentMask}>
+                    <View style={styles.favoriteMask}>
                       <Text
-                        style={[styles.rowTitle, active && styles.rowTitleActive, styles.rowTitleFrequent]}
+                        style={[styles.rowTitle, active && styles.rowTitleActive, styles.rowTitleFavorite]}
                         numberOfLines={1}
                         ellipsizeMode="head"
                       >
@@ -422,9 +418,9 @@ export function WorkspacePane({
                     </View>
                   }
                 >
-                  <View style={styles.frequentRamp}>
+                  <View style={styles.favoriteRamp}>
                     {ramp.map((color, index) => (
-                      <View key={index} style={[styles.frequentStrip, { backgroundColor: color }]} />
+                      <View key={index} style={[styles.favoriteStrip, { backgroundColor: color }]} />
                     ))}
                   </View>
                 </MaskedView>
@@ -436,7 +432,7 @@ export function WorkspacePane({
                     running={workspaceRunning || busyKey === key}
                     active={active}
                     completed={workspaceCompleted}
-                    frequent={false}
+                    favorite={false}
                   />
                 </View>
                 <View style={styles.rowBody}>
@@ -953,26 +949,26 @@ const styles = StyleSheet.create({
   },
   // Masked rows take the gradient; this is also the colour shown where the
   // mask cannot render (web).
-  rowTitleFrequent: {
-    color: THEME.colors.frequent,
+  rowTitleFavorite: {
+    color: THEME.colors.favorite,
   },
   // An explicit height keeps the mask from collapsing to zero when the row's
   // height comes from `minHeight` rather than its contents.
-  frequentMasked: {
+  favoriteMasked: {
     flex: 1,
     height: 22,
     justifyContent: "center",
   },
-  frequentMask: {
+  favoriteMask: {
     flex: 1,
     minWidth: 0,
     justifyContent: "center",
   },
-  frequentRamp: {
+  favoriteRamp: {
     flex: 1,
     flexDirection: "row",
   },
-  frequentStrip: {
+  favoriteStrip: {
     flex: 1,
   },
   pinButton: {

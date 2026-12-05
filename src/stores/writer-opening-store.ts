@@ -78,11 +78,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
         preferences.setLastModel(session.model);
         if (previousConnectionId !== target.connectionId || normalizeWorkspaceCwd(previousCwd ?? "") !== normalizeWorkspaceCwd(session.cwd)) {
           preferences.addRecentWorkspace({ id: session.workspaceId, cwd: session.cwd,
-            label: target.label || directoryLabel(session.cwd) },
-            // Only an actual switch proves the user chose this workspace now.
-            // A launch restore (no previous cwd) must not keep marking the
-            // workspace that happened to be open when the app reloaded.
-            { countOpen: Boolean(previousCwd) });
+            label: target.label || directoryLabel(session.cwd) });
         }
         return true;
       };
