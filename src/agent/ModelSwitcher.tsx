@@ -370,16 +370,6 @@ export function ProviderModelPickerModal({
           {applyOnSelect ? null : (
           <View style={styles.dialogActions}>
             <TouchableOpacity
-              style={styles.cancelButton}
-              disabled={busy}
-              onPress={() => {
-                hapticTap("light");
-                onCancel();
-              }}
-            >
-              <Text style={styles.cancelButtonText}>{t("common.cancel")}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
               style={[styles.confirmButton, !canConfirm && styles.confirmButtonDisabled]}
               disabled={!canConfirm}
               onPress={() => {
@@ -674,6 +664,7 @@ export function ModelSwitcher() {
         initialProvider={provider}
         initialModel={model}
         allowProviderChange={localBackend}
+        applyOnSelect
         title={t("chat.changeModel")}
         confirmLabel={t("chat.apply")}
         cwd={cwd}
@@ -914,18 +905,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     gap: THEME.spacing.sm,
   },
-  cancelButton: {
-    minHeight: 36,
-    justifyContent: "center",
-    paddingHorizontal: THEME.spacing.md,
-  },
-  cancelButtonText: {
-    fontSize: 15,
-    color: theme.colors.textSecondary,
-  },
+  // The only action in this sheet: create the conversation.
   confirmButton: {
-    minWidth: 82,
-    minHeight: 36,
+    flex: 1,
+    minHeight: 40,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: THEME.spacing.lg,
