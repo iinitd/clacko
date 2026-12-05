@@ -35,6 +35,10 @@ type Transport =
   | "opencode-pair";
 
 // The backend is the tab above, so the cards only name the transport.
+// Tavily web search is wired end to end but stays out of the form until the
+// feature is ready to show.
+const SHOW_SEARCH_KEY: boolean = false;
+
 const TRANSPORT_TITLE_KEYS = {
   "paseo-direct": "connection.direct",
   "paseo-relay": "connection.relay",
@@ -600,18 +604,22 @@ export function ConnectionForm({
               {hasUsableKey ? t("connection.localKeysHint") : t("connection.localKeysEmptyHint")}
             </Text>
 
-            <Text style={styles.label}>{t("connection.searchKey")}</Text>
-            <TextInput
-              style={styles.input}
-              value={localSearchApiKey}
-              onChangeText={setLocalSearchApiKey}
-              editable={!isBusy}
-              placeholder="tvly-..."
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-            />
-            <Text style={styles.hint}>{t("connection.searchKeyHint")}</Text>
+            {SHOW_SEARCH_KEY ? (
+              <>
+                <Text style={styles.label}>{t("connection.searchKey")}</Text>
+                <TextInput
+                  style={styles.input}
+                  value={localSearchApiKey}
+                  onChangeText={setLocalSearchApiKey}
+                  editable={!isBusy}
+                  placeholder="tvly-..."
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry
+                />
+                <Text style={styles.hint}>{t("connection.searchKeyHint")}</Text>
+              </>
+            ) : null}
 
             <TouchableOpacity
               style={[styles.button, isBusy && styles.buttonDisabled]}
