@@ -153,20 +153,12 @@ export function ProviderModelPickerModal({
   return (
     <Modal
       visible={visible}
-      transparent
       animationType="slide"
+      presentationStyle="pageSheet"
+      allowSwipeDismissal
       onRequestClose={() => !busy && onCancel()}
     >
-      <TouchableOpacity
-        style={styles.backdrop}
-        activeOpacity={1}
-        onPress={() => {
-          if (busy) return;
-          hapticTap("light");
-          onCancel();
-        }}
-      >
-        <TouchableOpacity activeOpacity={1} style={styles.sheet}>
+      <View style={styles.sheet}>
           <View style={styles.sheetHeader}>
             <Text style={styles.dialogTitle}>{title}</Text>
             <TouchableOpacity
@@ -342,8 +334,7 @@ export function ProviderModelPickerModal({
               )}
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
-      </TouchableOpacity>
+      </View>
     </Modal>
   );
 }
@@ -676,19 +667,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 12,
     color: theme.colors.textMuted,
   },
-  backdrop: {
-    flex: 1,
-    backgroundColor: theme.colors.overlay,
-    justifyContent: "flex-end",
-    alignItems: "stretch",
-  },
   sheet: {
-    width: "100%",
-    height: "72%",
+    flex: 1,
     backgroundColor: theme.colors.background,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    overflow: "hidden",
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.lg,
     paddingBottom: THEME.spacing.lg,
