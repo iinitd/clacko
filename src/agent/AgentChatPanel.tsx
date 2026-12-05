@@ -1023,6 +1023,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             {/* The title is the way to another session; the details live on the
                 right, mirroring the document header. */}
             <View style={styles.mobileHeaderSide} />
+            {localNeedsSetup ? (
+              // Without a key the pane is a setup page: there is no session to
+              // switch to and nothing to configure, so the title is a label.
+              <View style={styles.mobileHeaderCenter}>
+                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
+                  {sessionTitle}
+                </Text>
+              </View>
+            ) : (
             <TouchableOpacity
               style={styles.mobileHeaderCenter}
               activeOpacity={0.6}
@@ -1053,6 +1062,10 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 </View>
               </View>
             </TouchableOpacity>
+            )}
+            {localNeedsSetup ? (
+              <View style={styles.mobileHeaderSide} />
+            ) : (
             <TouchableOpacity
               style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
               activeOpacity={0.6}
@@ -1070,6 +1083,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 <Icon name="more" size={18} color={theme.colors.textMuted} />
               </View>
             </TouchableOpacity>
+            )}
           </View>
         </>
       ) : null}
