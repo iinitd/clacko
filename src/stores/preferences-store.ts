@@ -213,7 +213,9 @@ export const usePreferencesStore = create<PreferencesStore>()(
     (set, get) => ({
       language: "system",
       setLanguage: (language) => set({ language }),
-      appearance: "system",
+      // New installs start on dark; the stored value wins for anyone who
+      // already chose an appearance, and "system" stays available in Settings.
+      appearance: "dark",
       setAppearance: (appearance) => set({ appearance }),
       readingMode: "scroll",
       setReadingMode: (readingMode) => set({ readingMode }),
