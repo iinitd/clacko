@@ -436,7 +436,10 @@ export function ConnectionForm({
 
             <Text style={styles.label}>{t("connection.localKeys")}</Text>
             {providerKeys.map((provider, index) => (
-              <View key={index} style={styles.providerBlock}>
+              <View
+                key={index}
+                style={[styles.providerBlock, index > 0 && styles.providerBlockDivider]}
+              >
                 <View style={styles.providerHeader}>
                   <Text style={styles.providerTitle}>{t("connection.key", { index: index + 1 })}</Text>
                   <View style={styles.providerHeaderRight}>
@@ -448,7 +451,7 @@ export function ConnectionForm({
                         next[index] = { ...next[index], enabled };
                         setLocalProviders(next);
                       }}
-                      trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+                      trackColor={{ true: theme.colors.success, false: theme.colors.border }}
                       thumbColor={theme.colors.onPrimary}
                       style={styles.providerSwitch}
                       accessibilityLabel={t("connection.enableKey", { index: index + 1 })}
@@ -961,20 +964,23 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.background,
   },
+  // A light fill instead of a black slab: the selected format should read as
+  // chosen, not as the heaviest thing on the page.
   formatChipActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   formatChipPressed: { opacity: 0.8 },
   formatChipText: { fontSize: 13, color: theme.colors.textSecondary },
-  formatChipTextActive: { color: theme.colors.onPrimary, fontWeight: "600" },
+  formatChipTextActive: { color: theme.colors.text, fontWeight: "600" },
+  // Flat groups inside the card: a rule between keys, no card inside a card.
   providerBlock: {
     gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
+  },
+  providerBlockDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.borderSoft,
+    paddingTop: 14,
   },
   providerHeader: {
     flexDirection: "row",
