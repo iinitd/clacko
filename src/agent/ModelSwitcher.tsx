@@ -479,6 +479,7 @@ export function ComposerModelBar() {
         <TouchableOpacity
           style={styles.barModel}
           activeOpacity={0.7}
+          hitSlop={6}
           onPress={() => {
             hapticTap("light");
             setError(null);
@@ -704,18 +705,15 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontWeight: "600",
     color: theme.colors.textSecondary,
   },
+  // A caption for the input, not a second input: no fill, no border, so the
+  // composer keeps the visual weight.
   barModel: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     flexShrink: 0,
     maxWidth: "70%",
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.backgroundSecondary,
+    paddingVertical: 1,
   },
   barModelText: {
     flexShrink: 1,
