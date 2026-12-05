@@ -3,6 +3,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
 import { Icon } from "../components/Icon";
+import { SelectableText } from "../components/SelectableText";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
@@ -50,9 +51,9 @@ export function SourceEditor() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        <Text selectable style={[styles.code, { fontFamily: MONO }]}>
-          {sourceText}
-        </Text>
+        {/* A real text view, not <Text selectable>: on iOS the latter only
+            offers a whole-block Copy, with no range selection or handles. */}
+        <SelectableText text={sourceText} style={[styles.code, { fontFamily: MONO }]} />
       </ScrollView>
       <SourceEditSheet visible={editing} onClose={() => setEditing(false)} />
     </View>
