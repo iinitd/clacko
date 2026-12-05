@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppState, Appearance, StyleSheet, Platform } from "react-native";
-import { usePreferencesStore } from "../src/stores/preferences-store";
+import { usePreferencesStore, type AppearancePreference } from "../src/stores/preferences-store";
 import { flushCatalogCache } from "../src/stores/backend-catalog-store";
 import { flushDocumentCache } from "../src/stores/document-cache-store";
 import { flushFilesPreview } from "../src/stores/files-store";
@@ -225,7 +225,7 @@ export default function RootLayout() {
     // Text selection, carets and controls are drawn by UIKit and follow the
     // window tint, not any React style.
     setSelectionTint(SELECTION_TINT.light, SELECTION_TINT.dark);
-    const applyAppearance = (preference: "system" | "light" | "dark") => {
+    const applyAppearance = (preference: AppearancePreference) => {
       try {
         // UIKit controls follow the base appearance, so a theme that builds on
         // light or dark forces that; "system" leaves UIKit alone.
