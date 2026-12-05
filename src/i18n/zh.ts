@@ -113,7 +113,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.importHint": "粘贴导出的配置 JSON。",
   "settings.importPlaceholder": "粘贴配置 JSON…",
 
-  "workspace.connections": "连接",
+  "workspace.manageConnections": "管理连接",
   "workspace.addConnection": "新建连接",
   "workspace.empty": "还没有工作区",
   "workspace.emptyHint": "连接一个后端，或添加一个文件夹开始。",

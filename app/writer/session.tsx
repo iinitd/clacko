@@ -608,11 +608,13 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
   const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
-  const navTitle = editingConnectionId || pickingConnection
+  const navTitle = editingConnectionId
     ? t("workspace.editConnection")
     : addConnectionOpen
       ? t("workspace.addConnection")
-      : t("common.workspace");
+      : pickingConnection
+        ? t("workspace.manageConnections")
+        : t("common.workspace");
 
 
   return (
@@ -800,11 +802,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                       setEditingConnectionId(null);
                       return;
                     }
-                    if (pickingConnection) {
-                      setPickingConnection(false);
+                    if (addConnectionOpen) {
+                      setAddConnectionOpen(false);
                       return;
                     }
-                    setAddConnectionOpen(false);
+                    setPickingConnection(false);
                   }}
                   haptic="light"
                   accessibilityLabel={t("workspace.backToWorkspaces")}
@@ -839,12 +841,42 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                       onSaved={() => setEditingConnectionId(null)}
                     />
                   </ScrollView>
+                ) : addConnectionOpen ? (
+                  <ScrollView
+                    style={styles.sheetScroll}
+                    contentContainerStyle={styles.connectionFormContent}
+                    keyboardShouldPersistTaps="handled"
+                    automaticallyAdjustKeyboardInsets
+                  >
+                    <ConnectionForm
+                      onConnected={() => {
+                        setAddConnectionOpen(false);
+                        setPickingConnection(false);
+                        closeWorkspaces();
+                      }}
+                    />
+                  </ScrollView>
                 ) : pickingConnection ? (
                   <ScrollView
                     style={styles.sheetScroll}
                     contentContainerStyle={styles.connectionPickerContent}
                     keyboardShouldPersistTaps="handled"
                   >
+                    <PressableRow
+                      style={styles.connectionPickerRow}
+                      haptic="light"
+                      scale={false}
+                      onPress={() => setAddConnectionOpen(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("workspace.addConnection")}
+                    >
+                      <View style={styles.connectionPickerBody}>
+                        <Text style={styles.connectionPickerName} numberOfLines={1}>
+                          {t("workspace.addConnection")}
+                        </Text>
+                      </View>
+                      <Icon name="plus" size={16} color={THEME.colors.textMuted} />
+                    </PressableRow>
                     {savedConnections.map((entry) => {
                       const name = isBuiltInLocalConnection(entry)
                         ? "Clacko"
@@ -882,20 +914,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                         </PressableRow>
                       );
                     })}
-                  </ScrollView>
-                ) : addConnectionOpen ? (
-                  <ScrollView
-                    style={styles.sheetScroll}
-                    contentContainerStyle={styles.connectionFormContent}
-                    keyboardShouldPersistTaps="handled"
-                    automaticallyAdjustKeyboardInsets
-                  >
-                    <ConnectionForm
-                      onConnected={() => {
-                        setAddConnectionOpen(false);
-                        closeWorkspaces();
-                      }}
-                    />
                   </ScrollView>
                 ) : null
               ) : (

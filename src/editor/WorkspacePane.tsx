@@ -186,9 +186,6 @@ export function WorkspacePane({
     boundaryLabel?: string | null;
   } | null>(null);
   const [newWorkspaceVisible, setNewWorkspaceVisible] = useState(false);
-  // One "Connections" control: the same pill adds a connection or edits an
-  // existing one, instead of a second edit row at the bottom of the list.
-  const [connectionMenuOpen, setConnectionMenuOpen] = useState(false);
   const operationInFlight = useRef(false);
   const operationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -492,21 +489,19 @@ export function WorkspacePane({
               style={styles.addPill}
               onPress={() => {
                 hapticTap("light");
-                setConnectionMenuOpen((open) => !open);
+                if (onChooseConnection) {
+                  onChooseConnection();
+                  return;
+                }
+                if (activeConnectionId) onEditConnection?.(activeConnectionId);
               }}
               haptic="light"
               scale={false}
               accessibilityRole="button"
-              accessibilityLabel={t("workspace.connections")}
-              accessibilityState={{ expanded: connectionMenuOpen }}
+              accessibilityLabel={t("workspace.manageConnections")}
             >
               <Icon name="sliders" size={12} color={THEME.colors.textSecondary} />
-              <Text style={styles.addPillText}>{t("workspace.connections")}</Text>
-              <Icon
-                name={connectionMenuOpen ? "chevron-up" : "chevron-down"}
-                size={12}
-                color={THEME.colors.textMuted}
-              />
+              <Text style={styles.addPillText}>{t("workspace.manageConnections")}</Text>
             </PressableRow>
           ) : (
             <PressableRow
@@ -524,45 +519,6 @@ export function WorkspacePane({
               <Text style={styles.addPillText}>{t("workspace.addConnection")}</Text>
             </PressableRow>
           )}
-        </View>
-      ) : null}
-      {connectionMenuOpen ? (
-        <View style={styles.connectionMenu}>
-          <PressableRow
-            style={styles.connectionMenuRow}
-            onPress={() => {
-              hapticTap("light");
-              setConnectionMenuOpen(false);
-              onAddConnection?.();
-            }}
-            haptic="light"
-            scale={false}
-            accessibilityRole="button"
-            accessibilityLabel={t("workspace.addConnection")}
-          >
-            <Icon name="plus" size={14} color={THEME.colors.textSecondary} />
-            <Text style={styles.connectionMenuText}>{t("workspace.addConnection")}</Text>
-          </PressableRow>
-          <View style={styles.connectionMenuDivider} />
-          <PressableRow
-            style={styles.connectionMenuRow}
-            onPress={() => {
-              hapticTap("light");
-              setConnectionMenuOpen(false);
-              if (onChooseConnection) {
-                onChooseConnection();
-                return;
-              }
-              if (activeConnectionId) onEditConnection?.(activeConnectionId);
-            }}
-            haptic="light"
-            scale={false}
-            accessibilityRole="button"
-            accessibilityLabel={t("workspace.editConnection")}
-          >
-            <Icon name="settings" size={14} color={THEME.colors.textSecondary} />
-            <Text style={styles.connectionMenuText}>{t("workspace.editConnection")}</Text>
-          </PressableRow>
         </View>
       ) : null}
       {loading && entries.length === 0 ? (
@@ -1192,32 +1148,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "500",
     color: THEME.colors.textSecondary,
-  },
-  // A small card under the toolbar: add, or pick an existing connection.
-  connectionMenu: {
-    marginHorizontal: THEME.spacing.xl,
-    marginBottom: THEME.spacing.xs,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
-    overflow: "hidden",
-  },
-  connectionMenuRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: THEME.spacing.md,
-    paddingVertical: 11,
-  },
-  connectionMenuText: {
-    fontSize: 14,
-    color: THEME.colors.text,
-  },
-  connectionMenuDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: THEME.spacing.md,
-    backgroundColor: THEME.colors.borderSoft,
   },
   emptyState: {
     flex: 1,
