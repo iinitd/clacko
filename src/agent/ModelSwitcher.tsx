@@ -705,15 +705,20 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontWeight: "600",
     color: theme.colors.textSecondary,
   },
-  // A caption for the input, not a second input: no fill, no border, so the
-  // composer keeps the visual weight.
+  // A quiet chip: it needs an edge to read as tappable, but a hairline and the
+  // faintest fill keep it below the composer's weight.
   barModel: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     flexShrink: 0,
     maxWidth: "70%",
-    paddingVertical: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   barModelText: {
     flexShrink: 1,
