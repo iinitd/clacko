@@ -93,12 +93,12 @@ export function DocumentToc({
           }}
           accessibilityRole="button"
           accessibilityLabel={
-            documentView === "source" ? t("editor.previewDocument") : t("editor.editSource")
+            documentView === "source" ? t("editor.showPreview") : t("editor.closePreview")
           }
           accessibilityState={{ selected: documentView === "source" }}
         >
           <Icon
-            name={documentView === "source" ? "eye" : "edit"}
+            name={documentView === "source" ? "eye" : "eye-off"}
             size={18}
             color={THEME.colors.textMuted}
           />

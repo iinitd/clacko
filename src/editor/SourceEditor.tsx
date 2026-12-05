@@ -1,188 +1,69 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
-import { readWorkspaceTextFile, useFilesStore } from "../stores/files-store";
+import { Icon } from "../components/Icon";
 import { hapticTap } from "../components/PressableRow";
-import { showToast } from "../components/Toast";
-import { useKeyboardInset } from "../hooks/use-keyboard-inset";
 import { THEME } from "../styles/theme";
-import { useI18n, type MessageKey } from "../i18n";
-
-type Translator = (key: MessageKey, params?: Record<string, string | number>) => string;
-
-function confirmOverwrite(t: Translator): Promise<boolean> {
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    return Promise.resolve(window.confirm(t("editor.conflictBody")));
-  }
-  return new Promise((resolve) => {
-    Alert.alert(
-      t("editor.conflictTitle"),
-      t("editor.conflictBody"),
-      [
-        { text: t("common.cancel"), style: "cancel", onPress: () => resolve(false) },
-        { text: t("editor.overwrite"), style: "destructive", onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    );
-  });
-}
+import { useI18n } from "../i18n";
+import { SourceEditSheet } from "./SourceEditSheet";
 
 /**
- * The raw file, in place of the rendered page. Edits are held as a draft so a
- * save can compare against what was read: if the agent touched the file while
- * it was open, the reader is asked before their version replaces it.
+ * The raw file, rendered read-only. Editing lives in a separate sheet so the
+ * reading view never turns into a text field by accident: the reader opts in
+ * with the Edit button, and leaving the sheet with unsaved changes asks first.
  */
 export function SourceEditor() {
   const { t } = useI18n();
   const path = useEditorStore((state) => state.documentPath);
   const sourceText = useEditorStore((state) => state.sourceText);
-  const draft = useEditorStore((state) => state.sourceDraft);
-  const setSourceDraft = useEditorStore((state) => state.setSourceDraft);
-  const setSourceText = useEditorStore((state) => state.setSourceText);
   const client = useConnectionStore((state) => state.client);
-  const cwd = useFilesStore((state) => state.cwd);
   const writable = typeof client?.writeTextFile === "function";
-  const keyboardInset = useKeyboardInset();
-  const [focused, setFocused] = useState(false);
-  const [saving, setSaving] = useState(false);
-  // A multiline input that mounts with a long value can put the caret at the
-  // end, which leaves the view scrolled past the file: the last line sits at
-  // the top and the rest is blank. Anchor each document at its first line; the
-  // controlled selection is dropped on the first real interaction.
-  const [anchor, setAnchor] = useState<{ start: number; end: number } | null>(null);
-
-  useEffect(() => {
-    setAnchor({ start: 0, end: 0 });
-  }, [path]);
-
-  const value = draft ?? sourceText ?? "";
-  const dirty = draft !== null && draft !== sourceText;
-  const fontFamily = useMemo(
-    () =>
-      Platform.select({
-        ios: "Menlo",
-        android: "monospace",
-        default: "ui-monospace, SFMono-Regular, Menlo, monospace",
-      }),
-    [],
-  );
-
-  async function save() {
-    const activeClient = useConnectionStore.getState().client;
-    const workspace = useFilesStore.getState().cwd;
-    const store = useEditorStore.getState();
-    if (!activeClient?.writeTextFile || !workspace || !store.documentPath) return;
-    if (store.sourceDraft === null) return;
-    const targetPath = store.documentPath;
-    const text = store.sourceDraft;
-    setSaving(true);
-    try {
-      const onDisk = await readWorkspaceTextFile(workspace, targetPath).catch(() => null);
-      if (onDisk !== null && onDisk !== store.sourceText) {
-        const overwrite = await confirmOverwrite(t);
-        if (!overwrite) return;
-      }
-      await activeClient.writeTextFile(workspace, targetPath, text);
-      const latest = useEditorStore.getState();
-      if (latest.documentPath === targetPath) {
-        latest.setSourceText(text);
-        latest.setSourceDraft(null);
-      }
-      hapticTap("selection");
-      showToast(t("editor.savedToast"));
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : t("editor.saveFailed"));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const [editing, setEditing] = useState(false);
 
   if (!path || sourceText === null) return null;
 
   return (
-    <View
-      style={[
-        styles.container,
-        { paddingBottom: focused ? keyboardInset : 0 },
-      ]}
-    >
+    <View style={styles.container}>
       <View style={styles.toolbar}>
         <Text style={styles.status} numberOfLines={1}>
-          {!writable
-            ? t("editor.sourceReadOnly")
-            : dirty
-              ? t("editor.unsaved")
-              : t("editor.saved")}
+          {writable ? t("editor.sourceMode") : t("editor.sourceReadOnly")}
         </Text>
         {writable ? (
-          <View style={styles.actions}>
-            {dirty ? (
-              <Pressable
-                onPress={() => setSourceDraft(null)}
-                disabled={saving}
-                hitSlop={8}
-                style={({ pressed }) => [styles.revertButton, pressed && styles.saveButtonPressed]}
-                accessibilityRole="button"
-                accessibilityLabel={t("editor.revert")}
-              >
-                <Text style={styles.revertText}>{t("editor.revert")}</Text>
-              </Pressable>
-            ) : null}
-            <Pressable
-              onPress={() => {
-                if (!dirty || saving) return;
-                void save();
-              }}
-              disabled={!dirty || saving}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.saveButton,
-                dirty && styles.saveButtonActive,
-                pressed && dirty && styles.saveButtonPressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t("editor.save")}
-              accessibilityState={{ disabled: !dirty || saving }}
-            >
-              <Text style={[styles.saveText, dirty && styles.saveTextActive]}>
-                {saving ? t("editor.saving") : t("editor.save")}
-              </Text>
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => {
+              hapticTap("light");
+              setEditing(true);
+            }}
+            hitSlop={8}
+            style={({ pressed }) => [styles.editButton, pressed && styles.editButtonPressed]}
+            accessibilityRole="button"
+            accessibilityLabel={t("editor.editSource")}
+          >
+            <Icon name="edit" size={14} color={THEME.colors.text} />
+            <Text style={styles.editText}>{t("common.edit")}</Text>
+          </Pressable>
         ) : null}
       </View>
-      <TextInput
-        key={path}
-        style={[styles.input, { fontFamily }]}
-        value={value}
-        selection={anchor ?? undefined}
-        onSelectionChange={() => {
-          if (anchor) setAnchor(null);
-        }}
-        onChangeText={(text) => setSourceDraft(text)}
-        editable={writable}
-        multiline
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        textAlignVertical="top"
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        accessibilityLabel={t("editor.editSource")}
-        scrollEnabled
-      />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text selectable style={[styles.code, { fontFamily: MONO }]}>
+          {sourceText}
+        </Text>
+      </ScrollView>
+      <SourceEditSheet visible={editing} onClose={() => setEditing(false)} />
     </View>
   );
 }
+
+const MONO = Platform.select({
+  ios: "Menlo",
+  android: "monospace",
+  default: "ui-monospace, SFMono-Regular, Menlo, monospace",
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -206,47 +87,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: THEME.colors.textMuted,
   },
-  actions: {
+  editButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-  },
-  revertButton: {
-    paddingVertical: 5,
-  },
-  revertText: {
-    fontSize: 13,
-    color: THEME.colors.textMuted,
-  },
-  saveButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
   },
-  saveButtonActive: {
-    backgroundColor: THEME.colors.surface,
-    borderColor: THEME.colors.textMuted,
-  },
-  saveButtonPressed: { opacity: 0.6 },
-  saveText: {
+  editButtonPressed: { opacity: 0.6 },
+  editText: {
     fontSize: 13,
-    color: THEME.colors.textMuted,
-  },
-  saveTextActive: {
-    color: THEME.colors.text,
     fontWeight: "600",
+    color: THEME.colors.text,
   },
-  input: {
-    flex: 1,
-    minHeight: 0,
+  scroll: { flex: 1, minHeight: 0 },
+  scrollContent: {
     paddingHorizontal: THEME.spacing.md,
     paddingTop: THEME.spacing.sm,
-    paddingBottom: THEME.spacing.lg,
-    fontSize: 13,
-    lineHeight: 19,
+    paddingBottom: THEME.spacing.xl,
+  },
+  code: {
+    fontSize: 12,
+    lineHeight: 18,
     color: THEME.colors.text,
-    backgroundColor: THEME.colors.backgroundSecondary,
   },
 });
