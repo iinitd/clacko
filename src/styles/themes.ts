@@ -296,10 +296,3 @@ export const THEME_NAMES = Object.keys(THEMES) as ThemeName[];
 export function isThemeName(value: unknown): value is ThemeName {
   return typeof value === "string" && value in THEMES;
 }
-
-/** Pick one value per theme, e.g. `{ light: "...", dark: "..." }`. */
-export function perTheme<T>(pick: (theme: ThemeDefinition) => T): Record<ThemeName, T> {
-  const values = {} as Record<ThemeName, T>;
-  for (const name of THEME_NAMES) values[name] = pick(THEMES[name]);
-  return values;
-}

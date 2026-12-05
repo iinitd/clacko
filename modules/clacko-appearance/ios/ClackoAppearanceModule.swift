@@ -5,12 +5,11 @@ public class ClackoAppearanceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ClackoAppearance")
 
-    // The tint is a dynamic colour, so UIKit resolves it again whenever the
-    // appearance changes; the app only has to call this once.
-    Function("setSelectionTint") { (light: String, dark: String) in
-      let tint = UIColor { traits in
-        UIColor(clackoHex: traits.userInterfaceStyle == .dark ? dark : light)
-      }
+    // A concrete colour, not a dynamic one: the app resolves its theme in JS
+    // (which can have more than two appearances) and calls this again whenever
+    // the theme changes.
+    Function("setWindowTint") { (color: String) in
+      let tint = UIColor(clackoHex: color)
       DispatchQueue.main.async {
         for scene in UIApplication.shared.connectedScenes {
           guard let windowScene = scene as? UIWindowScene else { continue }

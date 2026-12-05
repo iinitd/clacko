@@ -12,7 +12,7 @@ import { flushFilesPreview } from "../src/stores/files-store";
 import { flushPersistedState } from "../src/stores/persist-storage";
 import { flushTranscriptCache } from "../src/stores/transcript-cache-store";
 import { openLastImportedDocument, sweepDocumentInbox } from "../src/storage/sweep-document-inbox";
-import { SELECTION_TINT, THEMES, THEME } from "../src/styles/theme";
+import { THEMES } from "../src/styles/theme";
 import { resolveThemeName } from "../src/styles/use-appearance";
 import { setSelectionTint } from "../modules/clacko-appearance";
 
@@ -225,9 +225,13 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
+    setSelectionTint(theme.palette.selectionTint);
+  }, [theme]);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
     // Text selection, carets and controls are drawn by UIKit and follow the
-    // window tint, not any React style.
-    setSelectionTint(SELECTION_TINT.light, SELECTION_TINT.dark);
+    // window tint, not any React style. Re-applied by the theme effect below.
     const applyAppearance = (preference: AppearancePreference) => {
       try {
         // UIKit controls follow the base appearance, so a theme that builds on
