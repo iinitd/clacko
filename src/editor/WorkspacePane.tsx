@@ -17,7 +17,7 @@ import { useSessionStore } from "../stores/session-store";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { localProviderPreset } from "../backend/local/presets";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
-import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore } from "../stores/preferences-store";
+import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore, workspaceWeeklyOpens } from "../stores/preferences-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { groupDirectoryWorkspaces, type DirectoryWorkspace } from "./directory-workspaces";
 import { AddWorkspacePane } from "./AddWorkspacePane";
@@ -40,10 +40,13 @@ function WorkspaceGridIcon({
   running,
   active,
   completed,
+  frequent,
 }: {
   running: boolean;
   active: boolean;
   completed: boolean;
+  // Opened more than five times in the past week: the glyph warms to yellow.
+  frequent: boolean;
 }) {
   const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
   if (running) {
@@ -59,7 +62,13 @@ function WorkspaceGridIcon({
       <Icon
         name="grid"
         size={16}
-        color={active ? THEME.colors.text : THEME.colors.textSecondary}
+        color={
+          frequent
+            ? THEME.colors.frequent
+            : active
+              ? THEME.colors.text
+              : THEME.colors.textSecondary
+        }
       />
       {completed ? (
         <View style={[styles.rowDoneDot, { borderColor: dotRing }]} />
@@ -339,6 +348,7 @@ export function WorkspacePane({
       Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
+    const frequent = workspaceWeeklyOpens(recent) > 5;
     return (
       <View key={key}>
         <PressableRow
@@ -356,6 +366,7 @@ export function WorkspacePane({
                 running={workspaceRunning || busyKey === key}
                 active={active}
                 completed={workspaceCompleted}
+                frequent={frequent}
               />
             </View>
             <View style={styles.rowBody}>

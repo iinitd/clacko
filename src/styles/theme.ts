@@ -88,6 +88,9 @@ export const THEME = {
     warning: dynamic("#f59e0b", "#fbbf24"),
     warningSoft: dynamic("#fef7d6", "#3f2d05"),
     warningText: dynamic("#8a6100", "#fbbf24"),
+    // A workspace opened often enough to be part of the routine: its sidebar
+    // glyph warms to this yellow instead of staying neutral.
+    frequent: dynamic("#eab308", "#facc15"),
     overlay: dynamic("rgba(15,23,42,0.32)", "rgba(0,0,0,0.55)"),
     overlaySoft: dynamic("rgba(15,23,42,0.18)", "rgba(0,0,0,0.45)"),
     overlayStrong: dynamic("rgba(15,23,42,0.82)", "rgba(0,0,0,0.86)"),

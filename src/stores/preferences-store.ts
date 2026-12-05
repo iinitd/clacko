@@ -25,9 +25,29 @@ export interface RecentWorkspace {
   label: string;
   cwd: string;
   lastOpenedAt?: string;
+  // When the workspace was opened, newest last. Only the last month is kept;
+  // the sidebar uses the past week to decide whether the workspace earned its
+  // "frequent" icon.
+  recentOpens?: string[];
   // Set when the user pins the workspace to the top of the sidebar list.
   // Pinned entries are not evicted by the MAX_RECENT_WORKSPACES cap.
   pinnedAt?: string;
+}
+
+const OPEN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const OPEN_HISTORY_LIMIT = 100;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Opens of this workspace inside the last seven days. */
+export function workspaceWeeklyOpens(workspace: RecentWorkspace | null | undefined): number {
+  if (!workspace?.recentOpens?.length) return 0;
+  const cutoff = Date.now() - WEEK_MS;
+  let count = 0;
+  for (const iso of workspace.recentOpens) {
+    const at = Date.parse(iso);
+    if (Number.isFinite(at) && at >= cutoff) count += 1;
+  }
+  return count;
 }
 
 // A queued follow-up the user typed while a turn was still running. Persisted
@@ -324,9 +344,18 @@ export const usePreferencesStore = create<PreferencesStore>()(
           // the existing pinnedAt stamp and never evict pinned entries.
           const prior = state.recentWorkspaces.find((w) => w.cwd === workspace.cwd);
           const rest = state.recentWorkspaces.filter((w) => w.cwd !== workspace.cwd);
+          const openedAt = new Date();
+          const retentionStart = openedAt.getTime() - OPEN_RETENTION_MS;
+          const recentOpens = [...(prior?.recentOpens ?? []), openedAt.toISOString()]
+            .filter((iso) => {
+              const at = Date.parse(iso);
+              return Number.isFinite(at) && at >= retentionStart;
+            })
+            .slice(-OPEN_HISTORY_LIMIT);
           const stamped: RecentWorkspace = {
             ...workspace,
-            lastOpenedAt: workspace.lastOpenedAt ?? new Date().toISOString(),
+            lastOpenedAt: workspace.lastOpenedAt ?? openedAt.toISOString(),
+            recentOpens,
             pinnedAt: workspace.pinnedAt ?? prior?.pinnedAt,
           };
           const next = [stamped, ...rest];
