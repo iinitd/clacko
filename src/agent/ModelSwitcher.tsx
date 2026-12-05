@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Modal,
   ScrollView,
   Switch,
 } from "react-native";
@@ -18,6 +17,7 @@ import { useLocalApiReady } from "../stores/connection-store";
 import { useShallow } from "zustand/react/shallow";
 import { hapticTap } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
+import { HalfSheet } from "../components/HalfSheet";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 export interface ProviderModelSelection {
@@ -151,28 +151,14 @@ export function ProviderModelPickerModal({
     (!allowProviderChange || Boolean(draftEntry?.available));
 
   return (
-    <Modal
+    <HalfSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      allowSwipeDismissal
-      onRequestClose={() => !busy && onCancel()}
+      title={title}
+      onClose={onCancel}
+      heightRatio={0.45}
+      scrollable={false}
     >
       <View style={styles.sheet}>
-          <View style={styles.sheetHeader}>
-            <Text style={styles.dialogTitle}>{title}</Text>
-            <TouchableOpacity
-              onPress={() => {
-                hapticTap("light");
-                onCancel();
-              }}
-              disabled={busy}
-              hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
-            >
-              <Text style={styles.closeButton}>×</Text>
-            </TouchableOpacity>
-          </View>
-
           <Text style={styles.sectionLabel}>{t("model.provider")}</Text>
           {allowProviderChange ? (
             loading && allEntries.length === 0 ? (
@@ -335,7 +321,7 @@ export function ProviderModelPickerModal({
             </TouchableOpacity>
           </View>
       </View>
-    </Modal>
+    </HalfSheet>
   );
 }
 
@@ -669,27 +655,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   sheet: {
     flex: 1,
-    backgroundColor: theme.colors.background,
+    minHeight: 0,
     paddingHorizontal: THEME.spacing.lg,
-    paddingTop: THEME.spacing.lg,
-    paddingBottom: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
     gap: THEME.spacing.sm,
-  },
-  sheetHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: THEME.spacing.xs,
-  },
-  dialogTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: theme.colors.text,
-  },
-  closeButton: {
-    fontSize: 26,
-    lineHeight: 24,
-    color: theme.colors.textMuted,
   },
   sectionLabel: {
     fontSize: 14,
