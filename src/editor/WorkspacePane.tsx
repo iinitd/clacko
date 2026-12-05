@@ -395,21 +395,22 @@ export function WorkspacePane({
         >
           <View style={styles.rowInner}>
             {highlighted ? (
-              // Icon and name share one gradient: the mask carries their
-              // shapes, the strips behind supply the yellow-to-brown ramp.
-              <MaskedView
-                style={styles.frequentMasked}
-                maskElement={
-                  <View style={styles.frequentMask}>
-                    <View style={styles.rowIcon}>
-                      <WorkspaceGridIcon
-                        running={workspaceRunning || busyKey === key}
-                        active={active}
-                        completed={workspaceCompleted}
-                        frequent
-                      />
-                    </View>
-                    <View style={styles.rowBody}>
+              <>
+                {/* The glyph stays outside the mask: painted in the ramp's first
+                    stop it joins the name seamlessly, and the status dot keeps
+                    its own colour and ring instead of being masked away. */}
+                <View style={styles.rowIcon}>
+                  <WorkspaceGridIcon
+                    running={workspaceRunning || busyKey === key}
+                    active={active}
+                    completed={workspaceCompleted}
+                    frequent
+                  />
+                </View>
+                <MaskedView
+                  style={styles.frequentMasked}
+                  maskElement={
+                    <View style={styles.frequentMask}>
                       <Text
                         style={[styles.rowTitle, active && styles.rowTitleActive, styles.rowTitleFrequent]}
                         numberOfLines={1}
@@ -418,15 +419,15 @@ export function WorkspacePane({
                         {ws.label}
                       </Text>
                     </View>
+                  }
+                >
+                  <View style={styles.frequentRamp}>
+                    {ramp.map((color, index) => (
+                      <View key={index} style={[styles.frequentStrip, { backgroundColor: color }]} />
+                    ))}
                   </View>
-                }
-              >
-                <View style={styles.frequentRamp}>
-                  {ramp.map((color, index) => (
-                    <View key={index} style={[styles.frequentStrip, { backgroundColor: color }]} />
-                  ))}
-                </View>
-              </MaskedView>
+                </MaskedView>
+              </>
             ) : (
               <>
                 <View style={styles.rowIcon}>
@@ -959,12 +960,12 @@ const styles = StyleSheet.create({
   frequentMasked: {
     flex: 1,
     height: 22,
+    justifyContent: "center",
   },
   frequentMask: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+    minWidth: 0,
+    justifyContent: "center",
   },
   frequentRamp: {
     flex: 1,
