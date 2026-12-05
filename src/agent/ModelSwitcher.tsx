@@ -18,6 +18,7 @@ import { useShallow } from "zustand/react/shallow";
 import { hapticTap } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
 import { HalfSheet } from "../components/HalfSheet";
+import { Icon } from "../components/Icon";
 import { SessionModeSheet, useSessionModes } from "./SessionMode";
 import { showToast } from "../components/Toast";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
@@ -252,7 +253,6 @@ export function ProviderModelPickerModal({
             </>
           ) : null}
 
-          <Text style={styles.sectionLabel}>{t("chat.model")}</Text>
           <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
             {draftModels.map((candidate) => {
               const active = draftModel === candidate.id;
@@ -266,12 +266,17 @@ export function ProviderModelPickerModal({
                     setDraftModel(candidate.id);
                   }}
                 >
-                  <Text style={styles.modelLabel}>{candidate.label || candidate.id}</Text>
-                  {candidate.description ? (
-                    <Text style={styles.modelDesc} numberOfLines={2}>
-                      {candidate.description}
+                  <View style={styles.modelRowBody}>
+                    <Text style={[styles.modelLabel, active && styles.modelLabelActive]}>
+                      {candidate.label || candidate.id}
                     </Text>
-                  ) : null}
+                    {candidate.description ? (
+                      <Text style={styles.modelDesc} numberOfLines={2}>
+                        {candidate.description}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {active ? <Icon name="check" size={16} /> : null}
                 </TouchableOpacity>
               );
             })}
@@ -782,13 +787,12 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 11,
     color: theme.colors.textMuted,
   },
+  // A quiet caption, not a second heading: the sheet title carries the weight.
   sectionLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: theme.colors.textSecondary,
-    marginTop: THEME.spacing.sm,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    fontSize: 12,
+    fontWeight: "500",
+    color: theme.colors.textMuted,
+    marginTop: THEME.spacing.xs,
   },
   chipRow: {
     flexDirection: "row",
@@ -845,26 +849,32 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     minHeight: 0,
   },
   modelRow: {
-    paddingHorizontal: THEME.spacing.md,
-    paddingVertical: THEME.spacing.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: THEME.spacing.sm,
+    paddingVertical: 10,
     borderRadius: THEME.radii.md,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    marginBottom: THEME.spacing.sm,
   },
   modelRowActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.backgroundSecondary,
+    backgroundColor: theme.colors.surface,
+  },
+  modelRowBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   modelLabel: {
-    fontSize: 16,
-    fontWeight: "500",
+    fontSize: 15,
     color: theme.colors.text,
   },
+  modelLabelActive: {
+    fontWeight: "600",
+  },
   modelDesc: {
-    fontSize: 14,
+    fontSize: 12,
+    lineHeight: 17,
     color: theme.colors.textMuted,
-    marginTop: 2,
   },
   reasoningRow: {
     flexDirection: "row",
