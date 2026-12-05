@@ -194,6 +194,12 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
             sessionsError: null,
           });
     }
+    // Groups follow the saved-connection order, not whichever client finished
+    // connecting first. The live array can complete in any order at launch.
+    const savedOrder = new Map(savedConnections.map((entry, index) => [entry.id, index]));
+    entries.sort((a, b) =>
+      (savedOrder.get(a.connectionId) ?? Number.MAX_SAFE_INTEGER) -
+      (savedOrder.get(b.connectionId) ?? Number.MAX_SAFE_INTEGER));
     if (entries.length !== oldEntries.length || entries.some((entry, index) => entry !== oldEntries[index])) {
       set({ entries });
       scheduleCatalogCacheSave();

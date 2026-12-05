@@ -363,11 +363,22 @@ export const useConnectionStore = create<ConnectionStore>()(
                 connectionState: client.getConnectionState(),
                 serverVersion: client.getLastServerInfoMessage()?.version ?? null,
               };
-              set((state) => ({
-                connections: [...state.connections.filter((entry) => entry.id !== profile.id), connection],
-                savedConnections: [...state.savedConnections.filter((entry) => entry.id !== profile.id), profile],
-                lastConnectedOk: true,
-              }));
+              set((state) => {
+                // Replace in place. Moving a connection to the end on every
+                // reconnect made the workspace groups jump around (and startup
+                // order was whatever connected last).
+                const hasConnection = state.connections.some((entry) => entry.id === profile.id);
+                const hasSaved = state.savedConnections.some((entry) => entry.id === profile.id);
+                return {
+                  connections: hasConnection
+                    ? state.connections.map((entry) => (entry.id === profile.id ? connection : entry))
+                    : [...state.connections, connection],
+                  savedConnections: hasSaved
+                    ? state.savedConnections.map((entry) => (entry.id === profile.id ? profile : entry))
+                    : [...state.savedConnections, profile],
+                  lastConnectedOk: true,
+                };
+              });
               const unsubscribe = client.subscribeConnectionStatus((connectionState) => {
                 if (retiringClients.has(client)) return;
                 set((state) => {
