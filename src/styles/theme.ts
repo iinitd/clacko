@@ -50,6 +50,14 @@ export const SPINNER_TRACK = {
  */
 export const SELECTION_TINT = { light: "#EAB308", dark: "#FACC15" } as const;
 
+// Yellow-to-brown ramp for the sidebar row that is active or opened more than
+// five times this week. Kept as plain hex per appearance because the row paints
+// it as a strip gradient inside a mask, not as a single theme colour.
+export const FREQUENT_RAMP = {
+  light: ["#eab308", "#c2842a", "#8a5514"],
+  dark: ["#facc15", "#d9a441", "#a86a24"],
+} as const;
+
 export const THEME = {
   colors: {
     primary: dynamic("#18181b", "#f5f5f6"),
@@ -88,13 +96,9 @@ export const THEME = {
     warning: dynamic("#f59e0b", "#fbbf24"),
     warningSoft: dynamic("#fef7d6", "#3f2d05"),
     warningText: dynamic("#8a6100", "#fbbf24"),
-    // A workspace opened often enough to be part of the routine: its sidebar
-    // glyph and name are painted with this warm yellow-to-brown gradient. The
-    // solid value is the gradient's start, and the fallback where masking is
-    // not available (web).
+    // Solid fallback where the mask cannot paint a ramp (web): the sidebar's
+    // frequent/active workspace name and glyph use this yellow.
     frequent: dynamic("#eab308", "#facc15"),
-    frequentMid: dynamic("#c2842a", "#d9a441"),
-    frequentTo: dynamic("#8a5514", "#a86a24"),
     overlay: dynamic("rgba(15,23,42,0.32)", "rgba(0,0,0,0.55)"),
     overlaySoft: dynamic("rgba(15,23,42,0.18)", "rgba(0,0,0,0.45)"),
     overlayStrong: dynamic("rgba(15,23,42,0.82)", "rgba(0,0,0,0.86)"),

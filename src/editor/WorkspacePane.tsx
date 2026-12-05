@@ -26,14 +26,38 @@ import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import MaskedView from "@react-native-masked-view/masked-view";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { STATUS_DOT_RING, THEME } from "../styles/theme";
+import { FREQUENT_RAMP, STATUS_DOT_RING, THEME } from "../styles/theme";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { useI18n } from "../i18n";
 import { dismissKeyboard } from "../utils/dismiss-keyboard";
 
 function directoryLabel(cwd: string): string {
   return cwd.split("/").filter(Boolean).pop() || cwd;
+}
+
+// A few dozen flat strips approximate the ramp well enough at text size, and
+// unlike an Svg fill they render reliably inside the mask on both architectures.
+const RAMP_STEPS = 18;
+
+function rampStrips(colors: readonly string[], steps: number): string[] {
+  const parse = (hex: string) => {
+    const value = hex.replace("#", "");
+    return [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+  };
+  const stops = colors.map(parse);
+  const strips: string[] = [];
+  for (let step = 0; step < steps; step += 1) {
+    const position = (step / Math.max(1, steps - 1)) * (stops.length - 1);
+    const lower = Math.min(stops.length - 2, Math.floor(position));
+    const fraction = position - lower;
+    const from = stops[lower]!;
+    const to = stops[lower + 1]!;
+    const blended = from.map((channel, index) =>
+      Math.round(channel + (to[index]! - channel) * fraction),
+    );
+    strips.push(`#${blended.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`);
+  }
+  return strips;
 }
 
 // Idle workspaces keep their grid glyph; a running workspace swaps it for the same
@@ -141,6 +165,8 @@ export function WorkspacePane({
   const activeCwd = normalizeWorkspaceCwd(currentCwd ?? "");
   // Also subscribe to inactive preference snapshots so pins update immediately.
   const preferences = usePreferencesStore();
+  const appearance = useResolvedAppearance();
+  const ramp = useMemo(() => rampStrips(FREQUENT_RAMP[appearance], RAMP_STEPS), [appearance]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   // Workspace rows aggregate the catalog's per-session activity, so other agents
   // remain visible from this list without opening their conversation.
@@ -350,9 +376,9 @@ export function WorkspacePane({
       Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
-    const frequent = workspaceWeeklyOpens(recent) > 5;
-    // Unique per row: an Svg gradient is referenced by id from the same tag.
-    const gradientId = `ws-frequent-${(ws.id ?? ws.cwd).replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    // The row that is open right now uses the same warm ramp as one that has
+    // been opened more than five times this week.
+    const highlighted = active || workspaceWeeklyOpens(recent) > 5;
     return (
       <View key={key}>
         <PressableRow
@@ -366,9 +392,9 @@ export function WorkspacePane({
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
           <View style={styles.rowInner}>
-            {frequent ? (
+            {highlighted ? (
               // Icon and name share one gradient: the mask carries their
-              // shapes, the Svg behind supplies the yellow-to-brown ramp.
+              // shapes, the strips behind supply the yellow-to-brown ramp.
               <MaskedView
                 style={styles.frequentMasked}
                 maskElement={
@@ -383,7 +409,7 @@ export function WorkspacePane({
                     </View>
                     <View style={styles.rowBody}>
                       <Text
-                        style={[styles.rowTitle, styles.rowTitleFrequent]}
+                        style={[styles.rowTitle, active && styles.rowTitleActive, styles.rowTitleFrequent]}
                         numberOfLines={1}
                         ellipsizeMode="head"
                       >
@@ -393,16 +419,11 @@ export function WorkspacePane({
                   </View>
                 }
               >
-                <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-                  <Defs>
-                    <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="0.45">
-                      <Stop offset="0" stopColor={THEME.colors.frequent} />
-                      <Stop offset="0.55" stopColor={THEME.colors.frequentMid} />
-                      <Stop offset="1" stopColor={THEME.colors.frequentTo} />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradientId})`} />
-                </Svg>
+                <View style={styles.frequentRamp}>
+                  {ramp.map((color, index) => (
+                    <View key={index} style={[styles.frequentStrip, { backgroundColor: color }]} />
+                  ))}
+                </View>
               </MaskedView>
             ) : (
               <>
@@ -931,15 +952,24 @@ const styles = StyleSheet.create({
   rowTitleFrequent: {
     color: THEME.colors.frequent,
   },
+  // An explicit height keeps the mask from collapsing to zero when the row's
+  // height comes from `minHeight` rather than its contents.
   frequentMasked: {
     flex: 1,
-    alignSelf: "stretch",
+    height: 22,
   },
   frequentMask: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  frequentRamp: {
+    flex: 1,
+    flexDirection: "row",
+  },
+  frequentStrip: {
+    flex: 1,
   },
   pinButton: {
     padding: 4,
