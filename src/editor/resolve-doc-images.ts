@@ -179,10 +179,70 @@ function svgDimensions(bytes: Uint8Array): { width: number; height: number } | n
 // Matches the marker `file-content.ts` emits for a document-declared asset path.
 const MARKER_RE = /<img\b[^>]*?\bsrc="kel-file:([^"]+)"[^>]*?>/gi;
 
-export function documentAssetPaths(html: string): string[] {
-  return Array.from(
-    new Set([...html.matchAll(MARKER_RE)].map((match) => normalizePath(match[1]!))),
-  );
+// A complete HTML document is shown inside a frame, so its images are markers
+// inside the frame's `srcdoc` attribute rather than in this page's own DOM.
+const IFRAME_RE = /<iframe\b[^>]*>/gi;
+// `kel-abs:` marks an absolute `file://` source from another machine's export;
+// it is mapped back into the workspace when the document is loaded.
+const FRAME_MARKER_RE = /\bsrc="kel-(?:file|abs):[^"]*"/i;
+const FRAME_TAG_RE = /<img\b[^>]*\bsrc="kel-(?:file|abs):[^"]*"[^>]*>/gi;
+
+function unescapeHtml(value: string): string {
+  return value
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// Map a frame marker back to a workspace-relative path. `kel-file:` is already
+// relative; `kel-abs:` is a filesystem path, kept only when it lives inside the
+// workspace the app is connected to.
+function workspacePathForMarker(cwd: string, src: string): string | null {
+  if (/^kel-file:/i.test(src)) return normalizePath(src.slice("kel-file:".length));
+  const abs = src.slice("kel-abs:".length).replace(/\\/g, "/");
+  const root = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (abs === root) return null;
+  if (!abs.startsWith(`${root}/`)) return null;
+  return normalizePath(abs.slice(root.length + 1));
+}
+
+function frameMarkers(html: string): string[] {
+  const paths: string[] = [];
+  for (const frame of html.matchAll(IFRAME_RE)) {
+    const tag = frame[0]!;
+    if (!/kel-html-doc/i.test(tag)) continue;
+    const srcdoc = /\bsrcdoc="([^"]*)"/i.exec(tag);
+    if (!srcdoc) continue;
+    const inner = unescapeHtml(srcdoc[1]!);
+    for (const img of inner.matchAll(FRAME_TAG_RE)) {
+      const src = attrOf(img[0]!, "src");
+      if (src) paths.push(src);
+    }
+  }
+  return paths;
+}
+
+export function documentAssetPaths(html: string, cwd?: string | null): string[] {
+  const paths = [...html.matchAll(MARKER_RE)].map((match) => normalizePath(match[1]!));
+  for (const marker of frameMarkers(html)) {
+    if (/^kel-file:/i.test(marker)) {
+      paths.push(normalizePath(marker.slice("kel-file:".length)));
+    } else if (cwd) {
+      const path = workspacePathForMarker(cwd, marker);
+      if (path) paths.push(path);
+    }
+  }
+  return Array.from(new Set(paths));
 }
 
 function attrOf(tag: string, name: string): string {
@@ -198,7 +258,8 @@ function escapeRegExp(value: string): string {
 // open path decide whether a second, image-resolving pass is even needed.
 export function hasImageMarkers(html: string): boolean {
   MARKER_RE.lastIndex = 0;
-  return MARKER_RE.test(html);
+  if (MARKER_RE.test(html)) return true;
+  return frameMarkers(html).length > 0;
 }
 
 // Cheap synchronous pass: turn every `kel-file:` marker into a lightweight
@@ -234,6 +295,50 @@ function replacementHtmlForTag(tag: string, path: string, asset: ResolvedAsset |
   return `<span class="kel-media" data-kind="${kind}" data-format="${badge}" data-kel-src="${path}">${img}</span>`;
 }
 
+// Inline every marker inside a framed document. The frame is one opaque
+// document to this page, so its images are rewritten in place (src -> data
+// URI) and the whole srcdoc is re-escaped, rather than wrapped in kel-media.
+async function resolveFrameImages(cwd: string, inner: string): Promise<string> {
+  const tags = [...inner.matchAll(FRAME_TAG_RE)];
+  if (tags.length === 0) return inner;
+  const assets = new Map<string, ResolvedAsset | null>();
+  for (const match of tags) {
+    const src = attrOf(match[0]!, "src");
+    if (!src || assets.has(src)) continue;
+    const path = workspacePathForMarker(cwd, src);
+    assets.set(src, path ? await resolveAsset(cwd, path) : null);
+  }
+  return inner.replace(FRAME_TAG_RE, (tag) => {
+    const src = attrOf(tag, "src");
+    const asset = src ? assets.get(src) : null;
+    if (!asset) return tag;
+    // Function replacement: a data URI must never be read as a `$` pattern.
+    return tag.replace(/\bsrc="[^"]*"/i, () => `src="${asset.uri}"`);
+  });
+}
+
+// Resolve markers inside every framed document in `html`. Returns the html
+// unchanged when there is no frame or nothing to read.
+export async function resolveDocumentFrames(cwd: string | null, html: string): Promise<string> {
+  if (!cwd) return html;
+  const frames = [...html.matchAll(IFRAME_RE)];
+  if (frames.length === 0) return html;
+  let out = html;
+  for (const frame of frames) {
+    const tag = frame[0]!;
+    if (!/kel-html-doc/i.test(tag)) continue;
+    const srcdoc = /\bsrcdoc="([^"]*)"/i.exec(tag);
+    if (!srcdoc) continue;
+    const inner = unescapeHtml(srcdoc[1]!);
+    if (!FRAME_MARKER_RE.test(inner)) continue;
+    const resolved = await resolveFrameImages(cwd, inner);
+    if (resolved === inner) continue;
+    const nextTag = tag.replace(srcdoc[0]!, () => `srcdoc="${escapeHtml(resolved)}"`);
+    out = out.replace(tag, () => nextTag);
+  }
+  return out;
+}
+
 export function applyResolvedDocumentAssetPatch(
   html: string,
   path: string,
@@ -266,7 +371,7 @@ export async function resolveDocumentImagePatches(
 ): Promise<string> {
   if (!cwd) return html;
   const matches = [...html.matchAll(MARKER_RE)];
-  if (matches.length === 0) return html;
+  if (matches.length === 0) return resolveDocumentFrames(cwd, html);
 
   let nextHtml = html;
   const seen = new Set<string>();
@@ -280,7 +385,7 @@ export async function resolveDocumentImagePatches(
     nextHtml = applyResolvedDocumentAssetPatch(nextHtml, path, replacement);
     await onPatch({ path, html: replacement });
   }
-  return nextHtml;
+  return resolveDocumentFrames(cwd, nextHtml);
 }
 
 // Replace every `kel-file:` marker in `html` with an inline data URI, or a text
@@ -294,7 +399,7 @@ export async function resolveDocumentImages(
 ): Promise<string> {
   if (!cwd) return html;
   const matches = [...html.matchAll(MARKER_RE)];
-  if (matches.length === 0) return html;
+  if (matches.length === 0) return resolveDocumentFrames(cwd, html);
 
   const paths = Array.from(new Set(matches.map((m) => m[1]!)));
   const resolved = new Map<string, ResolvedAsset | null>();
@@ -304,7 +409,8 @@ export async function resolveDocumentImages(
     }),
   );
 
-  return html.replace(MARKER_RE, (tag, path: string) => {
+  const withImages = html.replace(MARKER_RE, (tag, path: string) => {
     return replacementHtmlForTag(tag, path, resolved.get(path) ?? null);
   });
+  return resolveDocumentFrames(cwd, withImages);
 }

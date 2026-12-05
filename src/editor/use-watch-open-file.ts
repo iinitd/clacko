@@ -141,7 +141,9 @@ export function useWatchOpenFile(): number {
         : await resolveDocumentImages(watchedCwd, baseHtml);
       if (!isCurrentWatch()) return;
       const store = useEditorStore.getState();
-      if (isNative) {
+      // Framed HTML documents live inside one iframe `srcdoc`, which the
+      // per-asset DOM patch cannot reach; re-render them like the web build.
+      if (isNative && !isHtmlDocument) {
         // Native already patched the live WebView incrementally above; keep the
         // store's canonical HTML in sync without forcing a second reload.
         store.setContent(html);
@@ -156,7 +158,7 @@ export function useWatchOpenFile(): number {
         const raw = await readWorkspaceTextFile(watchedCwd, watchedDocumentPath);
         if (cancelled) return;
         const unresolvedHtml = htmlFor(raw);
-        const paths = documentAssetPaths(unresolvedHtml);
+        const paths = documentAssetPaths(unresolvedHtml, watchedCwd);
         const nextSignatures = await assetSignatures(paths);
         if (cancelled) return;
         if (lastContentRef.current === null) {

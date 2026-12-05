@@ -31,6 +31,14 @@ const BRIDGE_SCRIPT = `
     var frames = document.querySelectorAll('iframe.kel-html-doc');
     for (var i = 0; i < frames.length; i += 1) {
       (function (frame) {
+        // A page-sized document keeps growing as its images decode; measure
+        // again each time the frame finishes loading.
+        if (!frame.getAttribute('data-kel-fit-bound')) {
+          frame.setAttribute('data-kel-fit-bound', '1');
+          frame.addEventListener('load', function () {
+            window.requestAnimationFrame(fitHtmlFrames);
+          });
+        }
         try {
           var doc = frame.contentDocument;
           var root = doc && doc.documentElement;

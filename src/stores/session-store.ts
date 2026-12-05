@@ -47,6 +47,9 @@ interface SessionStore {
   /** Older history is available before `olderSeq`. */
   hasOlder: boolean;
   loadingOlder: boolean;
+  // The session is open but its history has not arrived yet. The transcript
+  // shows a loading line instead of looking like an empty conversation.
+  timelineLoading: boolean;
   olderSeq: number | null;
   loadOlder: () => Promise<void>;
   isStreaming: boolean;
@@ -622,6 +625,7 @@ async function hydrateAgentTimeline(args: {
       agentId,
       error: error instanceof Error ? error.message : String(error),
     });
+    if (get().agentId === agentId) set({ timelineLoading: false });
     return;
   }
 
@@ -753,6 +757,7 @@ async function hydrateAgentTimeline(args: {
     usage: nextUsage,
     hasOlder: timeline.window.minSeq > 1,
     loadingOlder: false,
+    timelineLoading: false,
     olderSeq: timeline.window.minSeq,
   });
 
@@ -787,6 +792,7 @@ export const useSessionStore = create<SessionStore>()(
     head: [],
     hasOlder: false,
     loadingOlder: false,
+    timelineLoading: false,
     olderSeq: null,
     isStreaming: false,
     pendingPermission: null,
@@ -1070,6 +1076,7 @@ export const useSessionStore = create<SessionStore>()(
         head: [],
         hasOlder: false,
         loadingOlder: false,
+        timelineLoading: true,
         olderSeq: null,
         isStreaming: agent.status === "running",
         queued: persistedQueue,
@@ -1583,6 +1590,7 @@ export const useSessionStore = create<SessionStore>()(
         head: [],
         hasOlder: false,
         loadingOlder: false,
+        timelineLoading: false,
         olderSeq: null,
         isStreaming: false,
         pendingPermission: null,

@@ -213,7 +213,7 @@ export async function openWorkspaceDocument(
   usePreferencesStore.getState().setLastDocument(cwd, path);
   // Reopening a document must never reuse an asset that changed while the
   // document was closed. Live changes are handled by useWatchOpenFile.
-  invalidateDocumentAssetCache(cwd, documentAssetPaths(baseHtml));
+  invalidateDocumentAssetCache(cwd, documentAssetPaths(baseHtml, cwd));
   void (async () => {
     const resolved = isNative
       ? await resolveDocumentImagePatches(cwd, baseHtml, async (patch) => {

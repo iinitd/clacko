@@ -165,6 +165,7 @@ export const en = {
   "chat.loadingSessions": "Loading sessions…",
   "chat.reconnecting": "Reconnecting…",
   "chat.writing": "Writing…",
+  "chat.loadingConversation": "Loading conversation…",
   "chat.thinking": "Thinking",
   "chat.renameSession": "Rename session",
   "chat.sessionName": "Session name",

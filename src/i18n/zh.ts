@@ -167,6 +167,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.loadingSessions": "正在加载会话…",
   "chat.reconnecting": "正在重连…",
   "chat.writing": "正在写作…",
+  "chat.loadingConversation": "正在载入对话…",
   "chat.thinking": "思考中",
   "chat.renameSession": "重命名会话",
   "chat.sessionName": "会话名称",

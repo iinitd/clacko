@@ -7,6 +7,8 @@ import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useEditorStore } from "../stores/editor-store";
 import { htmlFileToHtml } from "./file-content";
+import { hasImageMarkers, placeholderDocumentImages, resolveDocumentImages } from "./resolve-doc-images";
+import { useFilesStore } from "../stores/files-store";
 import { useI18n } from "../i18n";
 
 /**
@@ -41,7 +43,21 @@ export function DocumentToc({
     const next = htmlView === "code" ? "preview" : "code";
     const store = useEditorStore.getState();
     store.setHtmlView(next);
-    store.reloadContent(htmlFileToHtml(documentPath, htmlSource, next));
+    const html = htmlFileToHtml(documentPath, htmlSource, next);
+    // The framed preview keeps the page's own markup, so its images are not
+    // part of the editor's asset pipeline; paint the frame first (text appears
+    // immediately) and swap in the inlined images once they have been read.
+    if (next !== "preview" || !hasImageMarkers(html)) {
+      store.reloadContent(html);
+      return;
+    }
+    store.reloadContent(placeholderDocumentImages(html));
+    const cwd = useFilesStore.getState().cwd;
+    void resolveDocumentImages(cwd, html).then((resolved) => {
+      const current = useEditorStore.getState();
+      if (current.documentPath !== documentPath || current.htmlView !== "preview") return;
+      current.reloadContent(resolved);
+    });
   };
 
   // Indent nested headings relative to the shallowest heading present, so a doc

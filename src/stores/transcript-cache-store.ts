@@ -29,13 +29,57 @@ export interface CachedTranscript {
 
 interface TranscriptCacheStore {
   snapshot: CachedTranscript | null;
+  // One entry per session seen during this launch, keyed by connection+agent.
+  // `snapshot` only remembers the last conversation, which is what a cold start
+  // reconnects into; switching between sessions needs whichever one you left.
+  sessions: Record<string, CachedTranscript>;
   setSnapshot: (snapshot: CachedTranscript | null) => void;
+  remember: (snapshot: CachedTranscript) => void;
+}
+
+const MAX_REMEMBERED = 12;
+
+export function transcriptCacheKey(connectionId: string | null, agentId: string): string {
+  return `${connectionId ?? "none"}::${agentId}`;
 }
 
 export const useTranscriptCacheStore = create<TranscriptCacheStore>()((set) => ({
   snapshot: null,
+  sessions: {},
   setSnapshot: (snapshot) => set({ snapshot }),
+  remember: (snapshot) =>
+    set((state) => {
+      const key = transcriptCacheKey(snapshot.connectionId, snapshot.agentId);
+      const sessions = { ...state.sessions, [key]: snapshot };
+      const keys = Object.keys(sessions);
+      if (keys.length > MAX_REMEMBERED) {
+        // Oldest first: the conversation you left longest ago is the least
+        // likely to be the one you switch back to next.
+        keys
+          .sort(
+            (a, b) =>
+              (sessions[a]?.savedAt ?? "").localeCompare(sessions[b]?.savedAt ?? ""),
+          )
+          .slice(0, keys.length - MAX_REMEMBERED)
+          .forEach((stale) => delete sessions[stale]);
+      }
+      return { sessions };
+    }),
 }));
+
+/** The best transcript to stand in for a session whose live tail is empty. */
+export function useCachedTranscript(
+  connectionId: string | null,
+  agentId: string | null,
+): CachedTranscript | null {
+  return useTranscriptCacheStore((state) => {
+    if (agentId) {
+      const remembered = state.sessions[transcriptCacheKey(connectionId, agentId)];
+      if (remembered) return remembered;
+    }
+    return state.snapshot;
+  });
+}
 
 function cacheableItems(items: StreamItem[]): StreamItem[] {
   return items.slice(-MAX_ITEMS).map((item) => {
@@ -54,8 +98,15 @@ function sessionTitle(connectionId: string | null, agentId: string): string {
     ?.agent.title?.trim() || "AI Assistant";
 }
 
-function buildSnapshot(): CachedTranscript | null {
-  const session = useSessionStore.getState();
+function snapshotFrom(session: {
+  agentId: string | null;
+  cwd: string | null;
+  workspaceId: string | null;
+  provider: string | null;
+  model: string | null;
+  tail: StreamItem[];
+  head: StreamItem[];
+}): CachedTranscript | null {
   if (!session.agentId || !session.cwd) return null;
   const connectionId = useConnectionStore.getState().activeConnectionId;
   return {
@@ -70,6 +121,10 @@ function buildSnapshot(): CachedTranscript | null {
     head: cacheableItems(session.head),
     savedAt: new Date().toISOString(),
   };
+}
+
+function buildSnapshot(): CachedTranscript | null {
+  return snapshotFrom(useSessionStore.getState());
 }
 
 async function saveSnapshot(): Promise<void> {
@@ -131,6 +186,11 @@ async function loadSnapshot(): Promise<void> {
 
 void loadSnapshot();
 
+// What the previous session was showing, captured before the store switches to
+// the next one. On switch, the outgoing transcript is remembered so coming back
+// paints it immediately instead of waiting on a history round-trip.
+let lastSession: { key: string; snapshot: CachedTranscript } | null = null;
+
 useSessionStore.subscribe(
   (state) => ({
     agentId: state.agentId,
@@ -141,7 +201,17 @@ useSessionStore.subscribe(
     tail: state.tail,
     head: state.head,
   }),
-  () => scheduleSave(),
+  (state) => {
+    const key = state.agentId
+      ? transcriptCacheKey(useConnectionStore.getState().activeConnectionId, state.agentId)
+      : "";
+    if (lastSession && lastSession.key && lastSession.key !== key) {
+      useTranscriptCacheStore.getState().remember(lastSession.snapshot);
+    }
+    const current = key ? snapshotFrom(state) : null;
+    lastSession = key && current ? { key, snapshot: current } : null;
+    scheduleSave();
+  },
   {
     equalityFn: (left, right) =>
       left.agentId === right.agentId &&

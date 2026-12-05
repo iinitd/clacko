@@ -12,7 +12,7 @@
 
 import { marked } from "marked";
 import { highlightCode } from "./code-highlight";
-import { resolveDocumentLink } from "./document-link";
+import { isExternalLink, resolveDocumentLink } from "./document-link";
 
 marked.setOptions({
   gfm: true,
@@ -369,6 +369,31 @@ function codeFileToHtml(path: string, raw: string): string {
 // the header button flips to a rendered page.
 const FULL_DOCUMENT = /<html[\s>]|<head[\s>]/i;
 
+// A framed document keeps its own markup, so its images never pass through the
+// editor's marker pipeline. Rewrite the local ones here: workspace-relative
+// sources become `kel-file:` markers, and absolute `file://` sources (written by
+// a desktop tool that exported the page) become `kel-abs:` markers that the
+// resolver maps back into the workspace at load time. Remote URLs are left for
+// the frame to fetch itself.
+function rewriteFrameImages(raw: string, docPath: string): string {
+  return raw.replace(/<img\b[^>]*>/gi, (tag) => {
+    const src = attr(tag, "src");
+    if (!src || isExternalLink(src)) return tag;
+    if (/^file:\/\//i.test(src)) {
+      let abs = src.replace(/^file:\/\//i, "").split("#", 1)[0]!.split("?", 1)[0]!;
+      try {
+        abs = decodeURI(abs);
+      } catch {
+        // Keep the raw form when it isn't valid percent-encoding.
+      }
+      return tag.replace(/\bsrc="[^"]*"/i, `src="kel-abs:${abs}"`);
+    }
+    const resolved = resolveDocumentLink(docPath, src);
+    if (!resolved) return tag;
+    return tag.replace(/\bsrc="[^"]*"/i, `src="kel-file:${resolved}"`);
+  });
+}
+
 function escapeSrcdoc(html: string): string {
   return html
     .replace(/&/g, "&amp;")
@@ -385,9 +410,9 @@ export function htmlFileToHtml(path: string, raw: string, view: "code" | "previe
   // is shown inside a frame instead and scaled to the available width.
   if (FULL_DOCUMENT.test(raw)) {
     return (
-      `<div class="kel-html-frame">` +
+      `<div class="kel-html-frame" data-kel-html-doc="1" data-kel-html-path="${escapeAttr(path)}">` +
       `<iframe class="kel-html-doc" sandbox="allow-same-origin" ` +
-      `srcdoc="${escapeSrcdoc(raw)}"></iframe></div>`
+      `srcdoc="${escapeSrcdoc(rewriteFrameImages(raw, path))}"></iframe></div>`
     );
   }
   return wrapTablesForPreview(normalizeLarkTags(raw));

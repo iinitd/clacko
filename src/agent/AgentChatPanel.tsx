@@ -26,7 +26,7 @@ import {
 } from "../stores/backend-catalog-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
-import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
+import { useCachedTranscript } from "../stores/transcript-cache-store";
 import { t as translate, useI18n } from "../i18n";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
@@ -59,7 +59,9 @@ type DisplayRow =
   | { type: "activity"; key: string; items: Array<ThoughtItem | ToolCallItem> }
   // Shown between sending and the first streamed step, so the turn never looks
   // like it was swallowed.
-  | { type: "pending"; key: string };
+  | { type: "pending"; key: string }
+  // The session opened but its history is still being read.
+  | { type: "loading"; key: string };
 
 function groupRows(items: StreamItem[]): DisplayRow[] {
   const rows: DisplayRow[] = [];
@@ -164,6 +166,16 @@ const PendingRow = memo(function PendingRow() {
   );
 });
 
+const LoadingRow = memo(function LoadingRow() {
+  const { t } = useI18n();
+  return (
+    <View style={styles.pendingRow} accessible={false}>
+      <RingSpinner size={13} tone="muted" />
+      <Text style={styles.pendingLabel}>{t("chat.loadingConversation")}</Text>
+    </View>
+  );
+});
+
 const DisplayRowItem = memo(function DisplayRowItem({
   row,
   streaming,
@@ -176,6 +188,9 @@ const DisplayRowItem = memo(function DisplayRowItem({
   }
   if (row.type === "pending") {
     return <PendingRow />;
+  }
+  if (row.type === "loading") {
+    return <LoadingRow />;
   }
   return <ChatMessageItem item={row.item} />;
 });
@@ -197,7 +212,7 @@ function AgentTranscript() {
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
-  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const cachedTranscript = useCachedTranscript(activeConnectionId, liveAgentId);
   const showingCachedTranscript =
     liveTail.length === 0 &&
     liveHead.length === 0 &&
@@ -213,6 +228,7 @@ function AgentTranscript() {
   const isStreaming = useSessionStore((state) => state.isStreaming) && !showingCachedTranscript;
   const hasOlder = useSessionStore((state) => state.hasOlder);
   const loadingOlder = useSessionStore((state) => state.loadingOlder);
+  const timelineLoading = useSessionStore((state) => state.timelineLoading);
   const loadOlder = useSessionStore((state) => state.loadOlder);
   const listRef = useRef<FlatList<DisplayRow>>(null);
   // Inverted list: offset 0 is the newest edge. Follow new content only while
@@ -293,8 +309,13 @@ function AgentTranscript() {
     if (isStreaming && head.length === 0) {
       list.unshift({ type: "pending", key: "pending" });
     }
+    // A freshly opened session has no rows until its history lands. Blank in
+    // the meantime reads as a conversation that lost its messages.
+    if (list.length === 0 && timelineLoading) {
+      list.push({ type: "loading", key: "loading" });
+    }
     return list;
-  }, [activeRows, committedRows, isStreaming, head.length]);
+  }, [activeRows, committedRows, isStreaming, head.length, timelineLoading]);
   const renderItem = useCallback(
     // The list is inverted, so index 0 is the newest row. Only that row may
     // animate: older activity in the transcript is history, not progress.
@@ -572,7 +593,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const connectionStatus = useConnectionStore((state) => state.connectionState.status);
-  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const cachedTranscript = useCachedTranscript(activeConnectionId, agentId);
   const showingCachedTranscript =
     !hasLiveTranscript &&
     cachedTranscript !== null &&

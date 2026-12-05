@@ -363,7 +363,7 @@ export function SharedHtmlRendererWeb({
           key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
           title={documentTitle || "Document Preview"}
           srcDoc={html}
-          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
           style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(THEME.colors.backgroundSecondary) }}
         />
         <ChangedBlockCursor
