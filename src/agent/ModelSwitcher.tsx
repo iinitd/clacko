@@ -415,9 +415,9 @@ function modelName(label: string): string {
 }
 
 /**
- * Model and thinking level as one compact row under the composer. The session
- * details panel keeps usage and archive; the controls that shape the next turn
- * sit next to the input they apply to.
+ * The model (and mode, when the backend has several) as one compact caption
+ * under the composer. Thinking level lives in the picker sheet: the row is a
+ * label for the input, not a second toolbar.
  */
 export function ComposerModelBar() {
   const styles = useThemedStyles(makeStyles);
@@ -435,7 +435,6 @@ export function ComposerModelBar() {
   const setLastProvider = usePreferencesStore((state) => state.setLastProvider);
   const setLastModel = usePreferencesStore((state) => state.setLastModel);
   const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
-  const modelReasoning = usePreferencesStore((state) => state.modelReasoning);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -445,9 +444,6 @@ export function ComposerModelBar() {
   const currentEntry = entries.find((entry) => entry.provider === provider);
   const currentModel = currentEntry?.models.find((candidate) => candidate.id === model);
   const label = modelName(currentModel?.label ?? model ?? t("model.none"));
-  const reasoningMeta = currentModel?.reasoning;
-  const efforts = reasoningMeta?.efforts ?? [];
-  const choice = (model ? modelReasoning[model] : undefined) ?? { enabled: false };
 
   async function applySelection(selection: ProviderModelSelection) {
     setError(null);
@@ -493,58 +489,6 @@ export function ComposerModelBar() {
           </Text>
           <Text style={styles.barCaret}>▾</Text>
         </TouchableOpacity>
-        {reasoningMeta?.supported ? <View style={styles.barDivider} /> : null}
-        {reasoningMeta?.supported ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.barChips}>
-            {reasoningMeta.toggle !== false ? (
-              <TouchableOpacity
-                style={[styles.barChip, !choice.enabled && styles.barChipActive]}
-                onPress={() => {
-                  if (!model) return;
-                  hapticTap("selection");
-                  setModelReasoning(model, { enabled: false });
-                }}
-              >
-                <Text style={[styles.barChipText, !choice.enabled && styles.barChipTextActive]}>
-                  {t("model.thinkingOff")}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-            {efforts.length === 0 ? (
-              <TouchableOpacity
-                style={[styles.barChip, choice.enabled && styles.barChipActive]}
-                onPress={() => {
-                  if (!model) return;
-                  hapticTap("selection");
-                  setModelReasoning(model, { enabled: true });
-                }}
-              >
-                <Text style={[styles.barChipText, choice.enabled && styles.barChipTextActive]}>
-                  {t("model.thinkingOn")}
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              efforts.map((effort) => {
-                const active = choice.enabled === true && (choice.effort ?? efforts[0]) === effort;
-                return (
-                  <TouchableOpacity
-                    key={effort}
-                    style={[styles.barChip, active && styles.barChipActive]}
-                    onPress={() => {
-                      if (!model) return;
-                      hapticTap("selection");
-                      setModelReasoning(model, { enabled: true, effort });
-                    }}
-                  >
-                    <Text style={[styles.barChipText, active && styles.barChipTextActive]}>
-                      {effortLabel(t, effort)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-          </ScrollView>
-        ) : null}
       </View>
 
       <ProviderModelPickerModal
@@ -690,21 +634,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingTop: 7,
     paddingLeft: 4,
   },
-  // Mode is a caption ahead of the model pill: it names how the session
-  // works, the pill names what answers it.
-  barMode: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    flexShrink: 0,
-    maxWidth: "30%",
-  },
-  barModeText: {
-    flexShrink: 1,
-    fontSize: 11,
-    fontWeight: "600",
-    color: theme.colors.textSecondary,
-  },
   // A quiet chip: it needs an edge to read as tappable, but a hairline and the
   // faintest fill keep it below the composer's weight.
   barModel: {
@@ -729,30 +658,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   barCaret: {
     fontSize: 8,
     color: theme.colors.textMuted,
-  },
-  barDivider: {
-    width: StyleSheet.hairlineWidth,
-    alignSelf: "stretch",
-    marginVertical: 3,
-    backgroundColor: theme.colors.borderSoft,
-  },
-  barChips: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  // Text only: the row is a caption for the composer, not a second toolbar.
-  barChip: {
-    paddingVertical: 1,
-  },
-  barChipActive: {},
-  barChipText: {
-    fontSize: 11,
-    color: theme.colors.textMuted,
-  },
-  barChipTextActive: {
-    color: theme.colors.textSecondary,
-    fontWeight: "600",
   },
   trigger: {
     flexDirection: "row",
