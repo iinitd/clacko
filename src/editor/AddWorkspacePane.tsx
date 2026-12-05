@@ -177,10 +177,6 @@ export function AddWorkspacePane({
         : browseRoot
           ? basename(browseRoot)
           : "";
-  const canGoUp =
-    Boolean(browseRoot) &&
-    !atBoundary &&
-    (path.length > 0 || parentAbsolute(browseRoot!) !== null);
   const canSelect =
     Boolean(browseRoot) && !loading && !error && (path.length > 0 || browseRoot !== rootCwd);
   // The local backend addresses folders with file:// URIs; showing that under
@@ -256,34 +252,36 @@ export function AddWorkspacePane({
         </View>
       ) : null}
 
-      <View style={styles.headerBand}>
-        <View style={styles.pathBody}>
+      {/* The title is the way up, exactly like the file sheet's folder header:
+          the whole row is the target and the arrow is the hint. */}
+      <Pressable
+        style={({ pressed }) => [styles.headerBand, pressed && !atBoundary && styles.rowPressed]}
+        onPress={goUp}
+        disabled={atBoundary || loading}
+        onPressIn={() => {
+          if (!atBoundary) hapticTap("light");
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={
+          atBoundary ? currentLabel || t("files.folder") : t("files.upOneFolder")
+        }
+      >
+        <View style={[styles.headerInner, !atBoundary && styles.headerInnerNested]}>
+          <View style={[styles.back, atBoundary && styles.backHidden]}>
+            <Icon name="chevron-right" size={15} color={THEME.colors.textSecondary} />
+          </View>
           <Text style={styles.pathTitle} numberOfLines={1}>
             {currentLabel || t("files.folder")}
           </Text>
+          {loading ? <RingSpinner size={14} tone="muted" /> : null}
         </View>
-      </View>
+      </Pressable>
 
       <ScrollView
         style={styles.list}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
       >
-        {canGoUp ? (
-          <Pressable
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            onPress={goUp}
-            onPressIn={() => hapticTap("light")}
-            disabled={loading}
-            accessibilityRole="button"
-            accessibilityLabel={t("files.goParent")}
-          >
-            <View style={styles.rowIcon}>
-              <Icon name="chevron-up" size={15} color={THEME.colors.textMuted} />
-            </View>
-            <Text style={[styles.rowText, styles.parentText]}>{t("files.parentFolder")}</Text>
-          </Pressable>
-        ) : null}
         {entries.map((entry) => (
           <Pressable
             key={entry.path}
@@ -368,22 +366,39 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.surface,
   },
   headerBand: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.colors.borderSoft,
+    backgroundColor: THEME.colors.background,
+  },
+  headerInner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: THEME.spacing.md,
-    paddingVertical: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    gap: 8,
+    minHeight: 44,
+    paddingLeft: THEME.spacing.md,
+    paddingRight: THEME.spacing.md,
+    paddingVertical: THEME.spacing.sm,
   },
-  pathBody: {
-    flex: 1,
-    minWidth: 0,
+  // Room for the back arrow, which is positioned absolutely.
+  headerInnerNested: {
+    paddingLeft: THEME.spacing.md + 30,
+  },
+  back: {
+    position: "absolute",
+    left: THEME.spacing.sm,
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    transform: [{ rotate: "180deg" }],
+  },
+  backHidden: {
+    opacity: 0,
   },
   pathTitle: {
-    fontSize: 16,
-    letterSpacing: 0.2,
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
     color: THEME.colors.text,
   },
   actionBand: {
@@ -433,9 +448,6 @@ const styles = StyleSheet.create({
     width: 18,
     alignItems: "center",
     justifyContent: "center",
-  },
-  parentText: {
-    color: THEME.colors.textSecondary,
   },
   rowPressed: {
     backgroundColor: THEME.colors.backgroundSecondary,
