@@ -8,6 +8,7 @@
 import "./lark-working-copy/plugin";
 import "./epub/plugin";
 import "./pdf/plugin";
+import "./image/plugin";
 import "./markdown/plugin";
 import "./web-preview/plugin";
 

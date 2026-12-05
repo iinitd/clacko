@@ -196,6 +196,7 @@ export const en = {
   "chat.archiveActiveBody": "\"{title}\" will be archived on the server. Clacko will switch to the nearest remaining session.",
   "chat.archiveBody": "\"{title}\" will be archived on the server and disappear from this list.",
   "chat.archive": "Archive",
+  "image.couldNotOpen": "Could not open this image.",
   "chat.couldNotDelete": "Could not delete this session.",
   "chat.couldNotRename": "Could not rename this session.",
   "chat.renameUnsupported": "This backend does not support renaming sessions.",

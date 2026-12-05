@@ -33,8 +33,8 @@ import {
   bytesToBase64,
 } from "./resolve-doc-images";
 import { isNative } from "../constants/platform";
+import { IMAGE_EXTS, NATIVE_IMAGE_EXTS } from "./image-formats";
 
-const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"]);
 const EPUB_EXTS = new Set([".epub", ".ibooks"]);
 const MOBI_EXTS = new Set([".mobi", ".azw", ".azw3", ".prc"]);
 
@@ -165,6 +165,17 @@ export async function openWorkspaceDocument(
 
   if (isImagePath(path)) {
     if (!client) throw new Error("Not connected to backend");
+    // The native viewer reads the picture itself, so opening one does not wait
+    // for its bytes to travel through a base64 string and the document HTML.
+    // Switching between images therefore shows the viewer (and a spinner) at
+    // once, with the picture arriving after.
+    if (NATIVE_IMAGE_EXTS.has(extname(path))) {
+      useEditorStore.getState().openDocument(path, basename(path), "", false);
+      useContentStore.getState().openFile(path, "image");
+      usePreferencesStore.getState().setLastDocument(cwd, path);
+      return true;
+    }
+    // SVG and desktop formats only a WebView draws: keep the document path.
     const file = await client.readFile(cwd, path);
     if (!isCurrent()) return false;
     const mime = file.mime || "image/png";

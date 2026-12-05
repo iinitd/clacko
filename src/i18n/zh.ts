@@ -198,6 +198,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.archiveActiveBody": "\"{title}\" 会在服务器上归档。Clacko 会切换到最近的一个剩余会话。",
   "chat.archiveBody": "\"{title}\" 会在服务器上归档，并从列表中消失。",
   "chat.archive": "归档",
+  "image.couldNotOpen": "无法打开这张图片。",
   "chat.couldNotDelete": "无法删除这个会话。",
   "chat.couldNotRename": "无法重命名这个会话。",
   "chat.renameUnsupported": "这个后端不支持重命名会话。",
