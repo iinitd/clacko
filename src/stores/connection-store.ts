@@ -382,6 +382,9 @@ export const useConnectionStore = create<ConnectionStore>()(
               const pendingPermissions = new Set<string>();
               const allowInactivePermission = (agentId: string, request: BackendPermissionRequest) => {
                 if (!request.id || retiringClients.has(client)) return;
+                // A question needs its reader. Approving it silently would pick
+                // the first option; leave it pending for the session to show.
+                if (request.kind === "question") return;
                 const state = get();
                 if (!state.connections.some((entry) => entry.id === profile.id && entry.client === client)) return;
                 if (state.client === client && !state.isSwitchingConnection) return;

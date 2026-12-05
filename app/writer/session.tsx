@@ -424,21 +424,24 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const pageRef = useRef(page);
   pageRef.current = page;
 
+  const folderForOpenDocument = useCallback(
+    () =>
+      showingFilesPreview || !liveFilesCwd
+        ? ""
+        : openDocumentPath && openDocumentPath.includes("/")
+          ? openDocumentPath.slice(0, openDocumentPath.lastIndexOf("/"))
+          : "",
+    [liveFilesCwd, openDocumentPath, showingFilesPreview],
+  );
   const openFiles = useCallback(() => {
     dismissKeyboard();
     // A document opened from another app may have landed since the last sweep.
     void sweepDocumentInbox();
     // While reconnecting the cached tree only covers folders that were expanded
     // last time, so start at its root instead of an uncached subfolder.
-    setFilesFolder(
-      showingFilesPreview || !liveFilesCwd
-        ? ""
-        : openDocumentPath && openDocumentPath.includes("/")
-          ? openDocumentPath.slice(0, openDocumentPath.lastIndexOf("/"))
-          : "",
-    );
+    setFilesFolder(folderForOpenDocument());
     useEditorStore.getState().openFilesSheet();
-  }, [openDocumentPath, liveFilesCwd, showingFilesPreview]);
+  }, [folderForOpenDocument]);
   const importFiles = useCallback(async () => {
     if (!liveFilesCwd) return;
     try {
@@ -461,6 +464,17 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const filesSheetOpen = useEditorStore((state) => state.filesSheetOpen);
   // The local workspace has no file watcher: while the file sheet is open, its
   // listing is polled so files the agent (or another app) wrote show up.
+  const filesSheetWasOpen = useRef(false);
+  useEffect(() => {
+    const opened = filesSheetOpen && !filesSheetWasOpen.current;
+    filesSheetWasOpen.current = filesSheetOpen;
+    if (!opened) return;
+    void sweepDocumentInbox();
+    const folder = folderForOpenDocument();
+    setFilesFolder(folder);
+    setFilesRefreshToken((token) => token + 1);
+  }, [filesSheetOpen, folderForOpenDocument]);
+
   useEffect(() => {
     if (!filesSheetOpen) return;
     return startVisibilityAwarePoller(

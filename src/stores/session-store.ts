@@ -331,7 +331,17 @@ function installTimelineCapture(
     if (messageAgentId !== agentId) return;
     if (typedEvent.type === "timeline" && isHiddenSystemPrompt(typedEvent.item)) return;
     if (typedEvent.type === "permission_requested") {
-      void autoAllowPermission(client, agentId, typedEvent.request);
+      // Questions are not approvals: answering with the first allow action
+      // would pick an option for the reader. Keep them for the card.
+      if (typedEvent.request.kind === "question") {
+        capturedEvents.push({
+          event: typedEvent,
+          seq: message.seq ?? null,
+          epoch: message.epoch ?? null,
+        });
+      } else {
+        void autoAllowPermission(client, agentId, typedEvent.request);
+      }
       return;
     }
     capturedEvents.push({
@@ -345,6 +355,9 @@ function installTimelineCapture(
     const messageAgentId = message.agentId;
     const request = message.request;
     if (messageAgentId !== agentId) return;
+    // The stream copy carries question requests; this listener only handles
+    // the approval path. Auto-allowing a question would answer it for the reader.
+    if (request.kind === "question") return;
     void autoAllowPermission(client, agentId, request);
   });
   return () => {

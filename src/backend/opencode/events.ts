@@ -58,6 +58,10 @@ export class OpenCodeEvents {
   private readonly updateListeners = new Set<Listener<BackendAgentUpdateMessage>>();
   private readonly permissionListeners = new Set<Listener<BackendPermissionRequestMessage>>();
   private readonly permissions = new Map<string, string>();
+  // The request that was last shown for a permission. Fetching pending requests
+  // again after a reconnect has to re-emit the same card, not just remember
+  // that the server is still waiting.
+  private readonly permissionRequests = new Map<string, BackendPermissionRequest>();
   // OpenCode asks questions with forms, not permissions: a title plus fields.
   // A form is walked one field at a time, so the map is keyed by the request id
   // of the field currently being asked.
@@ -70,6 +74,7 @@ export class OpenCodeEvents {
       fields: Array<Record<string, unknown>>;
       index: number;
       answers: Record<string, unknown>;
+      request?: BackendPermissionRequest;
     }
   >();
   private readonly stopEvents: () => void;
@@ -414,6 +419,8 @@ export class OpenCodeEvents {
       .map(asRecord)
       .filter((field) => !asBoolean(field.hidden));
     if (fields.length === 0) return;
+    // A live event and a pending-list sync can race on the same form.
+    if ([...this.forms.values()].some((state) => state.formID === id)) return;
 
     this.track(sessionID);
     this.askNext({ formID: id, sessionID, title, fields, index: 0, answers: {} });
@@ -439,6 +446,7 @@ export class OpenCodeEvents {
     fields: Array<Record<string, unknown>>;
     index: number;
     answers: Record<string, unknown>;
+    request?: BackendPermissionRequest;
   }): void {
     while (state.index < state.fields.length) {
       if (this.fieldApplies(state.fields[state.index]!, state.answers)) break;
@@ -487,6 +495,7 @@ export class OpenCodeEvents {
         : {}),
       actions,
     };
+    state.request = request;
     this.emit(state.sessionID, { type: "permission_requested", request });
     notify(this.permissionListeners, { agentId: state.sessionID, request });
   }
@@ -553,6 +562,7 @@ export class OpenCodeEvents {
       ],
     };
     this.permissions.set(id, sessionID);
+    this.permissionRequests.set(id, permission);
     this.track(sessionID);
     this.emit(sessionID, { type: "permission_requested", request: permission });
     notify(this.permissionListeners, { agentId: sessionID, request: permission });
@@ -598,7 +608,56 @@ export class OpenCodeEvents {
         body: JSON.stringify({ decision }),
       },
     );
+    this.permissionRequests.delete(requestId);
     if (this.permissions.delete(requestId)) this.emit(id, { type: "permission_resolved" });
+  }
+
+  /**
+   * A question or permission can be raised while the app is backgrounded, on
+   * another connection, or while the event stream is reconnecting. History
+   * catch-up restores the transcript but not the pending form, so the tool row
+   * stays "running" with nothing to answer. Ask the server what it is still
+   * waiting on whenever a timeline is restored.
+   */
+  private async syncPending(sessionID: string): Promise<void> {
+    const origin = `/api/session/${encodeURIComponent(sessionID)}`;
+    const [forms, permissions] = await Promise.all([
+      this.transport.requestJson<Record<string, unknown>>(`${origin}/form`).catch(() => null),
+      this.transport.requestJson<Record<string, unknown>>(`${origin}/permission`).catch(() => null),
+    ]);
+
+    const formList = asRecord(forms).data;
+    if (Array.isArray(formList)) {
+      for (const entry of formList) {
+        const info = asRecord(entry);
+        const id = asString(info.id);
+        if (!id) continue;
+        const existing = [...this.forms.values()].find((state) => state.formID === id);
+        if (existing?.request) {
+          this.emit(existing.sessionID, { type: "permission_requested", request: existing.request });
+          notify(this.permissionListeners, { agentId: existing.sessionID, request: existing.request });
+          continue;
+        }
+        this.form(info);
+      }
+    }
+
+    const permissionList = asRecord(permissions).data;
+    if (Array.isArray(permissionList)) {
+      for (const entry of permissionList) {
+        const info = asRecord(entry);
+        const id = asString(info.id);
+        if (!id) continue;
+        const existing = this.permissionRequests.get(id);
+        const owner = this.permissions.get(id) ?? sessionID;
+        if (existing) {
+          this.emit(owner, { type: "permission_requested", request: existing });
+          notify(this.permissionListeners, { agentId: owner, request: existing });
+          continue;
+        }
+        this.ask(info);
+      }
+    }
   }
 
   async fetchTimeline(id: string, options?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline> {
@@ -639,6 +698,7 @@ export class OpenCodeEvents {
         });
       }
     }
+    await this.syncPending(id);
     const agent = this.sessions.getAgent(id);
     const maxSeq = captureSeq;
     return {

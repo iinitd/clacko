@@ -109,9 +109,58 @@ function formatToolValue(value: unknown): string | null {
   }
 }
 
+// OpenCode and the built-in agent send questions as a tool call. The input is
+// a structured list, so printing it as JSON buries the question and every
+// option in punctuation. Show the same text the card shows.
+const objectOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+function questionToolParts(item: ToolCallItem): ToolPart[] | null {
+  const input = item.input;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  const questions = Array.isArray(record.questions) ? record.questions : null;
+  if (questions) {
+    const parts: ToolPart[] = [];
+    for (const [index, raw] of questions.entries()) {
+      const question = objectOf(raw);
+      const title = typeof question.header === "string" && question.header.trim()
+        ? question.header
+        : `Question ${index + 1}`;
+      const lines = [typeof question.question === "string" ? question.question : ""].filter(Boolean);
+      if (Array.isArray(question.options)) {
+        for (const rawOption of question.options) {
+          const option = objectOf(rawOption);
+          const text = [option.label, option.description]
+            .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+            .join(" — ");
+          if (text) lines.push(`• ${text}`);
+        }
+      }
+      parts.push({ key: title, value: lines.join("\n"), kind: "text" });
+    }
+    return parts.length > 0 ? parts : null;
+  }
+  if (typeof record.question === "string" && Array.isArray(record.options)) {
+    const lines = [record.question];
+    for (const option of record.options) {
+      if (typeof option === "string") lines.push(`• ${option}`);
+    }
+    return [{ key: "", value: lines.join("\n"), kind: "text" }];
+  }
+  return null;
+}
+
 function toolParts(item: ToolCallItem): ToolPart[] {
   const parts: ToolPart[] = [];
   const name = item.name.trim() || "Tool";
+  const normalizedName = normalizeKey(name);
+  if (normalizedName === "question" || normalizedName === "askuser") {
+    const questions = questionToolParts(item);
+    if (questions) return questions;
+  }
   const detail = item.detail?.trim();
   // Only needed when the long-name header falls back to "Tool".
   if (name.length > 10 && detail) {
