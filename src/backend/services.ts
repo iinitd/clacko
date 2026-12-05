@@ -10,6 +10,14 @@ export interface BackendServiceDefinition<Options = unknown> {
   label: string;
   kind: BackendKind;
   create: (options: Options) => WriterBackend;
+  /**
+   * Swap configuration on a live client when the transport can keep its state.
+   * For a local workspace this is what lets a new model key take effect without
+   * closing the backend and losing the open session.
+   */
+  reconfigure?: (client: WriterBackend, options: Options) => void | Promise<void>;
+  /** Persist anything still buffered, before a replacement client reads it. */
+  flush?: (client: WriterBackend) => Promise<void>;
 }
 
 const services = new Map<string, BackendServiceDefinition<unknown>>();

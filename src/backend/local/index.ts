@@ -497,7 +497,18 @@ function coalesceTimelineEntries(entries: BackendTimelineEntry[]): BackendTimeli
   return out;
 }
 
-export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterBackend {
+export interface LocalHarnessBackend extends WriterBackend {
+  /**
+   * Swap keys, endpoints and the search key on a live backend. Sessions are
+   * keyed by provider id and live in this instance, so they survive the swap;
+   * only the model catalog for a changed endpoint is refetched.
+   */
+  reconfigure(options: LocalHarnessOptions): void;
+  /** Write every pending session file now. */
+  flush(): Promise<void>;
+}
+
+export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHarnessBackend {
   let state: ConnectionState = { status: "idle" };
   let root = "";
   let closed = false;
@@ -676,35 +687,37 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
     }
   };
 
-  const rawProviders: LocalProviderOptions[] = options.providers?.length
-    ? options.providers
-    : [{ apiKey: "", baseUrl: "" }];
-  const providers = rawProviders.map((entry, index) => {
-    const profile = resolveLocalProviderProfile(entry.baseUrl);
-    const preset = localProviderPreset(entry.preset);
-    return {
-      id: `local-${index}`,
-      apiKey: entry.apiKey,
-      baseUrl: entry.baseUrl ?? "",
-      profile,
-      // An explicit choice wins; "auto" (and older configs) fall back to the
-      // catalog, then to the endpoint's own label.
-      format: entry.format ?? "auto",
-      label: entry.label?.trim() || preset?.label || profile.label,
-    };
-  });
-  // Keep duplicate labels distinguishable in the provider picker.
-  {
+  const buildProviders = (raw: LocalProviderOptions[] | undefined) => {
+    const list = (raw?.length ? raw : [{ apiKey: "", baseUrl: "" }]).map((entry, index) => {
+      const profile = resolveLocalProviderProfile(entry.baseUrl);
+      const preset = localProviderPreset(entry.preset);
+      return {
+        id: `local-${index}`,
+        apiKey: entry.apiKey,
+        baseUrl: entry.baseUrl ?? "",
+        profile,
+        // An explicit choice wins; "auto" (and older configs) fall back to the
+        // catalog, then to the endpoint's own label.
+        format: entry.format ?? "auto",
+        label: entry.label?.trim() || preset?.label || profile.label,
+      };
+    });
+    // Keep duplicate labels distinguishable in the provider picker.
     const seen = new Map<string, number>();
-    for (const provider of providers) {
+    for (const provider of list) {
       const count = (seen.get(provider.label) ?? 0) + 1;
       seen.set(provider.label, count);
       if (count > 1) provider.label = `${provider.label} ${count}`;
     }
-  }
+    return list;
+  };
+
+  let providers = buildProviders(options.providers);
+
+  let searchApiKey = options.searchApiKey;
 
   // Chat is available exactly when at least one enabled key group has a key.
-  const apiEnabled = providers.some((provider) => Boolean(provider.apiKey.trim()));
+  let apiEnabled = providers.some((provider) => Boolean(provider.apiKey.trim()));
   const providerFor = (providerId: string | null | undefined) =>
     providers.find((entry) => entry.id === providerId) ?? providers[0];
   // The list the provider returns is the only source of truth: whatever it puts
@@ -989,7 +1002,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
           })(modelId);
       const localTools = createLocalTools({
         cwd: normalizeLocalCwd(session.agent.cwd),
-        searchApiKey: options.searchApiKey,
+        searchApiKey,
         askUser: (question, choices) => {
           const id = uniqueId("ask");
           const labels = new Map(choices.map((label, index) => [`option-${index}`, label]));
@@ -1201,7 +1214,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       console.log("[local] connect start", {
         providers: providers.length,
         hasKey: providers.some((provider) => Boolean(provider.apiKey)),
-        search: Boolean(options.searchApiKey),
+        search: Boolean(searchApiKey),
         apiEnabled,
       });
       publishStatus({ status: "connecting", attempt: 1 });
@@ -1220,15 +1233,54 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
       }
     },
 
-    async close() {
-      closed = true;
+    reconfigure(next) {
+      if (closed) return;
+      const before = new Map(
+        providers.map((provider) => [
+          provider.id,
+          { apiKey: provider.apiKey, baseUrl: provider.baseUrl, format: provider.format },
+        ]),
+      );
+      providers = buildProviders(next.providers);
+      apiEnabled = providers.some((provider) => Boolean(provider.apiKey.trim()));
+      searchApiKey = next.searchApiKey;
+      for (const provider of providers) {
+        const previous = before.get(provider.id);
+        if (
+          !previous ||
+          previous.apiKey !== provider.apiKey ||
+          previous.baseUrl !== provider.baseUrl ||
+          previous.format !== provider.format
+        ) {
+          // A different endpoint or key lists different models; the cached
+          // catalog belongs to the old credentials.
+          providerModelCache.delete(provider.id);
+        }
+      }
+      // Sessions survive by id. One whose provider disappeared moves to the
+      // first configured provider and lets the UI re-pick a model.
+      const fallback = providers[0];
       for (const session of sessions.values()) {
-        session.controller?.abort();
+        if (providers.some((provider) => provider.id === session.agent.provider)) continue;
+        session.agent.provider = fallback?.id ?? "local-0";
+        session.agent.model = "";
+        publishAgent(session);
+      }
+    },
+
+    async flush() {
+      for (const session of sessions.values()) {
         const timer = saveTimers.get(session.agent.id);
         if (timer) clearTimeout(timer);
         saveTimers.delete(session.agent.id);
       }
       await Promise.all([...sessions.values()].map((session) => persistSession(session)));
+    },
+
+    async close() {
+      closed = true;
+      for (const session of sessions.values()) session.controller?.abort();
+      await this.flush();
       sessions.clear();
       publishStatus({ status: "disposed" });
     },

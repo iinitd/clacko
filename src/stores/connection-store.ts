@@ -339,6 +339,32 @@ export const useConnectionStore = create<ConnectionStore>()(
             }));
             return existing.id;
           }
+          // A local client owns its sessions, not its transport: new keys can
+          // be applied in place, so the open conversation is not replaced by a
+          // fresh backend that has to reload it from disk.
+          if (existing && existingStatus !== "disposed" && profile.mode === "local") {
+            const localService = getBackendService("local");
+            if (localService?.reconfigure) {
+              await localService.reconfigure(existing.client, {
+                providers: (profile.localProviders ?? []).filter(
+                  (provider) => provider.enabled !== false,
+                ),
+                searchApiKey: profile.localSearchApiKey ?? "",
+              });
+              set((state) => ({
+                savedConnections: state.savedConnections.map((entry) =>
+                  entry.id === existing.id ? { ...profile, id: existing.id } : entry,
+                ),
+                lastConnectedOk: true,
+              }));
+              return existing.id;
+            }
+          }
+          if (existing && existingStatus !== "disposed" && profile.mode === "local") {
+            // The replacement reads sessions from disk in connect(). Anything
+            // still sitting in the debounce buffer has to land first.
+            await getBackendService("local")?.flush?.(existing.client).catch(() => {});
+          }
           const generation = nextGeneration(profile.id);
           let candidate: WriterBackend | null = null;
           try {
