@@ -4,6 +4,7 @@ import type {
   BackendAgentStatus,
   BackendAgentsResult,
   BackendProvidersSnapshot,
+  BackendSessionMode,
   BackendWorkspaceEntry,
   BackendWorkspacesResult,
   CreateAgentOptions,
@@ -51,16 +52,10 @@ function query(params: Array<string | null | undefined>): string {
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
-export function providerAgentId(provider: string): string {
-  const trimmed = provider.trim();
-  if (!trimmed) throw new Error("Select an OpenCode agent before creating a conversation.");
-  const id = trimmed.startsWith("opencode:") ? trimmed.slice("opencode:".length) : trimmed;
-  if (!id) throw new Error("Select an OpenCode agent before creating a conversation.");
-  return id;
-}
-
-export function agentProvider(agentId: string | undefined): string {
-  return `opencode:${agentId || "build"}`;
+export function agentProvider(_agentId: string | undefined): string {
+  // The agent is a mode, not a provider: every OpenCode conversation belongs to
+  // the same model catalog, and `modeId` carries the agent.
+  return "opencode";
 }
 
 export function parseModelRef(model: string | null | undefined): { providerID: string; id: string } | null {
@@ -108,6 +103,7 @@ export class OpenCodeSessions {
     const next: BackendAgent = {
       id,
       provider: agentProvider(asString(info.agent)),
+      modeId: asString(info.agent) ?? previous?.modeId,
       cwd: asString(asRecord(info.location).directory) ?? previous?.cwd ?? "",
       workspaceId: asString(info.projectID) ?? previous?.workspaceId,
       model: modelRefString(info.model) ?? previous?.model ?? null,
@@ -251,7 +247,7 @@ export class OpenCodeSessions {
 
   async createAgent(options: CreateAgentOptions): Promise<BackendAgent> {
     if (!options.cwd) throw new Error("OpenCode conversations require a working directory.");
-    const agentId = providerAgentId(options.provider);
+    const agentId = options.mode?.trim() || "build";
     const model = parseModelRef(options.model);
     const response = await this.transport.requestJson<Record<string, unknown>>("/api/session", {
       method: "POST",
@@ -353,11 +349,9 @@ export class OpenCodeSessions {
 
   async snapshotProviders(cwd?: string): Promise<BackendProvidersSnapshot> {
     const location = locationQuery(cwd);
-    const [agentsResponse, modelsResponse] = await Promise.all([
-      this.transport.requestJson<Record<string, unknown>>(`/api/agent${location ? `?${location}` : ""}`),
-      this.transport.requestJson<Record<string, unknown>>(`/api/model${query([location, "types=chat"])}`),
-    ]);
-    const agents = Array.isArray(agentsResponse.data) ? agentsResponse.data : [];
+    const modelsResponse = await this.transport.requestJson<Record<string, unknown>>(
+      `/api/model${query([location, "types=chat"])}`,
+    );
     const models = Array.isArray(modelsResponse.data) ? modelsResponse.data : [];
     const availableModels: AgentModelDefinition[] = [];
     const seen = new Set<string>();
@@ -372,31 +366,67 @@ export class OpenCodeSessions {
       availableModels.push({
         id,
         label: asString(row.name) ?? modelId,
-        provider: "",
+        provider: "opencode",
         description: asString(row.description),
       });
     }
-    const entries = agents.flatMap((value) => {
-      const row = asRecord(value);
-      const id = asString(row.id);
-      if (!id) return [];
-      if (asBoolean(row.hidden)) return [];
-      if (asString(row.mode) === "subagent") return [];
-      const provider = agentProvider(id);
-      return [{
-        provider,
-        label: asString(row.name) ?? id,
+    // OpenCode exposes one model catalog. The agents (Build, Plan, custom) are
+    // working modes, listed separately so the picker no longer pretends they
+    // are providers.
+    return {
+      entries: [{
+        provider: "opencode",
+        label: "OpenCode",
         status: availableModels.length > 0 ? "ready" as const : "unavailable" as const,
         enabled: availableModels.length > 0,
-        ...(availableModels.length === 0 ? { error: "No OpenCode chat models are available for this server." } : {}),
+        ...(availableModels.length === 0
+          ? { error: "No OpenCode chat models are available for this server." }
+          : {}),
+        defaultModeId: "build",
         models: availableModels.map((model) => ({
           ...model,
-          provider,
           isDefault: model.id === availableModels[0]?.id,
         })),
-      }];
+      }],
+    };
+  }
+
+  async listSessionModes(cwd?: string): Promise<BackendSessionMode[]> {
+    const location = locationQuery(cwd);
+    const response = await this.transport.requestJson<Record<string, unknown>>(
+      `/api/agent${location ? `?${location}` : ""}`,
+    );
+    const agents = Array.isArray(response.data) ? response.data : [];
+    const modes: BackendSessionMode[] = [];
+    for (const value of agents) {
+      const row = asRecord(value);
+      const id = asString(row.id);
+      if (!id) continue;
+      if (asBoolean(row.hidden)) continue;
+      if (asString(row.mode) === "subagent") continue;
+      const permissions = Array.isArray(row.permissions) ? row.permissions : [];
+      const readOnly = id === "plan" || permissions.some((entry) => {
+        const rule = asRecord(entry);
+        return asString(rule.action) === "edit" && asString(rule.effect) === "deny";
+      });
+      modes.push({
+        id,
+        name: asString(row.name) ?? id,
+        ...(asString(row.description) ? { description: asString(row.description) } : {}),
+        ...(readOnly ? { readOnly: true } : {}),
+      });
+    }
+    return modes;
+  }
+
+  async setSessionMode(id: string, modeId: string): Promise<void> {
+    await this.transport.requestJson(`/api/session/${encodeURIComponent(id)}/agent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent: modeId }),
     });
-    return { entries };
+    const agent = this.agents.get(id);
+    if (agent) this.agents.set(id, { ...agent, modeId });
   }
 
   statusFromSession(info: Record<string, unknown>, active: boolean): BackendAgentStatus {

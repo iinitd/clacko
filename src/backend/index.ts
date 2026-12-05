@@ -17,6 +17,7 @@ export type {
   BackendPermissionRequestMessage,
   BackendPermissionResponse,
   BackendProviderEntry,
+  BackendSessionMode,
   BackendProvidersSnapshot,
   BackendStreamEvent,
   BackendTimelineEntry,

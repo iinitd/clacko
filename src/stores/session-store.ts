@@ -37,6 +37,8 @@ interface SessionStore {
   agentStatus: AgentStatus;
   provider: string | null;
   model: string | null;
+  /** Working mode of the active conversation, when the backend has modes. */
+  modeId: string | null;
   cwd: string | null;
   workspaceId: string | null;
   /** Latest usage the active backend reported, merged from snapshots and events. */
@@ -75,6 +77,8 @@ interface SessionStore {
     initialPrompt: string,
     options?: {
       model?: string;
+      /** Working mode for the new conversation, when the backend has modes. */
+      mode?: string;
       workspaceId?: string;
       // Internal: a fully-built system prompt (used by switchProvider to inject
       // carried-over context) and whether to preserve the on-screen transcript.
@@ -97,6 +101,7 @@ interface SessionStore {
   drainQueue: () => Promise<void>;
   cancelAgent: () => Promise<void>;
   setModel: (model: string | null) => Promise<void>;
+  setMode: (modeId: string) => Promise<void>;
   setRouting: (provider: string, model: string | null) => Promise<void>;
   switchProvider: (provider: string, model?: string | null) => Promise<void>;
   setAgentStatus: (status: AgentStatus) => void;
@@ -606,6 +611,7 @@ function installAgentSubscriptions(
     set({
       agentStatus: status,
       isStreaming: status === "running",
+      ...(message.agent.modeId ? { modeId: message.agent.modeId } : {}),
       ...(message.agent.usage ? { usage: mergeUsage(get().usage, message.agent.usage) } : {}),
     });
   });
@@ -823,6 +829,7 @@ export const useSessionStore = create<SessionStore>()(
     agentStatus: "closed",
     provider: null,
     model: null,
+    modeId: null,
     cwd: null,
     workspaceId: null,
     usage: null,
@@ -867,6 +874,7 @@ export const useSessionStore = create<SessionStore>()(
       initialPrompt: string,
       options?: {
         model?: string;
+        mode?: string;
         workspaceId?: string;
         systemPromptOverride?: string;
         preserveTranscript?: boolean;
@@ -924,6 +932,7 @@ export const useSessionStore = create<SessionStore>()(
           provider,
           cwd,
           model: options?.model,
+          mode: options?.mode,
           workspaceId: options?.workspaceId,
           initialPrompt: systemPrompt,
         });
@@ -943,6 +952,7 @@ export const useSessionStore = create<SessionStore>()(
           isStreaming: agent.status === "running",
           provider: agent.provider,
           model: agent.model,
+          modeId: agent.modeId ?? options?.mode ?? null,
           cwd: agent.cwd,
           workspaceId: agent.workspaceId ?? options?.workspaceId ?? null,
           usage: agent.usage ?? null,
@@ -1107,6 +1117,7 @@ export const useSessionStore = create<SessionStore>()(
         agentStatus: agent.status,
         provider: agent.provider,
         model: agent.model,
+        modeId: agent.modeId ?? null,
         cwd: agent.cwd,
         workspaceId: agent.workspaceId ?? null,
         usage: agent.usage ?? null,
@@ -1567,6 +1578,19 @@ export const useSessionStore = create<SessionStore>()(
       set({ model });
     },
 
+    // Switch the agent behind subsequent turns (OpenCode: Build / Plan).
+    setMode: async (modeId: string) => {
+      const { agentId, _restoreGeneration: generation } = get();
+      if (!agentId) throw new Error("No active agent");
+
+      const client = getClient();
+      if (!client.setSessionMode) return;
+      await client.setSessionMode(agentId, modeId);
+      if (get()._restoreGeneration !== generation || useConnectionStore.getState().client !== client) return;
+      if (get().agentId !== agentId) return;
+      set({ modeId });
+    },
+
     // Re-route an existing agent to another provider/model. Local keeps the same
     // session and transcript; only the next turn's API changes.
     setRouting: async (provider, model) => {
@@ -1621,6 +1645,7 @@ export const useSessionStore = create<SessionStore>()(
         agentStatus: "closed",
         provider: null,
         model: null,
+        modeId: null,
         cwd: null,
         workspaceId: null,
         usage: null,

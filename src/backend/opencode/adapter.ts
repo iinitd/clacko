@@ -127,6 +127,16 @@ export class OpenCodeBackend implements WriterBackend {
     return this.files.readFile(cwd, path);
   }
 
+  listSessionModes(options?: { cwd?: string }) {
+    return this.sessions.listSessionModes(options?.cwd);
+  }
+
+  async setSessionMode(agentId: string, modeId: string) {
+    await this.sessions.setSessionMode(agentId, modeId);
+    // The update carries the new modeId, which the session store reads.
+    this.events.publishAgent(agentId);
+  }
+
   writeTextFile(cwd: string, path: string, text: string) {
     return this.files.writeFile(cwd, path, text);
   }

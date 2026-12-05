@@ -34,6 +34,8 @@ export interface BackendAgent {
   /** An opaque writing-conversation ID, distinct from a configured runtime/profile ID. */
   id: string;
   provider: string;
+  /** Working mode chosen for this conversation, when the backend has modes. */
+  modeId?: string;
   cwd: string;
   workspaceId?: string;
   model: string | null;
@@ -88,6 +90,20 @@ export interface CreateAgentOptions {
   model?: string;
   workspaceId?: string;
   initialPrompt?: string;
+  /** Working mode for the new conversation, when the backend has modes. */
+  mode?: string;
+}
+
+/**
+ * A backend-defined working mode (OpenCode calls these agents): how the
+ * conversation behaves, independent of which model serves it.
+ */
+export interface BackendSessionMode {
+  id: string;
+  name: string;
+  description?: string;
+  /** True when the mode refuses file edits (e.g. OpenCode's Plan). */
+  readOnly?: boolean;
 }
 
 export interface BackendPermissionAction {
@@ -294,6 +310,10 @@ export interface WriterBackend {
   fetchAgentTimeline(agentId: string, options?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline>;
   listDirectory(cwd: string, path: string): Promise<BackendDirectory>;
   readFile(cwd: string, path: string): Promise<BackendFile>;
+  /** Optional: working modes this backend can put a conversation in. */
+  listSessionModes?(options?: { cwd?: string }): Promise<BackendSessionMode[]>;
+  /** Optional: switch the mode used by subsequent turns of a conversation. */
+  setSessionMode?(agentId: string, modeId: string): Promise<void>;
   /**
    * Optional: replace a text file's contents. Backends without it stay
    * read-only, and the editor hides its source save affordance.

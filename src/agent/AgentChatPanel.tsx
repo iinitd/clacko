@@ -885,6 +885,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     try {
       const creation = useSessionStore.getState().createAgent(selection.provider, cwd, "", {
         model: selection.model ?? undefined,
+        mode: selection.mode,
         workspaceId: workspaceId ?? undefined,
       });
       const restoreGeneration = useSessionStore.getState()._restoreGeneration;
@@ -1248,6 +1249,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
+        showModePicker
         title={t("chat.newSession")}
         confirmLabel={t("chat.create")}
         cwd={cwd}
