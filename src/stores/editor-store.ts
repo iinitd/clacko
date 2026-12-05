@@ -109,9 +109,17 @@ interface EditorStore {
   // Bumped when a document was opened from outside the app, so the writer can
   // bring the document page to the front instead of leaving the reader on chat.
   documentViewToken: number;
+  // HTML files open as source. Previewing one runs a full page in the WebView,
+  // which is the slow part; the reader opts in from the header toggle.
+  htmlView: "code" | "preview";
+  // The raw HTML source of the open file, kept so the toggle can re-render
+  // without reading the file again.
+  htmlSource: string | null;
 
   showDocumentView: () => void;
   setContent: (html: string) => void;
+  setHtmlView: (view: "code" | "preview") => void;
+  setHtmlSource: (source: string | null) => void;
   resetDocument: () => void;
   showEmptyDocument: (labels?: { hint: string; action: string }) => void;
   openDocument: (path: string, title: string, html: string, editable?: boolean) => void;
@@ -143,6 +151,8 @@ export const useEditorStore = create<EditorStore>()(
     documentPath: null,
     documentViewToken: 0,
     documentTitle: null,
+    htmlView: "code",
+    htmlSource: null,
     externalContentVersion: 0,
     mode: "preview",
     editable: true,
@@ -160,6 +170,10 @@ export const useEditorStore = create<EditorStore>()(
 
     setContent: (html) => set({ content: html }),
 
+    setHtmlView: (htmlView) => set({ htmlView }),
+
+    setHtmlSource: (htmlSource) => set({ htmlSource }),
+
     resetDocument: () =>
       set((state) => ({
         content: "",
@@ -175,6 +189,8 @@ export const useEditorStore = create<EditorStore>()(
         tocOpen: false,
         reviseBaseline: null,
         changedBlockSigs: [],
+        htmlView: "code",
+        htmlSource: null,
       })),
 
     showEmptyDocument: (labels) =>
@@ -207,6 +223,8 @@ export const useEditorStore = create<EditorStore>()(
         // A different document invalidates any pending change baseline/tint.
         reviseBaseline: null,
         changedBlockSigs: [],
+        htmlView: "code",
+        htmlSource: null,
       })),
 
     reloadContent: (html) =>

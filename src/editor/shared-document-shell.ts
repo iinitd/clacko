@@ -25,7 +25,44 @@ const BRIDGE_SCRIPT = `
     }
   }
 
-  // The empty page's "open files" button lives in the document itself; the
+  // A complete HTML document renders in a frame at its own size; scale it down
+  // so a page-sized canvas (3840x2560 screenshots) fits the screen.
+  function fitHtmlFrames() {
+    var frames = document.querySelectorAll('iframe.kel-html-doc');
+    for (var i = 0; i < frames.length; i += 1) {
+      (function (frame) {
+        try {
+          var doc = frame.contentDocument;
+          var root = doc && doc.documentElement;
+          if (!root) return;
+          var width = Math.max(root.scrollWidth, root.offsetWidth, 0);
+          var height = Math.max(root.scrollHeight, root.offsetHeight, 0);
+          if (width <= 0 || height <= 0) return;
+          var box = frame.parentElement;
+          var available = box ? box.clientWidth : 0;
+          var scale = available > 0 ? Math.min(1, available / width) : 1;
+          frame.style.width = width + 'px';
+          frame.style.height = height + 'px';
+          frame.style.transform = 'scale(' + scale + ')';
+          if (box) box.style.height = Math.round(height * scale) + 'px';
+        } catch (error) {
+          // A frame that cannot be measured is left at its natural size.
+        }
+      })(frames[i]);
+    }
+  }
+
+  function scheduleFitHtmlFrames() {
+    window.requestAnimationFrame(fitHtmlFrames);
+    setTimeout(fitHtmlFrames, 120);
+    setTimeout(fitHtmlFrames, 400);
+  }
+
+  window.addEventListener('load', scheduleFitHtmlFrames);
+  window.addEventListener('resize', scheduleFitHtmlFrames);
+  document.addEventListener('load', scheduleFitHtmlFrames, true);
+
+  // The empty page's "open files" button lives in the document itself;
   // shell forwards the click to the host, which owns the file sheet.
   document.addEventListener('click', function (event) {
     var target = event.target;
@@ -640,6 +677,17 @@ export function buildSharedDocumentHtml(contentHtml: string, dark = false, reade
       color: #94a3b8;
       font-size: 14px;
       text-align: center;
+    }
+    .kel-html-frame {
+      width: 100%;
+      overflow: hidden;
+      margin: 0 auto;
+    }
+    iframe.kel-html-doc {
+      display: block;
+      border: 0;
+      transform-origin: top left;
+      background: #ffffff;
     }
     .kel-empty-action {
       appearance: none;

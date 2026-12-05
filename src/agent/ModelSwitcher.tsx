@@ -346,6 +346,16 @@ export function ProviderModelPickerModal({
 }
 
 // Existing sessions may change model in place, but their provider is immutable.
+// The provider already has its own row in the picker. The bar is a label for
+// the current model, so keep it to the model name: OpenCode refs look like
+// `provider/model`, and some catalogs prefix the name with the provider.
+function modelName(label: string): string {
+  const trimmed = label.trim();
+  const slash = trimmed.lastIndexOf("/");
+  if (slash >= 0) return trimmed.slice(slash + 1).trim() || trimmed;
+  return trimmed.replace(/^[^·:：]+[·:：]\s*/, "").trim() || trimmed;
+}
+
 /**
  * Model and thinking level as one compact row under the composer. The session
  * details panel keeps usage and archive; the controls that shape the next turn
@@ -370,7 +380,7 @@ export function ComposerModelBar() {
 
   const currentEntry = entries.find((entry) => entry.provider === provider);
   const currentModel = currentEntry?.models.find((candidate) => candidate.id === model);
-  const label = currentModel?.label ?? model ?? t("model.none");
+  const label = modelName(currentModel?.label ?? model ?? t("model.none"));
   const reasoningMeta = currentModel?.reasoning;
   const efforts = reasoningMeta?.efforts ?? [];
   const choice = (model ? modelReasoning[model] : undefined) ?? { enabled: false };
@@ -593,12 +603,20 @@ const styles = StyleSheet.create({
   barModel: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
+    gap: 4,
     flexShrink: 0,
-    maxWidth: "38%",
+    maxWidth: "52%",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.backgroundSecondary,
   },
   barModelText: {
+    flexShrink: 1,
     fontSize: 11,
+    fontWeight: "500",
     color: THEME.colors.textSecondary,
   },
   barCaret: {

@@ -5,6 +5,9 @@ import type { DocumentHeading } from "./file-content";
 import { Icon } from "../components/Icon";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
+import { useEditorStore } from "../stores/editor-store";
+import { htmlFileToHtml } from "./file-content";
+import { useI18n } from "../i18n";
 
 /**
  * The document title bar. Tapping it toggles a table-of-contents drawer built
@@ -27,7 +30,19 @@ export function DocumentToc({
   /** Opens the file list. Omitted where there is no workspace behind the page. */
   onOpenFiles?: () => void;
 }) {
+  const { t } = useI18n();
   const hasToc = headings.length > 0;
+  const documentPath = useEditorStore((state) => state.documentPath);
+  const htmlView = useEditorStore((state) => state.htmlView);
+  const htmlSource = useEditorStore((state) => state.htmlSource);
+  const isHtmlDocument = Boolean(documentPath && /\.html?$/i.test(documentPath) && htmlSource !== null);
+  const toggleHtmlView = () => {
+    if (!documentPath || htmlSource === null) return;
+    const next = htmlView === "code" ? "preview" : "code";
+    const store = useEditorStore.getState();
+    store.setHtmlView(next);
+    store.reloadContent(htmlFileToHtml(documentPath, htmlSource, next));
+  };
 
   // Indent nested headings relative to the shallowest heading present, so a doc
   // whose top level is h2 still starts flush-left.
@@ -44,6 +59,23 @@ export function DocumentToc({
 
   return (
     <View style={styles.wrap}>
+      {isHtmlDocument ? (
+        <Pressable
+          style={({ pressed }) => [styles.htmlButton, pressed && styles.filesButtonPressed]}
+          onPress={() => {
+            hapticTap("light");
+            toggleHtmlView();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={htmlView === "code" ? t("editor.htmlPreview") : t("editor.htmlSource")}
+        >
+          <Icon
+            name={htmlView === "code" ? "eye" : "eye-off"}
+            size={18}
+            color={THEME.colors.textMuted}
+          />
+        </Pressable>
+      ) : null}
       <TouchableOpacity
         style={styles.titleBar}
         activeOpacity={onOpenFiles ? 0.6 : 1}
@@ -168,6 +200,16 @@ const styles = StyleSheet.create({
   tocButton: {
     position: "absolute",
     right: THEME.spacing.xs,
+    top: 0,
+    bottom: 0,
+    width: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2,
+  },
+  htmlButton: {
+    position: "absolute",
+    left: THEME.spacing.xs,
     top: 0,
     bottom: 0,
     width: 40,

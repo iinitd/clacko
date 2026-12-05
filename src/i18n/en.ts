@@ -31,6 +31,8 @@ export const en = {
   "common.reconnecting": "Reconnecting…",
   "common.closeImage": "Close image",
   "editor.refreshPreview": "Refresh document preview",
+  "editor.htmlPreview": "Preview HTML",
+  "editor.htmlSource": "Show HTML source",
   "editor.previousEdit": "Jump to previous AI edit",
   "editor.nextEdit": "Jump to next AI edit",
 

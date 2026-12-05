@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore, readWorkspaceTextFile } from "../stores/files-store";
 import { useConnectionStore } from "../stores/connection-store";
-import { fileContentToHtml } from "./file-content";
+import { fileContentToHtml, htmlFileToHtml } from "./file-content";
 import {
   documentAssetPaths,
   hasImageMarkers,
@@ -96,9 +96,16 @@ export function useWatchOpenFile(): number {
       return [...paths].filter((path) => previous.get(path) !== next.get(path));
     }
 
+    const isHtmlDocument = /\.[Hh][Tt][Mm][Ll]?$/.test(watchedDocumentPath);
+    const htmlFor = (raw: string) =>
+      isHtmlDocument
+        ? htmlFileToHtml(watchedDocumentPath, raw, useEditorStore.getState().htmlView)
+        : fileContentToHtml(watchedDocumentPath, raw);
+
     async function reload(raw: string, changedAssets: string[] = []) {
       if (changedAssets.length > 0) invalidateDocumentAssetCache(watchedCwd, changedAssets);
-      const baseHtml = fileContentToHtml(watchedDocumentPath, raw);
+      if (isHtmlDocument) useEditorStore.getState().setHtmlSource(raw);
+      const baseHtml = htmlFor(raw);
       const editor = useEditorStore.getState();
       const baseline = editor.reviseBaseline;
 
@@ -148,7 +155,7 @@ export function useWatchOpenFile(): number {
       try {
         const raw = await readWorkspaceTextFile(watchedCwd, watchedDocumentPath);
         if (cancelled) return;
-        const unresolvedHtml = fileContentToHtml(watchedDocumentPath, raw);
+        const unresolvedHtml = htmlFor(raw);
         const paths = documentAssetPaths(unresolvedHtml);
         const nextSignatures = await assetSignatures(paths);
         if (cancelled) return;

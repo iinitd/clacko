@@ -365,11 +365,39 @@ function codeFileToHtml(path: string, raw: string): string {
   return `<pre><code>${highlightCode(body.replace(/\s+$/, ""), ext)}</code></pre>`;
 }
 
+// HTML files can sit in source or rendered form. Opening defaults to source;
+// the header button flips to a rendered page.
+const FULL_DOCUMENT = /<html[\s>]|<head[\s>]/i;
+
+function escapeSrcdoc(html: string): string {
+  return html
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export function htmlFileToHtml(path: string, raw: string, view: "code" | "preview"): string {
+  if (view !== "preview") return codeFileToHtml(path, raw);
+  // A complete document brings its own html/head/body and page-sized layout
+  // (the app-store shots are 3840x2560 canvases). Injecting its body into this
+  // page drops every rule in its <head>, which rendered as a blank sheet, so it
+  // is shown inside a frame instead and scaled to the available width.
+  if (FULL_DOCUMENT.test(raw)) {
+    return (
+      `<div class="kel-html-frame">` +
+      `<iframe class="kel-html-doc" sandbox="allow-same-origin" ` +
+      `srcdoc="${escapeSrcdoc(raw)}"></iframe></div>`
+    );
+  }
+  return wrapTablesForPreview(normalizeLarkTags(raw));
+}
+
 // Convert a workspace file's raw text into HTML suitable for the editor.
 export function fileContentToHtml(path: string, raw: string): string {
   const ext = extname(path);
   // Even pure-HTML files may contain Lark custom tags, so normalize first.
-  if (HTML_EXTS.has(ext)) return wrapTablesForPreview(normalizeLarkTags(raw));
+  if (HTML_EXTS.has(ext)) return htmlFileToHtml(path, raw, "preview");
   if (TEXT_EXTS.has(ext)) {
     const preview = raw.length > 400_000
       ? `${raw.slice(0, 400_000)}\n\n… truncated for preview`

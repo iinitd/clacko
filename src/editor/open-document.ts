@@ -15,7 +15,7 @@ import { useContentStore } from "../content/content-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { useConnectionStore } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
-import { fileContentToHtml } from "./file-content";
+import { fileContentToHtml, htmlFileToHtml } from "./file-content";
 // Import directly from the registry module, not from the plugins barrel, to
 // break a module cycle: barrel -> lark-working-copy/plugin -> open-document
 // -> barrel. During the barrel's first evaluation, the lark plugin triggers
@@ -75,9 +75,46 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function imageFileToHtml(path: string, dataUrl: string): string {
+/**
+ * Read an image's pixel size without decoding the whole file. The editor page
+ * needs the ratio up front: a bare `height:auto` is only as reliable as the
+ * container around it, and an image opened as a document must not be stretched
+ * to whatever height the WebView happens to have.
+ */
+function imageSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16);
+    const height = view.getUint32(20);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < bytes.length) {
+      if (bytes[offset] !== 0xff) { offset += 1; continue; }
+      const marker = bytes[offset + 1]!;
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
+      const length = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
+      if (length < 2) break;
+      // SOF0-SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        const height = (bytes[offset + 5]! << 8) | bytes[offset + 6]!;
+        const width = (bytes[offset + 7]! << 8) | bytes[offset + 8]!;
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      offset += 2 + length;
+    }
+  }
+  return null;
+}
+
+function imageFileToHtml(path: string, dataUrl: string, size: { width: number; height: number } | null): string {
   const name = basename(path);
-  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;"><img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(name)}" style="max-width:100%;height:auto;border-radius:12px;" /><div style="font-size:13px;color:var(--kel-caption,#64748b);word-break:break-all;text-align:center;">${escapeHtml(name)}</div></div>`;
+  // `aspect-ratio` pins the box to the source pixels and `object-fit: contain`
+  // keeps the picture inside it. Together they make a stretched preview
+  // impossible even if a stylesheet gives the image a fixed height.
+  const ratio = size ? `aspect-ratio:${size.width}/${size.height};object-fit:contain;` : "";
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;"><img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(name)}" style="display:block;width:100%;max-width:100%;height:auto;${ratio}border-radius:12px;" /><div style="font-size:13px;color:var(--kel-caption,#64748b);word-break:break-all;text-align:center;">${escapeHtml(name)}</div></div>`;
 }
 
 // Load a workspace file into the editor and remember it as the last-opened
@@ -134,7 +171,7 @@ export async function openWorkspaceDocument(
     const base64 = await bytesToBase64(file.bytes);
     if (!isCurrent()) return false;
     const dataUrl = base64.startsWith("data:") ? base64 : `data:${mime};base64,${base64}`;
-    const html = imageFileToHtml(path, dataUrl);
+    const html = imageFileToHtml(path, dataUrl, imageSize(file.bytes));
     useEditorStore.getState().openDocument(path, basename(path), html, false);
     useContentStore.getState().openFile(path, "markdown");
     usePreferencesStore.getState().setLastDocument(cwd, path);
@@ -145,6 +182,16 @@ export async function openWorkspaceDocument(
   // Reading can finish after the user switches workspaces. In that case the
   // caller's newer document owns the shared editor/content stores.
   if (!isCurrent()) return false;
+
+  if (/\.[Hh][Tt][Mm][Ll]?$/.test(path)) {
+    const store = useEditorStore.getState();
+    store.openDocument(path, basename(path), htmlFileToHtml(path, raw, "code"), false);
+    store.setHtmlSource(raw);
+    useContentStore.getState().openFile(path, "markdown");
+    usePreferencesStore.getState().setLastDocument(cwd, path);
+    return true;
+  }
+
   const baseHtml = fileContentToHtml(path, raw);
   // Route through the plugin registry so markdown vs. lark-working-copy
   // selection has one source of truth. The lark plugin wins when its match

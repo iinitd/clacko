@@ -33,6 +33,8 @@ export const zh: Record<MessageKey, string> = {
   "common.reconnecting": "正在重连…",
   "common.closeImage": "关闭图片",
   "editor.refreshPreview": "刷新文档预览",
+  "editor.htmlPreview": "预览 HTML",
+  "editor.htmlSource": "查看 HTML 源码",
   "editor.previousEdit": "跳到上一处 AI 修改",
   "editor.nextEdit": "跳到下一处 AI 修改",
 
