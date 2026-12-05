@@ -4,12 +4,17 @@ import type { ActiveSelection } from "../types/annotation";
 import type { DocumentAssetPatch } from "../editor/resolve-doc-images";
 import type { BackendAttachment } from "../backend";
 
-// The empty page carries its own "open files" button: the header only exists
-// once a document is open, so this is the only way in from here.
-function emptyDocumentHtml(hint: string, action: string): string {
+// The empty page carries its own action button: the header only exists once a
+// document is open, so this is the only way in from here. The action decides
+// where the click goes (the file sheet, or model configuration).
+function emptyDocumentHtml(
+  hint: string,
+  action: string,
+  actionType: "open_files" | "open_settings" = "open_files",
+): string {
   return (
     `<div class="kel-empty-document"><div>${hint}</div>` +
-    `<button type="button" class="kel-empty-action">${action}</button></div>`
+    `<button type="button" class="kel-empty-action" data-kel-action="${actionType}">${action}</button></div>`
   );
 }
 
@@ -125,7 +130,15 @@ interface EditorStore {
   setSourceText: (source: string | null) => void;
   setSourceDraft: (draft: string | null) => void;
   resetDocument: () => void;
-  showEmptyDocument: (labels?: { hint: string; action: string }) => void;
+  showEmptyDocument: (labels?: {
+    hint: string;
+    action: string;
+    actionType?: "open_files" | "open_settings";
+  }) => void;
+  // Bumped when the empty page asks for model/connection configuration; the
+  // writer shell owns that sheet and reacts to the change.
+  settingsRequestToken: number;
+  requestSettings: () => void;
   openDocument: (path: string, title: string, html: string, editable?: boolean) => void;
   // Replace the current document's HTML in place (same file, new content from
   // disk). Bumps externalContentVersion so the editor re-syncs.
@@ -154,6 +167,7 @@ export const useEditorStore = create<EditorStore>()(
     annotations: new Map(),
     documentPath: null,
     documentViewToken: 0,
+    settingsRequestToken: 0,
     documentTitle: null,
     documentView: "preview",
     sourceText: null,
@@ -206,11 +220,14 @@ export const useEditorStore = create<EditorStore>()(
         content: emptyDocumentHtml(
           labels?.hint ?? "Select a file from Files to preview it.",
           labels?.action ?? "Open files",
+          labels?.actionType ?? "open_files",
         ),
         externalContentVersion: state.externalContentVersion + 1,
       })),
 
     showDocumentView: () => set((state) => ({ documentViewToken: state.documentViewToken + 1 })),
+
+    requestSettings: () => set((state) => ({ settingsRequestToken: state.settingsRequestToken + 1 })),
 
     openDocument: (path, title, html, editable = true) =>
       set((state) => ({

@@ -77,7 +77,7 @@ const BRIDGE_SCRIPT = `
     var target = event.target;
     while (target && target !== document) {
       if (target.classList && target.classList.contains('kel-empty-action')) {
-        post({ type: 'open_files' });
+        post({ type: target.getAttribute('data-kel-action') || 'open_files' });
         return;
       }
       target = target.parentNode;

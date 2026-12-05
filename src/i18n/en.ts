@@ -207,6 +207,8 @@ export const en = {
   "chat.showFiles": "Show files",
   "chat.showChat": "Show chat",
   "chat.openFiles": "Open files",
+  "content.noApiHint": "This workspace has no model API key yet. Files work as usual; chat starts once one is added.",
+  "content.configureModel": "Set up a model",
   "content.emptyHint": "Select a file from Files to preview it.",
   "chat.openWorkspaces": "Open workspaces",
   "chat.openWorkspacesFinished": "Open workspaces, an agent finished",

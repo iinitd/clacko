@@ -743,11 +743,16 @@ export const useConnectionStore = create<ConnectionStore>()(
 
 
 /** Whether the active local workspace has a usable model API configuration. */
+/** Whether this connection can chat; local needs one enabled key. */
+export function localApiConfigured(saved: SavedBackendConnection | null | undefined): boolean {
+  if (saved?.mode !== "local") return true;
+  return (saved.localProviders ?? []).some((provider) =>
+    provider.enabled !== false && Boolean(provider.apiKey?.trim()));
+}
+
 export function useLocalApiReady(): boolean {
   return useConnectionStore((state) => {
     const saved = state.savedConnections.find((entry) => entry.id === state.activeConnectionId);
-    if (saved?.mode !== "local") return true;
-    return (saved.localProviders ?? []).some((provider) =>
-      provider.enabled !== false && Boolean(provider.apiKey?.trim()));
+    return localApiConfigured(saved);
   });
 }

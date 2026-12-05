@@ -223,6 +223,12 @@ export function SharedHtmlRendererWeb({
           }
           break;
         }
+        case "open_files":
+          useEditorStore.getState().openFilesSheet();
+          break;
+        case "open_settings":
+          useEditorStore.getState().requestSettings();
+          break;
         case "codeCopyReady":
           console.log("[copy] code blocks", msg.count);
           break;
