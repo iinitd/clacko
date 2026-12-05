@@ -1146,6 +1146,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     justifyContent: "flex-end",
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
+    // The page background is the same surface colour, so this gap reads as
+    // part of the band. It matches the content's top padding above it, which
+    // keeps the pill the same distance from the header and the first group.
+    marginBottom: THEME.spacing.sm,
     backgroundColor: theme.colors.surface,
   },
   addPill: {
