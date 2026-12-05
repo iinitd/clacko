@@ -213,9 +213,8 @@ function AgentTranscript() {
   const liveCwd = useSessionStore((state) => state.cwd);
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const cachedTranscript = useCachedTranscript(activeConnectionId, liveAgentId);
-  const showingCachedTranscript =
-    liveTail.length === 0 &&
-    liveHead.length === 0 &&
+  const timelineLoading = useSessionStore((state) => state.timelineLoading);
+  const cachedMatches =
     cachedTranscript !== null &&
     (cachedTranscript.tail.length > 0 || cachedTranscript.head.length > 0) &&
     (!liveAgentId || cachedTranscript.agentId === liveAgentId) &&
@@ -223,12 +222,22 @@ function AgentTranscript() {
       !cachedTranscript.connectionId ||
       cachedTranscript.connectionId === activeConnectionId) &&
     (!liveCwd || cachedTranscript.cwd === liveCwd);
-  const tail = showingCachedTranscript && cachedTranscript ? cachedTranscript.tail : liveTail;
-  const head = showingCachedTranscript && cachedTranscript ? cachedTranscript.head : liveHead;
+  // A switched-to session arrives in two pieces: live events from a running
+  // turn land immediately, while the history read can take seconds. Stand the
+  // remembered history in for whichever side is still empty, so the panel never
+  // shows the current turn alone above a blank page.
+  const showingCachedTail =
+    cachedMatches && liveTail.length === 0 && (timelineLoading || liveHead.length === 0);
+  const showingCachedHead =
+    cachedMatches && liveHead.length === 0 && (timelineLoading || liveTail.length === 0);
+  const showingCachedTranscript = showingCachedTail && showingCachedHead;
+  const tail = showingCachedTail && cachedTranscript ? cachedTranscript.tail : liveTail;
+  const head = showingCachedHead && cachedTranscript ? cachedTranscript.head : liveHead;
+  // Only a fully remembered view stops being live; a remembered tail under a
+  // live head is still an actively streaming turn.
   const isStreaming = useSessionStore((state) => state.isStreaming) && !showingCachedTranscript;
   const hasOlder = useSessionStore((state) => state.hasOlder);
   const loadingOlder = useSessionStore((state) => state.loadingOlder);
-  const timelineLoading = useSessionStore((state) => state.timelineLoading);
   const loadOlder = useSessionStore((state) => state.loadOlder);
   const listRef = useRef<FlatList<DisplayRow>>(null);
   // Inverted list: offset 0 is the newest edge. Follow new content only while
@@ -310,12 +319,14 @@ function AgentTranscript() {
       list.unshift({ type: "pending", key: "pending" });
     }
     // A freshly opened session has no rows until its history lands. Blank in
-    // the meantime reads as a conversation that lost its messages.
-    if (list.length === 0 && timelineLoading) {
+    // the meantime reads as a conversation that lost its messages, and a
+    // running turn's steps arriving first would otherwise look like the whole
+    // conversation.
+    if (timelineLoading && tail.length === 0) {
       list.push({ type: "loading", key: "loading" });
     }
     return list;
-  }, [activeRows, committedRows, isStreaming, head.length, timelineLoading]);
+  }, [activeRows, committedRows, isStreaming, head.length, tail.length, timelineLoading]);
   const renderItem = useCallback(
     // The list is inverted, so index 0 is the newest row. Only that row may
     // animate: older activity in the transcript is history, not progress.

@@ -10,8 +10,14 @@ import { useSessionStore } from "./session-store";
 // a real agent is live, so input stays disabled until that restore completes.
 
 const CACHE_KEY = "clacko-transcript-cache";
+// A few recent conversations, persisted when they are left, so reopening one
+// (or relaunching the app) does not wait on a history read that can take
+// several seconds on a long session.
+const SESSIONS_KEY = "clacko-transcript-sessions";
 const MAX_ITEMS = 300;
 const MAX_CHARS = 300_000;
+const MAX_SESSIONS_CHARS = 400_000;
+const MAX_PERSISTED_SESSIONS = 4;
 const SAVE_DELAY_MS = 1_200;
 
 export interface CachedTranscript {
@@ -47,7 +53,7 @@ export const useTranscriptCacheStore = create<TranscriptCacheStore>()((set) => (
   snapshot: null,
   sessions: {},
   setSnapshot: (snapshot) => set({ snapshot }),
-  remember: (snapshot) =>
+  remember: (snapshot) => {
     set((state) => {
       const key = transcriptCacheKey(snapshot.connectionId, snapshot.agentId);
       const sessions = { ...state.sessions, [key]: snapshot };
@@ -64,8 +70,36 @@ export const useTranscriptCacheStore = create<TranscriptCacheStore>()((set) => (
           .forEach((stale) => delete sessions[stale]);
       }
       return { sessions };
-    }),
+    });
+    void persistSessions(useTranscriptCacheStore.getState().sessions);
+  },
 }));
+
+// Oldest first, so `.slice(-n)` keeps the n most recently left sessions.
+function bySavedAt(map: Record<string, CachedTranscript>): string[] {
+  return Object.keys(map).sort((a, b) =>
+    (map[a]?.savedAt ?? "").localeCompare(map[b]?.savedAt ?? ""),
+  );
+}
+
+async function persistSessions(map: Record<string, CachedTranscript>): Promise<void> {
+  const keys = bySavedAt(map).slice(-MAX_PERSISTED_SESSIONS);
+  const kept: Record<string, CachedTranscript> = {};
+  for (const key of keys) kept[key] = map[key]!;
+  let raw = JSON.stringify(kept);
+  while (raw.length > MAX_SESSIONS_CHARS && Object.keys(kept).length > 1) {
+    delete kept[bySavedAt(kept)[0]!];
+    raw = JSON.stringify(kept);
+  }
+  // One oversized conversation still lives in the single-snapshot cache; do
+  // not let it crowd out the rest of the map.
+  if (raw.length > MAX_SESSIONS_CHARS) return;
+  try {
+    await AsyncStorage.setItem(SESSIONS_KEY, raw);
+  } catch {
+    // A failed write only costs the next launch its instant paint.
+  }
+}
 
 /** The best transcript to stand in for a session whose live tail is empty. */
 export function useCachedTranscript(
@@ -184,7 +218,34 @@ async function loadSnapshot(): Promise<void> {
   }
 }
 
+async function loadSessions(): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(SESSIONS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, Partial<CachedTranscript>>;
+    const sessions: Record<string, CachedTranscript> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (
+        !value ||
+        typeof value.agentId !== "string" ||
+        typeof value.cwd !== "string" ||
+        !Array.isArray(value.tail) ||
+        !Array.isArray(value.head)
+      ) continue;
+      sessions[key] = value as CachedTranscript;
+    }
+    if (Object.keys(sessions).length === 0) return;
+    // Anything remembered since this read started is newer and wins.
+    useTranscriptCacheStore.setState((state) => ({
+      sessions: { ...sessions, ...state.sessions },
+    }));
+  } catch {
+    // A corrupt map falls back to the live session only.
+  }
+}
+
 void loadSnapshot();
+void loadSessions();
 
 // What the previous session was showing, captured before the store switches to
 // the next one. On switch, the outgoing transcript is remembered so coming back
