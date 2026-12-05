@@ -47,6 +47,7 @@ import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import { PressableRow, hapticTap } from "../components/PressableRow";
+import { showToast } from "../components/Toast";
 import { THEME } from "../styles/theme";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 import type { BackendAgentEntry } from "../backend";
@@ -612,6 +613,17 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
   const client = useConnectionStore((state) => state.client);
   const connections = useConnectionStore((state) => state.connections);
+  const [providerOpen, setProviderOpen] = useState(false);
+  const availableProviders = providerModels.filter((entry) => entry.available);
+  // Only a connection that actually hosts several model providers has a choice
+  // to make; OpenCode has one catalog and stays out of the way.
+  const canSwitchProvider = client?.kind === "local" && availableProviders.length > 1;
+  const currentProviderEntry = providerModels.find((entry) => entry.provider === provider);
+  const currentProviderLabel =
+    currentProviderEntry?.label === "Built-in"
+      ? t("connection.builtIn")
+      : currentProviderEntry?.label ?? provider ?? t("model.providerFallback");
+
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const connectionStatus = useConnectionStore((state) => state.connectionState.status);
@@ -689,6 +701,26 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     setNewSessionError(null);
     setNewSessionPickerOpen(false);
   }, [client, activeConnectionId, cwd]);
+
+  async function chooseProvider(nextProvider: string) {
+    setProviderOpen(false);
+    const entry = availableProviders.find((candidate) => candidate.provider === nextProvider);
+    if (!entry) return;
+    const preferences = usePreferencesStore.getState();
+    const nextModel =
+      entry.models.find((candidate) => candidate.id === preferences.lastModel)?.id ??
+      entry.models.find((candidate) => candidate.isDefault)?.id ??
+      entry.models[0]?.id ??
+      null;
+    try {
+      await useSessionStore.getState().setRouting(nextProvider, nextModel);
+      preferences.setLastProvider(nextProvider);
+      preferences.setLastModel(nextModel);
+      hapticTap("selection");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("model.failed"));
+    }
+  }
 
   async function deleteSession(item: CatalogSession) {
     const wasActive = item.connectionId === activeConnectionId && item.agent.id === agentId;
@@ -1169,6 +1201,62 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 </View>
               </TouchableOpacity>
             ) : null}
+            {canSwitchProvider ? (
+              <>
+                <TouchableOpacity
+                  style={styles.switcherModelRow}
+                  activeOpacity={0.6}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("model.provider")}
+                  accessibilityState={{ expanded: providerOpen }}
+                  onPress={() => {
+                    hapticTap("light");
+                    setProviderOpen((open) => !open);
+                  }}
+                >
+                  <Text style={styles.switcherModelLabel}>{t("model.provider")}</Text>
+                  <View style={styles.infoNamePill}>
+                    <Text style={styles.infoNameText} numberOfLines={1}>
+                      {currentProviderLabel}
+                    </Text>
+                    <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
+                  </View>
+                </TouchableOpacity>
+                {providerOpen ? (
+                  <View style={styles.providerList}>
+                    {availableProviders.map((entry) => {
+                      const active = entry.provider === provider;
+                      const label =
+                        entry.label === "Built-in" ? t("connection.builtIn") : entry.label;
+                      return (
+                        <PressableRow
+                          key={entry.provider}
+                          style={styles.providerRow}
+                          onPress={() => {
+                            void chooseProvider(entry.provider);
+                          }}
+                          scale={false}
+                          haptic="selection"
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          accessibilityLabel={label}
+                        >
+                          <Text
+                            style={[
+                              styles.providerRowText,
+                              active && styles.providerRowTextActive,
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                          {active ? <Icon name="check" size={15} color={theme.colors.text} /> : null}
+                        </PressableRow>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
             <View style={styles.switcherModelRow}>
               <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
               <ModelSwitcher />
@@ -1249,6 +1337,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
+        showProviderPicker
         showModePicker
         title={t("chat.newSession")}
         confirmLabel={t("chat.create")}
@@ -1613,6 +1702,28 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   reasoningUnsupported: {
     fontSize: 13,
     color: theme.colors.textMuted,
+  },
+  providerList: {
+    marginTop: 2,
+    marginBottom: THEME.spacing.xs,
+    borderRadius: THEME.radii.md,
+    backgroundColor: theme.colors.backgroundSecondary,
+    overflow: "hidden",
+  },
+  providerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 9,
+    paddingHorizontal: THEME.spacing.md,
+  },
+  providerRowText: {
+    fontSize: 14,
+    color: theme.colors.textSecondary,
+  },
+  providerRowTextActive: {
+    fontWeight: "600",
+    color: theme.colors.text,
   },
   reasoningChips: {
     flexDirection: "row",

@@ -48,6 +48,8 @@ interface ProviderModelPickerModalProps {
   showModePicker?: boolean;
   /** Current mode, so an existing conversation opens on its own choice. */
   initialModeId?: string | null;
+  /** New conversations choose their provider here; existing ones use the panel. */
+  showProviderPicker?: boolean;
   /**
    * Apply a mode the moment its chip is tapped (existing conversations). New
    * conversations leave it out and pass the mode on create instead.
@@ -77,6 +79,7 @@ export function ProviderModelPickerModal({
   error,
   showModePicker = false,
   initialModeId = null,
+  showProviderPicker = false,
   onModeSelect,
   applyOnSelect = false,
   onCancel,
@@ -119,8 +122,6 @@ export function ProviderModelPickerModal({
   const displayedEntries = readyEntries.length > 0 ? readyEntries : allEntries;
   const draftModels = draftProvider ? getModels(draftProvider) : [];
   const draftEntry = allEntries.find((entry) => entry.provider === draftProvider);
-  const lockedProviderLabel =
-    draftEntry?.label ?? initialProvider ?? draftProvider ?? "Unknown provider";
 
   useEffect(() => {
     if (!visible) return;
@@ -229,7 +230,7 @@ export function ProviderModelPickerModal({
             </>
           ) : null}
 
-          {allowProviderChange && displayedEntries.length > 1 ? (
+          {showProviderPicker && displayedEntries.length > 1 ? (
             <>
               <Text style={styles.sectionLabel}>{t("model.provider")}</Text>
               {loading && allEntries.length === 0 ? (
@@ -260,16 +261,6 @@ export function ProviderModelPickerModal({
                   })}
                 </View>
               )}
-            </>
-          ) : !allowProviderChange ? (
-            <>
-              <Text style={styles.sectionLabel}>{t("model.provider")}</Text>
-              <View style={styles.lockedProvider}>
-                <Text style={styles.lockedProviderText}>
-                  {lockedProviderLabel === "Built-in" ? t("connection.builtIn") : lockedProviderLabel}
-                </Text>
-                <Text style={styles.lockedHint}>{t("model.fixed")}</Text>
-              </View>
             </>
           ) : null}
 
@@ -825,27 +816,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   chipTextActive: {
     color: theme.colors.onPrimary,
     fontWeight: "600",
-  },
-  lockedProvider: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: 36,
-    paddingHorizontal: THEME.spacing.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    borderRadius: THEME.radii.md,
-    backgroundColor: theme.colors.backgroundSecondary,
-    gap: THEME.spacing.md,
-  },
-  lockedProviderText: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: theme.colors.text,
-  },
-  lockedHint: {
-    fontSize: 13,
-    color: theme.colors.textMuted,
   },
   modelScroll: {
     flexGrow: 0,
