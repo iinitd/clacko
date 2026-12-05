@@ -183,6 +183,27 @@ export function AddWorkspacePane({
     (path.length > 0 || parentAbsolute(browseRoot!) !== null);
   const canSelect =
     Boolean(browseRoot) && !loading && !error && (path.length > 0 || browseRoot !== rootCwd);
+  // The local backend addresses folders with file:// URIs; showing that under
+  // the list is noise. Present the chain from Home instead.
+  const displayPath = (() => {
+    if (!currentAbsolute) return "";
+    const base = boundaryCwd ?? rootCwd;
+    const baseLabel = boundaryCwd ? boundaryLabel ?? rootLabel : rootLabel;
+    if (base) {
+      const root = normalizePath(base);
+      const current = normalizePath(currentAbsolute);
+      if (current === root) return baseLabel || basename(root);
+      if (current.startsWith(`${root}/`)) {
+        const rest = current
+          .slice(root.length + 1)
+          .split("/")
+          .filter(Boolean)
+          .join(" / ");
+        return [baseLabel || basename(root), rest].filter(Boolean).join(" / ");
+      }
+    }
+    return currentAbsolute.replace(/^file:\/\//, "");
+  })();
 
   function goUp() {
     if (!browseRoot || loading || atBoundary) return;
@@ -295,8 +316,8 @@ export function AddWorkspacePane({
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: THEME.spacing.md + bottomInset }]}>
-        <Text style={styles.selection}>
-          {currentAbsolute ? currentAbsolute : t("files.selectionHint")}
+        <Text style={styles.selection} numberOfLines={2}>
+          {displayPath || t("files.selectionHint")}
         </Text>
         <Pressable
           style={({ pressed }) => [
@@ -368,10 +389,12 @@ const styles = StyleSheet.create({
   actionBand: {
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
     gap: 8,
-    paddingHorizontal: THEME.spacing.md,
-    paddingBottom: THEME.spacing.sm,
-    backgroundColor: THEME.colors.background,
+    paddingHorizontal: THEME.spacing.xl,
+    paddingVertical: THEME.spacing.sm,
+    backgroundColor: THEME.colors.surface,
   },
   actionPill: {
     flexDirection: "row",
@@ -382,11 +405,12 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: THEME.colors.background,
   },
   actionPillPressed: { opacity: 0.6 },
   actionPillText: {
     fontSize: 12,
+    fontWeight: "500",
     color: THEME.colors.textSecondary,
   },
   list: {
