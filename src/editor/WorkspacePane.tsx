@@ -78,7 +78,9 @@ function WorkspaceGridIcon({
   if (running) {
     return (
       <View style={styles.rowGlyph}>
-        <RingSpinner size={14} />
+        {/* A favourited workspace keeps its yellow while it runs, instead of
+            falling back to the neutral accent. */}
+        <RingSpinner size={14} color={favorite ? THEME.colors.favorite : undefined} />
       </View>
     );
   }
