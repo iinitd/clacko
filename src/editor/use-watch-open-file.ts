@@ -97,14 +97,11 @@ export function useWatchOpenFile(): number {
     }
 
     const isHtmlDocument = /\.[Hh][Tt][Mm][Ll]?$/.test(watchedDocumentPath);
-    const htmlFor = (raw: string) =>
-      isHtmlDocument
-        ? htmlFileToHtml(watchedDocumentPath, raw, useEditorStore.getState().htmlView)
-        : fileContentToHtml(watchedDocumentPath, raw);
+    const htmlFor = (raw: string) => fileContentToHtml(watchedDocumentPath, raw);
 
     async function reload(raw: string, changedAssets: string[] = []) {
       if (changedAssets.length > 0) invalidateDocumentAssetCache(watchedCwd, changedAssets);
-      if (isHtmlDocument) useEditorStore.getState().setHtmlSource(raw);
+      useEditorStore.getState().setSourceText(raw);
       const baseHtml = htmlFor(raw);
       const editor = useEditorStore.getState();
       const baseline = editor.reviseBaseline;
@@ -154,6 +151,10 @@ export function useWatchOpenFile(): number {
 
     async function poll() {
       if (cancelled) return;
+      // The source editor owns the buffer while it is open or dirty: a reload
+      // here would silently replace what the reader is typing.
+      const editor = useEditorStore.getState();
+      if (editor.documentView === "source" || editor.sourceDraft !== null) return;
       try {
         const raw = await readWorkspaceTextFile(watchedCwd, watchedDocumentPath);
         if (cancelled) return;

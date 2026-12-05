@@ -71,6 +71,23 @@ export class OpenCodeFiles {
     return { path: target.relative, entries };
   }
 
+  async writeFile(cwd: string, path: string, text: string): Promise<void> {
+    const target = normalizePath(cwd, path);
+    if (!target.relative) {
+      throw new OpenCodeRequestError("PROTOCOL_ERROR", "OpenCode file writes require a file path.");
+    }
+    // Raw request body, per the endpoint's contract; it creates parent
+    // directories and answers with the resolved absolute path.
+    const params = `location[directory]=${cwd}&path=${target.relative}`;
+    await this.transport.requestBytes(`/api/experimental/fs/write?${params}`, {
+      method: "POST",
+      // The endpoint only accepts a generic binary body; a text content type
+      // is rejected with 415 before the bytes are read.
+      headers: { "content-type": "application/octet-stream" },
+      body: new TextEncoder().encode(text),
+    });
+  }
+
   async readFile(cwd: string, path: string): Promise<BackendFile> {
     const target = normalizePath(cwd, path);
     if (!target.relative) {

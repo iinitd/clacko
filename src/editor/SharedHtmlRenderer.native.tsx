@@ -5,6 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { DocumentCommentBar } from "./DocumentCommentBar";
 import { DocumentToc } from "./DocumentToc";
+import { SourceEditor } from "./SourceEditor";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
 import { InstancePicker } from "../components/InstancePicker";
@@ -86,6 +87,7 @@ export function SharedHtmlRendererNative({
   const setCommentBridge = useEditorStore((s) => s.setCommentBridge);
   const setApplyNativeAssetPatch = useEditorStore((s) => s.setApplyNativeAssetPatch);
   const changedBlockSigs = useEditorStore((s) => s.changedBlockSigs);
+  const documentView = useEditorStore((s) => s.documentView);
 
   const tocOpen = useEditorStore((state) => state.tocOpen);
   const setTocOpen = useEditorStore((state) => state.setTocOpen);
@@ -392,33 +394,39 @@ export function SharedHtmlRendererNative({
       ) : null}
 
       <View style={styles.previewArea}>
-        <WebView
-          ref={webviewRef}
-          key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
-          style={styles.webview}
-          originWhitelist={["*"]}
-          {...({ tintColor: SELECTION_TINT[appearance] } as { tintColor: import("react-native").ColorValue })}
-        source={{ html }}
-          onMessage={handleMessage}
-          javaScriptEnabled
-          onShouldStartLoadWithRequest={(request) => {
-            if (request.url === "about:blank" || request.url.startsWith("data:")) return true;
-            if (/^https?:/i.test(request.url)) {
-              void Linking.openURL(request.url);
-              return false;
-            }
-            return true;
-          }}
-        />
-        <ChangedBlockCursor
-          count={changedCount}
-          onJumpNext={jumpNextChanged}
-          onJumpPrev={jumpPrevChanged}
-        />
+        {documentView === "source" ? (
+          <SourceEditor />
+        ) : (
+          <>
+            <WebView
+              ref={webviewRef}
+              key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
+              style={styles.webview}
+              originWhitelist={["*"]}
+              {...({ tintColor: SELECTION_TINT[appearance] } as { tintColor: import("react-native").ColorValue })}
+              source={{ html }}
+              onMessage={handleMessage}
+              javaScriptEnabled
+              onShouldStartLoadWithRequest={(request) => {
+                if (request.url === "about:blank" || request.url.startsWith("data:")) return true;
+                if (/^https?:/i.test(request.url)) {
+                  void Linking.openURL(request.url);
+                  return false;
+                }
+                return true;
+              }}
+            />
+            <ChangedBlockCursor
+              count={changedCount}
+              onJumpNext={jumpNextChanged}
+              onJumpPrev={jumpPrevChanged}
+            />
+          </>
+        )}
 
       </View>
 
-      {hideInlineCommentBar ? null : (
+      {hideInlineCommentBar || documentView === "source" ? null : (
         <DocumentCommentBar
           selectionText={selectionText}
           imageRef={imageRef ? { label: imageRef.label, kind: imageRef.kind } : null}

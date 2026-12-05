@@ -196,8 +196,11 @@ export async function openWorkspaceDocument(
 
   if (/\.[Hh][Tt][Mm][Ll]?$/.test(path)) {
     const store = useEditorStore.getState();
-    store.openDocument(path, basename(path), htmlFileToHtml(path, raw, "code"), false);
-    store.setHtmlSource(raw);
+    // HTML opens on its source (a page-sized document is the slow thing to
+    // render), with the header toggle switching to the framed preview.
+    store.openDocument(path, basename(path), fileContentToHtml(path, raw), false);
+    store.setSourceText(raw);
+    store.setDocumentView("source");
     useContentStore.getState().openFile(path, "markdown");
     usePreferencesStore.getState().setLastDocument(cwd, path);
     return true;
@@ -212,14 +215,19 @@ export async function openWorkspaceDocument(
   const pluginId = plugin?.id ?? "markdown";
   const editable = plugin?.capabilities?.editable ?? true;
   if (!hasImageMarkers(baseHtml)) {
-    useEditorStore.getState().openDocument(path, basename(path), baseHtml, editable);
+    // Opening resets the document slice, so the source text is set afterwards.
+    // It is what the source editor saves and the baseline a save compares
+    // against to notice that the file moved on.
+    const store = useEditorStore.getState();
+    store.openDocument(path, basename(path), baseHtml, editable);
+    store.setSourceText(raw);
     useContentStore.getState().openFile(path, pluginId);
     usePreferencesStore.getState().setLastDocument(cwd, path);
     return true;
   }
-  useEditorStore
-    .getState()
-    .openDocument(path, basename(path), placeholderDocumentImages(baseHtml), editable);
+  const store = useEditorStore.getState();
+  store.openDocument(path, basename(path), placeholderDocumentImages(baseHtml), editable);
+  store.setSourceText(raw);
   useContentStore.getState().openFile(path, pluginId);
   usePreferencesStore.getState().setLastDocument(cwd, path);
   // Reopening a document must never reuse an asset that changed while the

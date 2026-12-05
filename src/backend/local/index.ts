@@ -52,6 +52,7 @@ import {
   readLocalFile,
   resolveLocalRelativeCwd,
   writeLocalBinary,
+  writeLocalText,
 } from "./files";
 import { readLocalInstructions } from "./instructions";
 import { readLocalMemory } from "./memory";
@@ -1392,6 +1393,10 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): WriterB
 
     async readFile(cwd: string, path: string): Promise<BackendFile> {
       return readLocalFile(normalizeLocalCwd(cwd), path);
+    },
+
+    async writeTextFile(cwd: string, path: string, text: string): Promise<void> {
+      await writeLocalText(normalizeLocalCwd(cwd), path, text);
     },
 
     async createDirectory(cwd: string, path: string): Promise<void> {

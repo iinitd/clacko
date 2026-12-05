@@ -294,6 +294,11 @@ export interface WriterBackend {
   fetchAgentTimeline(agentId: string, options?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline>;
   listDirectory(cwd: string, path: string): Promise<BackendDirectory>;
   readFile(cwd: string, path: string): Promise<BackendFile>;
+  /**
+   * Optional: replace a text file's contents. Backends without it stay
+   * read-only, and the editor hides its source save affordance.
+   */
+  writeTextFile?(cwd: string, path: string, text: string): Promise<void>;
   /** Optional local-only file management. */
   createDirectory?(cwd: string, path: string): Promise<void>;
   moveEntry?(cwd: string, from: string, to: string): Promise<void>;

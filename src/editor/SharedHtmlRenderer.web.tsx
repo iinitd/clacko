@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { View, StyleSheet, Pressable } from "react-native";
 import { DocumentCommentBar } from "./DocumentCommentBar";
 import { DocumentToc } from "./DocumentToc";
+import { SourceEditor } from "./SourceEditor";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
 import { InstancePicker } from "../components/InstancePicker";
@@ -83,6 +84,7 @@ export function SharedHtmlRendererWeb({
   const documentPath = useEditorStore((s) => s.documentPath);
   const setCommentBridge = useEditorStore((s) => s.setCommentBridge);
   const changedBlockSigs = useEditorStore((s) => s.changedBlockSigs);
+  const documentView = useEditorStore((s) => s.documentView);
 
   const tocOpen = useEditorStore((state) => state.tocOpen);
   const setTocOpen = useEditorStore((state) => state.setTocOpen);
@@ -358,32 +360,38 @@ export function SharedHtmlRendererWeb({
       ) : null}
 
       <View style={styles.previewArea}>
-        <iframe
-          ref={iframeRef}
-          key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
-          title={documentTitle || "Document Preview"}
-          srcDoc={html}
-          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-          style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(THEME.colors.backgroundSecondary) }}
-        />
-        <ChangedBlockCursor
-          count={changedCount}
-          onJumpNext={jumpNextChanged}
-          onJumpPrev={jumpPrevChanged}
-        />
-        {tocOpen ? (
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setTocOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel={t("chat.closeOutline")}
-          >
-            <View style={styles.tocScrim} />
-          </Pressable>
-        ) : null}
+        {documentView === "source" ? (
+          <SourceEditor />
+        ) : (
+          <>
+            <iframe
+              ref={iframeRef}
+              key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
+              title={documentTitle || "Document Preview"}
+              srcDoc={html}
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
+              style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(THEME.colors.backgroundSecondary) }}
+            />
+            <ChangedBlockCursor
+              count={changedCount}
+              onJumpNext={jumpNextChanged}
+              onJumpPrev={jumpPrevChanged}
+            />
+            {tocOpen ? (
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setTocOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.closeOutline")}
+              >
+                <View style={styles.tocScrim} />
+              </Pressable>
+            ) : null}
+          </>
+        )}
       </View>
 
-      {hideInlineCommentBar ? null : (
+      {hideInlineCommentBar || documentView === "source" ? null : (
         <DocumentCommentBar
           selectionText={selectionText}
           imageRef={imageRef ? { label: imageRef.label, kind: imageRef.kind } : null}

@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useEditorStore } from "../stores/editor-store";
-import { htmlFileToHtml } from "./file-content";
+import { fileContentToHtml } from "./file-content";
 import { hasImageMarkers, placeholderDocumentImages, resolveDocumentImages } from "./resolve-doc-images";
 import { useFilesStore } from "../stores/files-store";
 import { useI18n } from "../i18n";
@@ -35,19 +35,22 @@ export function DocumentToc({
   const { t } = useI18n();
   const hasToc = headings.length > 0;
   const documentPath = useEditorStore((state) => state.documentPath);
-  const htmlView = useEditorStore((state) => state.htmlView);
-  const htmlSource = useEditorStore((state) => state.htmlSource);
-  const isHtmlDocument = Boolean(documentPath && /\.html?$/i.test(documentPath) && htmlSource !== null);
-  const toggleHtmlView = () => {
-    if (!documentPath || htmlSource === null) return;
-    const next = htmlView === "code" ? "preview" : "code";
+  const documentView = useEditorStore((state) => state.documentView);
+  const sourceText = useEditorStore((state) => state.sourceText);
+  const hasSource = Boolean(documentPath && sourceText !== null);
+
+  const showPreview = () => {
+    if (!documentPath) return;
     const store = useEditorStore.getState();
-    store.setHtmlView(next);
-    const html = htmlFileToHtml(documentPath, htmlSource, next);
+    // Unsaved edits are what the reader means by "the document"; preview the
+    // buffer, not the last saved copy.
+    const raw = store.sourceDraft ?? store.sourceText ?? "";
+    store.setDocumentView("preview");
+    const html = fileContentToHtml(documentPath, raw);
     // The framed preview keeps the page's own markup, so its images are not
     // part of the editor's asset pipeline; paint the frame first (text appears
     // immediately) and swap in the inlined images once they have been read.
-    if (next !== "preview" || !hasImageMarkers(html)) {
+    if (!hasImageMarkers(html)) {
       store.reloadContent(html);
       return;
     }
@@ -55,9 +58,15 @@ export function DocumentToc({
     const cwd = useFilesStore.getState().cwd;
     void resolveDocumentImages(cwd, html).then((resolved) => {
       const current = useEditorStore.getState();
-      if (current.documentPath !== documentPath || current.htmlView !== "preview") return;
+      if (current.documentPath !== documentPath || current.documentView !== "preview") return;
       current.reloadContent(resolved);
     });
+  };
+
+  const toggleView = () => {
+    const store = useEditorStore.getState();
+    if (store.documentView === "source") showPreview();
+    else store.setDocumentView("source");
   };
 
   // Indent nested headings relative to the shallowest heading present, so a doc
@@ -75,18 +84,21 @@ export function DocumentToc({
 
   return (
     <View style={styles.wrap}>
-      {isHtmlDocument ? (
+      {hasSource ? (
         <Pressable
-          style={({ pressed }) => [styles.htmlButton, pressed && styles.filesButtonPressed]}
+          style={({ pressed }) => [styles.viewButton, pressed && styles.filesButtonPressed]}
           onPress={() => {
             hapticTap("light");
-            toggleHtmlView();
+            toggleView();
           }}
           accessibilityRole="button"
-          accessibilityLabel={htmlView === "code" ? t("editor.htmlPreview") : t("editor.htmlSource")}
+          accessibilityLabel={
+            documentView === "source" ? t("editor.previewDocument") : t("editor.editSource")
+          }
+          accessibilityState={{ selected: documentView === "source" }}
         >
           <Icon
-            name={htmlView === "code" ? "eye" : "eye-off"}
+            name={documentView === "source" ? "eye" : "edit"}
             size={18}
             color={THEME.colors.textMuted}
           />
@@ -223,7 +235,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     zIndex: 2,
   },
-  htmlButton: {
+  viewButton: {
     position: "absolute",
     left: THEME.spacing.xs,
     top: 0,
