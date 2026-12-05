@@ -436,10 +436,7 @@ export function ConnectionForm({
 
             <Text style={styles.label}>{t("connection.localKeys")}</Text>
             {providerKeys.map((provider, index) => (
-              <View
-                key={index}
-                style={[styles.providerBlock, index > 0 && styles.providerBlockDivider]}
-              >
+              <View key={index} style={styles.providerBlock}>
                 <View style={styles.providerHeader}>
                   <Text style={styles.providerTitle}>{t("connection.key", { index: index + 1 })}</Text>
                   <View style={styles.providerHeaderRight}>
@@ -973,32 +970,23 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   formatChipPressed: { opacity: 0.8 },
   formatChipText: { fontSize: 13, color: theme.colors.textSecondary },
   formatChipTextActive: { color: theme.colors.text, fontWeight: "600" },
-  // Flat groups inside the card: a rule between keys, no card inside a card.
+  // One key is one section: a soft fill groups it without drawing a second
+  // card outline inside the outer one.
   providerBlock: {
     gap: 8,
-  },
-  providerBlockDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.colors.borderSoft,
-    paddingTop: 14,
+    padding: THEME.spacing.md,
+    borderRadius: THEME.radii.lg,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   providerHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  // The key number is a group marker, not another field label: a small chip
-  // lifts it above the preset/format/url labels under it.
   providerTitle: {
     fontSize: 13,
     fontWeight: "600",
-    color: theme.colors.text,
-    alignSelf: "flex-start",
-    backgroundColor: theme.colors.surface,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    overflow: "hidden",
+    color: theme.colors.textSecondary,
   },
   providerBaseUrl: {
     fontSize: 13,
