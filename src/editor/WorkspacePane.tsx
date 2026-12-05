@@ -25,6 +25,8 @@ import { PressableRow, hapticTap } from "../components/PressableRow";
 import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
+import MaskedView from "@react-native-masked-view/masked-view";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { STATUS_DOT_RING, THEME } from "../styles/theme";
 import { useResolvedAppearance } from "../styles/use-appearance";
 import { useI18n } from "../i18n";
@@ -349,6 +351,8 @@ export function WorkspacePane({
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
     const frequent = workspaceWeeklyOpens(recent) > 5;
+    // Unique per row: an Svg gradient is referenced by id from the same tag.
+    const gradientId = `ws-frequent-${(ws.id ?? ws.cwd).replace(/[^a-zA-Z0-9_-]/g, "")}`;
     return (
       <View key={key}>
         <PressableRow
@@ -358,22 +362,65 @@ export function WorkspacePane({
           pressDelay={120}
           delayLongPress={350}
           haptic="selection"
+          accessibilityLabel={ws.label}
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
           <View style={styles.rowInner}>
-            <View style={styles.rowIcon}>
-              <WorkspaceGridIcon
-                running={workspaceRunning || busyKey === key}
-                active={active}
-                completed={workspaceCompleted}
-                frequent={frequent}
-              />
-            </View>
-            <View style={styles.rowBody}>
-              <Text style={[styles.rowTitle, active && styles.rowTitleActive]} numberOfLines={1} ellipsizeMode="head">
-                {ws.label}
-              </Text>
-            </View>
+            {frequent ? (
+              // Icon and name share one gradient: the mask carries their
+              // shapes, the Svg behind supplies the yellow-to-brown ramp.
+              <MaskedView
+                style={styles.frequentMasked}
+                maskElement={
+                  <View style={styles.frequentMask}>
+                    <View style={styles.rowIcon}>
+                      <WorkspaceGridIcon
+                        running={workspaceRunning || busyKey === key}
+                        active={active}
+                        completed={workspaceCompleted}
+                        frequent
+                      />
+                    </View>
+                    <View style={styles.rowBody}>
+                      <Text
+                        style={[styles.rowTitle, styles.rowTitleFrequent]}
+                        numberOfLines={1}
+                        ellipsizeMode="head"
+                      >
+                        {ws.label}
+                      </Text>
+                    </View>
+                  </View>
+                }
+              >
+                <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
+                  <Defs>
+                    <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="0.45">
+                      <Stop offset="0" stopColor={THEME.colors.frequent} />
+                      <Stop offset="0.55" stopColor={THEME.colors.frequentMid} />
+                      <Stop offset="1" stopColor={THEME.colors.frequentTo} />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradientId})`} />
+                </Svg>
+              </MaskedView>
+            ) : (
+              <>
+                <View style={styles.rowIcon}>
+                  <WorkspaceGridIcon
+                    running={workspaceRunning || busyKey === key}
+                    active={active}
+                    completed={workspaceCompleted}
+                    frequent={false}
+                  />
+                </View>
+                <View style={styles.rowBody}>
+                  <Text style={[styles.rowTitle, active && styles.rowTitleActive]} numberOfLines={1} ellipsizeMode="head">
+                    {ws.label}
+                  </Text>
+                </View>
+              </>
+            )}
             {contextKey ? (
               <Pressable
                 onPress={(event) => {
@@ -878,6 +925,21 @@ const styles = StyleSheet.create({
   rowTitleActive: {
     fontWeight: "600",
     color: THEME.colors.text,
+  },
+  // Masked rows take the gradient; this is also the colour shown where the
+  // mask cannot render (web).
+  rowTitleFrequent: {
+    color: THEME.colors.frequent,
+  },
+  frequentMasked: {
+    flex: 1,
+    alignSelf: "stretch",
+  },
+  frequentMask: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   pinButton: {
     padding: 4,
