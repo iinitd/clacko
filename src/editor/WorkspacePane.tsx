@@ -221,7 +221,7 @@ export function WorkspacePane({
     const sameConnection = source.connectionId === activeConnectionId;
     if (operationInFlight.current || opening || isSwitchingConnection) return;
     dismissKeyboard();
-    if (sameConnection && ws.cwd === activeCwd) {
+    if (sameConnection && ws.cwds.includes(activeCwd)) {
       // Re-selecting the current workspace is a no-op for navigation, but on a
       // drawer layout it should still dismiss the sidebar.
       onSwitched?.();
@@ -357,7 +357,7 @@ export function WorkspacePane({
   // cascades into archiveAgent().
   function confirmRemoveWorkspace(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
     const label = ws.label;
-    const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
+    const active = source.connectionId === activeConnectionId && ws.cwds.includes(activeCwd);
     Alert.alert(
       t("workspace.removeWorkspaceTitle", { name: label }),
       active ? t("workspace.removeWorkspaceActiveBody") : t("workspace.removeWorkspaceBody"),
@@ -377,7 +377,7 @@ export function WorkspacePane({
 
   function renderRow(source: BackendCatalogEntry, contextKey: string | undefined, ws: DirectoryWorkspace) {
     const key = catalogItemKey(source.connectionId, ws.cwd);
-    const active = source.connectionId === activeConnectionId && ws.cwd === activeCwd;
+    const active = source.connectionId === activeConnectionId && ws.cwds.includes(activeCwd);
     const recent = getBackendPreferences(contextKey ?? null).recentWorkspaces.find((entry) => normalizeWorkspaceCwd(entry.cwd) === ws.cwd);
     const pinned = Boolean(recent?.pinnedAt);
     const workspaceRunning = ws.sessions.some(({ agent }) =>

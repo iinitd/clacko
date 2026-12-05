@@ -98,6 +98,7 @@ export function mapWorkspace(entry: FetchWorkspacesEntry): BackendWorkspaceEntry
     rootPath: entry.projectRootPath,
     customName: entry.projectCustomName,
     displayName: entry.projectDisplayName,
+    projectId: entry.projectId,
   };
 }
 

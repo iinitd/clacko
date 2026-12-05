@@ -60,6 +60,8 @@ export interface BackendWorkspaceEntry {
   rootPath: string;
   customName?: string | null;
   displayName: string;
+  /** Backends that group workspaces under a project expose its id. */
+  projectId?: string;
 }
 
 export interface BackendPageInfo {
