@@ -1005,7 +1005,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               hitSlop={8}
             >
               <View style={styles.mobileHeaderEntryIcon}>
-                <Icon name="sliders" size={18} color={theme.colors.textMuted} />
+                <Icon name="more" size={18} color={theme.colors.textMuted} />
               </View>
             </TouchableOpacity>
           </View>

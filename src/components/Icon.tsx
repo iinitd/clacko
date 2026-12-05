@@ -35,6 +35,7 @@ export type IconName =
   | "grid"
   | "list"
   | "sliders"
+  | "more"
   | "rows"
   | "archive"
   | "user";
@@ -203,6 +204,13 @@ export function Icon({
           <Rect x="3" y="4.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
           <Rect x="3" y="10.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
           <Rect x="3" y="16.5" width="18" height="3" rx="1.5" {...common} strokeWidth={1.3} />
+        </>
+      ) : null}
+      {name === "more" ? (
+        <>
+          <Circle cx="5" cy="12" r="1.4" fill={tint} stroke="none" />
+          <Circle cx="12" cy="12" r="1.4" fill={tint} stroke="none" />
+          <Circle cx="19" cy="12" r="1.4" fill={tint} stroke="none" />
         </>
       ) : null}
       {name === "sliders" ? (
