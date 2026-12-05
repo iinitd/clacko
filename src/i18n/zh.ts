@@ -323,7 +323,6 @@ export const zh: Record<MessageKey, string> = {
   "connection.name": "名称",
   "connection.namePlaceholder": "必填 — 点骰子随机生成",
   "connection.nameRequired": "必填。输入一个名称，或点骰子生成。",
-  "connection.nameFixed": "内置工作区的名称固定，不能修改。",
   "connection.direct": "直连",
   "connection.relay": "中继",
   "connection.pair": "配对",

@@ -321,7 +321,6 @@ export const en = {
   "connection.name": "Name",
   "connection.namePlaceholder": "Required — tap the dice",
   "connection.nameRequired": "Required. Type a name, or tap the dice for one.",
-  "connection.nameFixed": "The built-in workspace name is fixed.",
   "connection.direct": "Direct",
   "connection.relay": "Relay",
   "connection.pair": "Pair",

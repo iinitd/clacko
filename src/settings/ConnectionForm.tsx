@@ -392,14 +392,7 @@ export function ConnectionForm({
           <View style={styles.cardBody}>
             <Text style={styles.label}>{t("connection.name")}</Text>
             {builtInLocal ? (
-              <>
-                <TextInput
-                  style={[styles.input, styles.nameInput]}
-                  value="Clacko"
-                  editable={false}
-                />
-                <Text style={styles.hint}>{t("connection.nameFixed")}</Text>
-              </>
+              <Text style={styles.nameValue}>Clacko</Text>
             ) : (
               <>
                 <View style={styles.nameRow}>
@@ -812,6 +805,12 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   nameInput: {
     flex: 1,
+  },
+  // The built-in name is a fact, not a field: no box, no caret.
+  nameValue: {
+    fontSize: 15,
+    color: theme.colors.text,
+    paddingVertical: 11,
   },
   inputInvalid: {
     borderColor: theme.colors.error,
