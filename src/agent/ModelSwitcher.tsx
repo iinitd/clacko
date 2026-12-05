@@ -154,7 +154,7 @@ export function ProviderModelPickerModal({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="slide"
       onRequestClose={() => !busy && onCancel()}
     >
       <TouchableOpacity
@@ -679,17 +679,19 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: theme.colors.overlay,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: THEME.spacing.lg,
+    justifyContent: "flex-end",
+    alignItems: "stretch",
   },
   sheet: {
     width: "100%",
-    maxWidth: 420,
-    maxHeight: "80%",
+    height: "72%",
     backgroundColor: theme.colors.background,
-    borderRadius: THEME.radii.lg,
-    padding: THEME.spacing.lg,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    overflow: "hidden",
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.lg,
+    paddingBottom: THEME.spacing.lg,
     gap: THEME.spacing.sm,
   },
   sheetHeader: {
@@ -766,7 +768,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.textMuted,
   },
   modelScroll: {
-    maxHeight: 260,
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
   },
   modelRow: {
     paddingHorizontal: THEME.spacing.md,
@@ -796,11 +800,12 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     justifyContent: "space-between",
   },
   dialogActions: {
+    // Pinned to the bottom of the sheet whatever the model list does.
+    marginTop: "auto",
     flexDirection: "row",
     justifyContent: "flex-end",
     alignItems: "center",
     gap: THEME.spacing.sm,
-    marginTop: THEME.spacing.sm,
   },
   cancelButton: {
     minHeight: 36,
