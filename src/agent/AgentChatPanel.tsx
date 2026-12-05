@@ -1225,7 +1225,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                       <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
                     </View>
                   ) : (
-                    <Text style={[styles.reasoningUnsupported, styles.providerValue]} numberOfLines={1}>
+                    <Text style={styles.infoValue} numberOfLines={1}>
                       {currentProviderLabel}
                     </Text>
                   )}
@@ -1310,7 +1310,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     ))}
                   </View>
                 ) : (
-                  <Text style={styles.reasoningUnsupported}>
+                  <Text style={styles.infoValue}>
                     {t("chat.reasoningUnsupported")}
                   </Text>
                 )}
@@ -1707,12 +1707,11 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   infoBody: {
     paddingBottom: THEME.spacing.xs,
   },
-  reasoningUnsupported: {
-    fontSize: 13,
-    color: theme.colors.textMuted,
-  },
-  providerValue: {
+  // Values the panel only reports. Same size and colour as the usage figures.
+  infoValue: {
     flexShrink: 1,
+    fontSize: 14,
+    color: theme.colors.textSecondary,
     textAlign: "right",
   },
   providerList: {
