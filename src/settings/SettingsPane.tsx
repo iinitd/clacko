@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   Alert,
+  DevSettings,
   Linking,
   Modal,
   Platform,
@@ -11,6 +12,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import { Icon } from "../components/Icon";
@@ -34,6 +36,19 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 // Import replaces every connection and preference in one tap, and the exported
 // format is still settling. Keep the transfer code wired but out of the UI.
 const CONFIG_TRANSFER_VISIBLE: boolean = false;
+
+// Everything this app persists. The dev reset removes exactly these, then
+// reloads, so the next launch is a first launch.
+const DEV_RESET_KEYS = [
+  "clacko-connection",
+  "clacko-preferences",
+  "clacko-catalog-cache",
+  "clacko-transcript-cache",
+  "clacko-transcript-sessions",
+  "clacko-document-cache",
+  "clacko-files-cache",
+  "clacko.epub.positions",
+];
 
 /**
  * App-level settings: connections, prompts, about. Config transfer stays behind
@@ -110,6 +125,45 @@ export function SettingsPane() {
     }
     setCommentPrompt(current.trim().length > 0 ? `${current.trimEnd()} ${token}` : token);
   };
+
+  async function performDevReset() {
+    try {
+      await AsyncStorage.multiRemove(DEV_RESET_KEYS);
+    } catch {
+      // Even a partial clear is worth the reload; the screen reports nothing.
+    }
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.location.reload();
+      return;
+    }
+    DevSettings.reload();
+  }
+
+  function confirmDevReset() {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm(t("dev.resetBody")) && window.confirm(t("dev.resetConfirmBody"))) {
+        void performDevReset();
+      }
+      return;
+    }
+    Alert.alert(t("dev.resetTitle"), t("dev.resetBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("dev.continue"),
+        style: "destructive",
+        onPress: () => {
+          Alert.alert(t("dev.resetConfirmTitle"), t("dev.resetConfirmBody"), [
+            { text: t("common.cancel"), style: "cancel" },
+            {
+              text: t("dev.resetNow"),
+              style: "destructive",
+              onPress: () => void performDevReset(),
+            },
+          ]);
+        },
+      },
+    ]);
+  }
 
   const systemCustomized = agentPrompt.trim() !== DEFAULT_AGENT_PROMPT.trim();
   const filesCustomized = commentPrompt.trim() !== DEFAULT_COMMENT_PROMPT.trim();
@@ -448,6 +502,26 @@ export function SettingsPane() {
         <Text style={styles.footer}>{version ? `Clacko ${version}` : "Clacko"}</Text>
       </Pressable>
 
+      {__DEV__ ? (
+        <View style={styles.devSection}>
+          <Text style={styles.sectionLabel}>{t("dev.section")}</Text>
+          <PressableRow
+            style={styles.devResetButton}
+            onPress={() => {
+              hapticTap("warning");
+              confirmDevReset();
+            }}
+            haptic="warning"
+            scale={false}
+            accessibilityRole="button"
+            accessibilityLabel={t("dev.reset")}
+          >
+            <Icon name="refresh" size={15} color={theme.colors.errorText} />
+            <Text style={styles.devResetText}>{t("dev.reset")}</Text>
+          </PressableRow>
+        </View>
+      ) : null}
+
       <HalfSheet
         visible={aboutOpen}
         title={version ? `Clacko ${version}` : "Clacko"}
@@ -771,6 +845,26 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   footerButtonPressed: {
     opacity: 0.7,
+  },
+  devSection: {
+    marginTop: THEME.spacing.xl,
+    gap: THEME.spacing.sm,
+  },
+  devResetButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 40,
+    borderRadius: THEME.radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.errorBorder,
+    backgroundColor: theme.colors.errorSoft,
+  },
+  devResetText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.colors.errorText,
   },
   aboutBody: {
     paddingHorizontal: THEME.spacing.lg,
