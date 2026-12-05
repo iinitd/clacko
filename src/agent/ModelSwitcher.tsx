@@ -276,6 +276,7 @@ export function ProviderModelPickerModal({
             </>
           ) : null}
 
+          <Text style={styles.sectionLabel}>{t("chat.model")}</Text>
           <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
             {draftModels.map((candidate) => {
               const active = draftModel === candidate.id;
