@@ -1551,10 +1551,11 @@ const styles = StyleSheet.create({
   },
   switcherTitle: {
     fontSize: 15,
-    color: THEME.colors.text,
+    color: THEME.colors.textSecondary,
   },
   switcherTitleActive: {
     fontWeight: "600",
+    color: THEME.colors.text,
   },
   switcherRowActive: {
     backgroundColor: THEME.colors.surface,
