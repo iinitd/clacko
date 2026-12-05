@@ -46,6 +46,11 @@ interface ProviderModelPickerModalProps {
   error?: string | null;
   /** Show the working-mode row (new conversations). */
   showModePicker?: boolean;
+  /**
+   * Apply a choice as soon as a model row is tapped (existing conversations).
+   * The footer disappears because there is nothing left to confirm.
+   */
+  applyOnSelect?: boolean;
   onCancel: () => void;
   onConfirm: (selection: ProviderModelSelection) => void | Promise<void>;
 }
@@ -64,6 +69,7 @@ export function ProviderModelPickerModal({
   busy = false,
   error,
   showModePicker = false,
+  applyOnSelect = false,
   onCancel,
   onConfirm,
 }: ProviderModelPickerModalProps) {
@@ -263,8 +269,16 @@ export function ProviderModelPickerModal({
                   activeOpacity={0.6}
                   disabled={busy}
                   onPress={() => {
+                    if (busy) return;
                     hapticTap("selection");
                     setDraftModel(candidate.id);
+                    if (applyOnSelect) {
+                      void onConfirm({
+                        provider: draftProvider,
+                        model: candidate.id,
+                        ...(showModePicker && draftMode ? { mode: draftMode } : {}),
+                      });
+                    }
                   }}
                 >
                   <Icon
@@ -353,6 +367,7 @@ export function ProviderModelPickerModal({
           {error || providersError ? (
             <Text style={styles.error}>{error ?? providersError}</Text>
           ) : null}
+          {applyOnSelect ? null : (
           <View style={styles.dialogActions}>
             <TouchableOpacity
               style={styles.cancelButton}
@@ -386,6 +401,7 @@ export function ProviderModelPickerModal({
               )}
             </TouchableOpacity>
           </View>
+          )}
       </View>
     </HalfSheet>
   );
@@ -573,6 +589,7 @@ export function ComposerModelBar() {
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
+        applyOnSelect
         title={t("model.changeTitle")}
         confirmLabel={t("chat.apply")}
         cwd={cwd}
