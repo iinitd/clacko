@@ -47,7 +47,7 @@ import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import { PressableRow, hapticTap } from "../components/PressableRow";
-import { THEME } from "../styles/theme";
+import { STATUS_DOT_RING, THEME } from "../styles/theme";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 import type { BackendAgentEntry } from "../backend";
 
@@ -577,6 +577,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
 } = {}) {
   const { t } = useI18n();
   const localApiReady = useLocalApiReady();
+  // The unread mark sits on top of a session glyph, so it needs the same ring
+  // the workspace icon uses to separate the dot from whatever it covers.
+  const dotRing = STATUS_DOT_RING[useResolvedAppearance()];
   const opening = useWriterOpeningStore((state) => state.opening);
   const agentId = useSessionStore((state) => state.agentId);
   const hasLiveTranscript = useSessionStore(
@@ -828,6 +831,10 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     operationInFlight.current = true;
     setSwitcherBusy(true);
     setSwitcherError(null);
+    // Leave the list as soon as the row is tapped. Waiting for the metadata
+    // read before dismissing made the tap feel unresponsive, even though the
+    // switch itself usually lands in well under a second.
+    setSwitcherOpen(false);
     try {
       const opened = await useWriterOpeningStore.getState().open({
         connectionId, agentId: agent.id, cwd: agent.cwd, workspaceId: agent.workspaceId ?? null,
@@ -836,8 +843,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       if (opened) {
         // Opening the session is what clears its "finished while away" mark.
         useAgentActivityStore.getState().markSeen(connectionId, [agent.id]);
-        setSwitcherOpen(false);
-      } else setSwitcherError(useWriterOpeningStore.getState().error);
+      } else {
+        // A superseded tap hands the screen to the newer session; only a real
+        // failure brings the list back, with the reason attached.
+        const message = useWriterOpeningStore.getState().error;
+        if (message) {
+          setSwitcherError(message);
+          setSwitcherOpen(true);
+        }
+      }
     } finally {
       operationInFlight.current = false;
       if (mounted.current) setSwitcherBusy(false);
@@ -957,9 +971,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 </Text>
                 {/* Outside the centring box so the name stays on the screen's
                     centre line; the caret hangs off its right edge. */}
-                {hasUnreadSession ? <View style={styles.titleUnread} /> : null}
                 <View style={styles.mobileHeaderCaret}>
-                  <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
+                  {hasUnreadSession ? (
+                    // A session that finished while away trades the caret for the
+                    // same green dot the list rows carry, so the mark sits where
+                    // the eye already looks and does not crowd the title.
+                    <View style={styles.mobileHeaderUnreadDot} />
+                  ) : (
+                    <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
+                  )}
                 </View>
               </View>
             </TouchableOpacity>
@@ -1097,7 +1117,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                               size={15}
                               color={active ? THEME.colors.text : THEME.colors.textMuted}
                             />
-                            {unread ? <View style={styles.switcherUnread} /> : null}
+                            {unread ? (
+                              <View style={[styles.switcherUnread, { borderColor: dotRing }]} />
+                            ) : null}
                           </View>
                         )}
                       </View>
@@ -1356,23 +1378,13 @@ const styles = StyleSheet.create({
     width: 40,
     height: 34,
   },
-  titleUnread: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 2,
-    backgroundColor: THEME.colors.accent,
-  },
   mobileHeaderEntryIcon: {
     width: 18,
     height: 18,
     alignItems: "center",
     justifyContent: "center",
   },
-  mobileHeaderUnread: {
-    position: "absolute",
-    top: 0,
-    right: 0,
+  mobileHeaderUnreadDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
@@ -1393,6 +1405,8 @@ const styles = StyleSheet.create({
     right: -18,
     top: 0,
     bottom: 0,
+    width: 14,
+    alignItems: "center",
     justifyContent: "center",
   },
   // The right-hand session caret; sized like the left spacer so the title keeps
@@ -1563,12 +1577,13 @@ const styles = StyleSheet.create({
   },
   switcherUnread: {
     position: "absolute",
-    top: 0,
+    top: 1,
     right: 0,
     width: 6,
     height: 6,
     borderRadius: 3,
     backgroundColor: THEME.colors.success,
+    borderWidth: 1,
   },
   switcherLoadingText: {
     fontSize: 15,
