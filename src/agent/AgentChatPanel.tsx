@@ -615,8 +615,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const connections = useConnectionStore((state) => state.connections);
   const [providerOpen, setProviderOpen] = useState(false);
   const availableProviders = providerModels.filter((entry) => entry.available);
-  // Only a connection that actually hosts several model providers has a choice
-  // to make; OpenCode has one catalog and stays out of the way.
+  // The row always reports which endpoint serves the session; only a local
+  // connection with several providers makes it a switcher.
   const canSwitchProvider = client?.kind === "local" && availableProviders.length > 1;
   const currentProviderEntry = providerModels.find((entry) => entry.provider === provider);
   const currentProviderLabel =
@@ -1201,15 +1201,17 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 </View>
               </TouchableOpacity>
             ) : null}
-            {canSwitchProvider ? (
+            {provider ? (
               <>
                 <TouchableOpacity
                   style={styles.switcherModelRow}
-                  activeOpacity={0.6}
-                  accessibilityRole="button"
+                  activeOpacity={canSwitchProvider ? 0.6 : 1}
+                  accessibilityRole={canSwitchProvider ? "button" : undefined}
                   accessibilityLabel={t("model.provider")}
-                  accessibilityState={{ expanded: providerOpen }}
+                  accessibilityState={canSwitchProvider ? { expanded: providerOpen } : undefined}
+                  disabled={!canSwitchProvider}
                   onPress={() => {
+                    if (!canSwitchProvider) return;
                     hapticTap("light");
                     setProviderOpen((open) => !open);
                   }}
@@ -1219,7 +1221,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     <Text style={styles.infoNameText} numberOfLines={1}>
                       {currentProviderLabel}
                     </Text>
-                    <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
+                    {canSwitchProvider ? (
+                      <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
+                    ) : null}
                   </View>
                 </TouchableOpacity>
                 {providerOpen ? (
