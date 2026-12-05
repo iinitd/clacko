@@ -376,11 +376,12 @@ export function WorkspacePane({
       Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
-    // The row that is open right now uses the same warm ramp as one sitting in
-    // the user's routine: opened more than five times this week, or talked in
-    // for more than ten turns.
-    const highlighted =
-      active || workspaceWeeklyOpens(recent) > 5 || workspaceWeeklyTurns(recent) > 10;
+    // Only a workspace in the user's routine gets the warm ramp: opened more
+    // than five times this week, or talked in for more than ten turns. Being
+    // open right now is not by itself proof of habit, so the selected row keeps
+    // the neutral treatment unless it already qualifies.
+    const frequent =
+      workspaceWeeklyOpens(recent) > 5 || workspaceWeeklyTurns(recent) > 10;
     return (
       <View key={key}>
         <PressableRow
@@ -394,7 +395,7 @@ export function WorkspacePane({
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
           <View style={styles.rowInner}>
-            {highlighted ? (
+            {frequent ? (
               <>
                 {/* The glyph stays outside the mask: painted in the ramp's first
                     stop it joins the name seamlessly, and the status dot keeps
