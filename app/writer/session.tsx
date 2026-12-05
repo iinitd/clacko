@@ -745,8 +745,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               />
               {/* Same bar as the chat composer: the comment goes to the same
                   session, so the model and thinking choice belongs here too,
-                  and the two docks stay the same height. */}
-              <ComposerModelBar />
+                  and the two docks stay the same height. Without a local key
+                  there is no model to choose, so the bar stays away. */}
+              {localBackend && !apiReady ? null : <ComposerModelBar />}
               <DisabledComposerHint hint={disabledHint} />
               {tocOpen ? (
                 <Pressable
