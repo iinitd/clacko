@@ -54,7 +54,7 @@ export const SELECTION_TINT = { light: "#EAB308", dark: "#FACC15" } as const;
 // five times this week. Kept as plain hex per appearance because the row paints
 // it as a strip gradient inside a mask, not as a single theme colour.
 export const FREQUENT_RAMP = {
-  light: ["#bc8706", "#85570d", "#543509", "#332104"],
+  light: ["#d5a307", "#9c680e", "#5c3b0a", "#332104"],
   dark: ["#c8951b", "#9a6512", "#754a0e", "#5a3a0c"],
 } as const;
 
@@ -98,7 +98,7 @@ export const THEME = {
     warningText: dynamic("#8a6100", "#fbbf24"),
     // Solid fallback where the mask cannot paint a ramp (web): the sidebar's
     // frequent/active workspace name and glyph use this yellow.
-    frequent: dynamic("#bc8706", "#c8951b"),
+    frequent: dynamic("#d5a307", "#c8951b"),
     overlay: dynamic("rgba(15,23,42,0.32)", "rgba(0,0,0,0.55)"),
     overlaySoft: dynamic("rgba(15,23,42,0.18)", "rgba(0,0,0,0.45)"),
     overlayStrong: dynamic("rgba(15,23,42,0.82)", "rgba(0,0,0,0.86)"),
