@@ -104,6 +104,7 @@ export const zh: Record<MessageKey, string> = {
   "workspace.editConnection": "编辑连接",
   "workspace.disconnectTitle": "断开 {name}？",
   "workspace.disconnectBody": "工作区仍会保留在列表中，之后可以随时重新连接。",
+  "workspace.couldNotOpen": "无法打开这个工作区。",
   "workspace.removeWorkspaceTitle": "移除 {name}？",
   "workspace.removeWorkspaceBody": "它只会从这台设备的列表中消失，会话仍保留在服务器上，不会被归档；重新打开该文件夹即可恢复。",
   "workspace.removeWorkspaceActiveBody": "它只会从这台设备的列表中消失，并保持打开直到你切换走。会话仍保留在服务器上，不会被归档。",

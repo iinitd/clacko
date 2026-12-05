@@ -102,6 +102,7 @@ export const en = {
   "workspace.editConnection": "Edit connection",
   "workspace.disconnectTitle": "Disconnect {name}?",
   "workspace.disconnectBody": "Its workspaces stay listed; you can reconnect any time.",
+  "workspace.couldNotOpen": "Could not open this workspace.",
   "workspace.removeWorkspaceTitle": "Remove {name}?",
   "workspace.removeWorkspaceBody": "It disappears from this list on this device. Its sessions stay on the server and are not archived; open the folder again to bring it back.",
   "workspace.removeWorkspaceActiveBody": "It disappears from this list on this device and stays open until you switch away. Its sessions stay on the server and are not archived.",

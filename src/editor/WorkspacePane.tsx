@@ -22,6 +22,7 @@ import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { groupDirectoryWorkspaces, type DirectoryWorkspace } from "./directory-workspaces";
 import { AddWorkspacePane } from "./AddWorkspacePane";
 import { PressableRow, hapticTap } from "../components/PressableRow";
+import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import { STATUS_DOT_RING, THEME } from "../styles/theme";
@@ -183,6 +184,9 @@ export function WorkspacePane({
     operationInFlight.current = true;
     const generation = ++operationGeneration.current;
     setBusyKey(key);
+    // Leave the list on the tap. Waiting for the open meant the row sat there
+    // for the metadata round trip plus the sheet's own dismissal animation.
+    onSwitched?.();
     try {
       const opened = await useWriterOpeningStore.getState().open({
         connectionId: source.connectionId, cwd: ws.cwd, workspaceId: ws.id, label: ws.label,
@@ -191,7 +195,7 @@ export function WorkspacePane({
       // Opening a workspace shows its sessions, but does not mean every finished
       // conversation was read. Keep each session's Done mark until that
       // session is opened from the switcher.
-      if (opened) onSwitched?.();
+      if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
     } finally {
       if (generation === operationGeneration.current) {
         operationInFlight.current = false;
@@ -208,19 +212,18 @@ export function WorkspacePane({
     const generation = ++operationGeneration.current;
     setBusyKey(key);
     try {
+      onSwitched?.();
       const opened = await useWriterOpeningStore.getState().open({
         connectionId: source.connectionId, cwd: folder, workspaceId: null, label,
       });
       if (!mounted.current || generation !== operationGeneration.current) return;
       if (opened) {
-        onSwitched?.();
         // A new directory only enters the catalog after it has a session.
         await useBackendCatalogStore.getState().refresh(source.connectionId, { workspaces: true });
       } else {
-        setError({
-          connectionId: source.connectionId,
-          message: useWriterOpeningStore.getState().error ?? "Try again in a moment.",
-        });
+        const message = useWriterOpeningStore.getState().error;
+        if (message) setError({ connectionId: source.connectionId, message });
+        showToast(message ?? t("workspace.couldNotOpen"));
       }
     } finally {
       if (generation === operationGeneration.current) {
@@ -235,14 +238,15 @@ export function WorkspacePane({
     dismissKeyboard();
     operationInFlight.current = true;
     try {
+      onSwitched?.();
       const opened = await useWriterOpeningStore.getState().open({
         connectionId: source.connectionId,
       });
-      if (opened) onSwitched?.();
-      else setError({
-        connectionId: source.connectionId,
-        message: useWriterOpeningStore.getState().error ?? "Try again in a moment.",
-      });
+      if (!opened) {
+        const message = useWriterOpeningStore.getState().error;
+        if (message) setError({ connectionId: source.connectionId, message });
+        showToast(message ?? t("workspace.couldNotOpen"));
+      }
     } finally {
       operationInFlight.current = false;
     }
@@ -341,7 +345,7 @@ export function WorkspacePane({
           style={[styles.row, active && styles.rowActive]}
           onPress={() => void switchTo(source, ws)}
           onLongPress={() => confirmRemoveWorkspace(source, ws)}
-          pressDelay={180}
+          pressDelay={120}
           delayLongPress={350}
           haptic="selection"
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
