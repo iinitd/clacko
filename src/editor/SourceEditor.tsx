@@ -99,8 +99,12 @@ export function SourceEditor() {
           text={sourceText}
           style={[styles.code, { fontFamily: MONO }]}
           onSelectionChange={({ start, end }) => {
-            const selected = end > start ? sourceText.slice(start, end) : "";
-            setSelection(selected.trim() ? selected : null);
+            // A collapsed selection (a tap elsewhere) must not drop the quote:
+            // the rendered document keeps the last passage until the comment
+            // bar is cleared, and both views should behave the same way.
+            if (end <= start) return;
+            const selected = sourceText.slice(start, end);
+            if (selected.trim()) setSelection(selected);
           }}
         />
       </ScrollView>
