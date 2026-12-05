@@ -28,7 +28,7 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
 import { useCachedTranscript } from "../stores/transcript-cache-store";
 import { t as translate, useI18n } from "../i18n";
-import { useTheme } from "../styles/use-appearance";
+import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appearance";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
@@ -157,16 +157,20 @@ function useRenderTimeline(): TimelineSnapshot {
 }
 
 const PendingRow = memo(function PendingRow() {
-  const { t } = useI18n();
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
+  // The activity list names this step "THINKING" in every locale; the live
+  // placeholder uses the same word instead of translating it.
   return (
     <View style={styles.pendingRow} accessible={false}>
-      <ActivityDot running color={THEME.colors.activityMuted} />
-      <Text style={styles.pendingLabel}>{t("chat.thinking")}</Text>
+      <ActivityDot running color={theme.colors.activityMuted} />
+      <Text style={styles.pendingLabel}>THINKING</Text>
     </View>
   );
 });
 
 const LoadingRow = memo(function LoadingRow() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   return (
     <View style={styles.pendingRow} accessible={false}>
@@ -196,12 +200,13 @@ const DisplayRowItem = memo(function DisplayRowItem({
 });
 
 function AgentTranscript() {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   // react-native-svg cannot resolve a dynamic token, so the halo reads the
   // resolved palette: the same values, without a second copy of the colours.
   // A shadow reads as a dark smudge on white; on a dark page it has to be a
   // white glow instead, or it simply disappears.
-  const theme = useTheme();
   const glowColor = theme.palette.chat.glow;
   const glowStops = theme.palette.chat.glowStops;
   // A little translucency lets the halo read through the button instead of
@@ -401,7 +406,7 @@ function AgentTranscript() {
             accessibilityRole="button"
             accessibilityLabel={t("chat.jumpToLatest")}
           >
-            <Icon name="chevron-down" size={17} strokeWidth={2.2} color={THEME.colors.textSecondary} />
+            <Icon name="chevron-down" size={17} strokeWidth={2.2} color={theme.colors.textSecondary} />
           </PressableRow>
         </Animated.View>
       ) : null}
@@ -414,6 +419,7 @@ function AgentTranscript() {
  * auto-approved, which meant the reader never saw anything.
  */
 const PendingPermissionCard = memo(function PendingPermissionCard() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const request = useSessionStore((state) => state.pendingPermission);
   const respond = useSessionStore((state) => state.respondToPermission);
@@ -513,6 +519,7 @@ function ThinkingChip({
   active: boolean;
   onPress: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <TouchableOpacity
       style={[styles.thinkingChip, active && styles.thinkingChipActive]}
@@ -574,6 +581,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // document pane. Desktop keeps the full title/status/model header.
   onRequestClose?: () => void;
 } = {}) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const localApiReady = useLocalApiReady();
   // The unread mark sits on top of a session glyph, so it needs the same ring
@@ -928,7 +937,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <Icon
                 name={switcherOpen ? "chevron-up" : "chevron-down"}
                 size={16}
-                color={THEME.colors.textSecondary}
+                color={theme.colors.textSecondary}
               />
             </TouchableOpacity>
             {isStreaming && (
@@ -977,7 +986,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     // the eye already looks and does not crowd the title.
                     <View style={styles.mobileHeaderUnreadDot} />
                   ) : (
-                    <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
+                    <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
                   )}
                 </View>
               </View>
@@ -996,7 +1005,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               hitSlop={8}
             >
               <View style={styles.mobileHeaderEntryIcon}>
-                <Icon name="sliders" size={18} color={THEME.colors.textMuted} />
+                <Icon name="sliders" size={18} color={theme.colors.textMuted} />
               </View>
             </TouchableOpacity>
           </View>
@@ -1039,7 +1048,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               accessibilityRole="button"
               accessibilityLabel={t("chat.newSessionAccessibility")}
             >
-              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+              <Icon name="plus" size={13} color={theme.colors.textSecondary} />
               <Text style={styles.sessionPillText}>{t("chat.newSession")}</Text>
             </PressableRow>
           </View>
@@ -1114,7 +1123,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                             <Icon
                               name="chat"
                               size={15}
-                              color={active ? THEME.colors.text : THEME.colors.textMuted}
+                              color={active ? theme.colors.text : theme.colors.textMuted}
                             />
                             {unread ? (
                               <View style={[styles.switcherUnread, { borderColor: dotRing }]} />
@@ -1223,7 +1232,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     confirmDelete(currentSession);
                   }}
                 >
-                  <Icon name="archive" size={12} color={THEME.colors.errorText} />
+                  <Icon name="archive" size={12} color={theme.colors.errorText} />
                   <Text style={[styles.infoActionText, styles.infoActionDestructive]}>
                     {t("chat.archive")}
                   </Text>
@@ -1273,11 +1282,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
     position: "relative",
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   permissionCard: {
     marginHorizontal: THEME.spacing.md,
@@ -1287,20 +1296,20 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     // Matches an assistant bubble: white on a light page, a lift off the dark
     // background rather than a hole in it.
-    backgroundColor: THEME.colors.chatAssistantBubble,
+    backgroundColor: theme.colors.chatAssistantBubble,
   },
   permissionTitle: {
     fontSize: 14,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   permissionText: {
     fontSize: 13,
     lineHeight: 18,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   permissionInputRow: {
     flexDirection: "row",
@@ -1312,12 +1321,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
     fontSize: 14,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   permissionActionDisabled: {
     opacity: 0.4,
@@ -1334,8 +1343,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   permissionActionDeny: {
     backgroundColor: "transparent",
@@ -1343,10 +1352,10 @@ const styles = StyleSheet.create({
   permissionActionText: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   permissionActionTextDeny: {
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   header: {
     zIndex: 21,
@@ -1356,9 +1365,9 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
     gap: THEME.spacing.sm,
   },
   // A white tool surface over the muted transcript, matching the hierarchy of
@@ -1369,9 +1378,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: THEME.spacing.xs,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   mobileHeaderSide: {
     width: 40,
@@ -1387,7 +1396,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: THEME.colors.success,
+    backgroundColor: theme.colors.success,
   },
   mobileHeaderCenter: {
     flex: 1,
@@ -1417,7 +1426,7 @@ const styles = StyleSheet.create({
   mobileHeaderTitle: {
     fontSize: 17,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
     flexShrink: 1,
     maxWidth: 220,
   },
@@ -1430,7 +1439,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 19,
-    backgroundColor: THEME.colors.overlaySoft,
+    backgroundColor: theme.colors.overlaySoft,
   },
   sessionToolbar: {
     flexDirection: "row",
@@ -1439,7 +1448,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   sessionPill: {
     flexDirection: "row",
@@ -1449,15 +1458,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     // Matches an assistant bubble: white on a light page, a lift off the dark
     // background rather than a hole in it.
-    backgroundColor: THEME.colors.chatAssistantBubble,
+    backgroundColor: theme.colors.chatAssistantBubble,
   },
   sessionPillText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   switcherPanel: {
     position: "absolute",
@@ -1468,12 +1477,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.md,
     paddingBottom: THEME.spacing.sm,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
-    shadowColor: THEME.colors.shadow,
+    shadowColor: theme.colors.shadow,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.08,
     shadowRadius: 16,
@@ -1507,12 +1516,12 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: 0.08,
     textTransform: "uppercase",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   switcherList: {
     flex: 1,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.borderSoft,
+    borderTopColor: theme.colors.borderSoft,
   },
   switcherListContent: {
     paddingTop: THEME.spacing.md,
@@ -1529,11 +1538,11 @@ const styles = StyleSheet.create({
   },
   switcherSourceStatus: {
     fontSize: 13,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   switcherError: {
     fontSize: 14,
-    color: THEME.colors.error,
+    color: theme.colors.error,
     paddingVertical: THEME.spacing.xs,
   },
   switcherRow: {
@@ -1550,14 +1559,14 @@ const styles = StyleSheet.create({
   },
   switcherTitle: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   switcherTitleActive: {
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   switcherRowActive: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   switcherRowBody: {
     flex: 1,
@@ -1582,16 +1591,16 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: THEME.colors.success,
+    backgroundColor: theme.colors.success,
     borderWidth: 1,
   },
   switcherLoadingText: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   switcherEmpty: {
     fontSize: 15,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     paddingVertical: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.lg,
     textAlign: "center",
@@ -1601,7 +1610,7 @@ const styles = StyleSheet.create({
   },
   reasoningUnsupported: {
     fontSize: 13,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   reasoningChips: {
     flexDirection: "row",
@@ -1615,21 +1624,21 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     // Matches an assistant bubble: white on a light page, a lift off the dark
     // background rather than a hole in it.
-    backgroundColor: THEME.colors.chatAssistantBubble,
+    backgroundColor: theme.colors.chatAssistantBubble,
   },
   thinkingChipActive: {
-    borderColor: THEME.colors.primary,
-    backgroundColor: THEME.colors.primary,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   thinkingChipText: {
     fontSize: 12,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   thinkingChipTextActive: {
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
     fontWeight: "600",
   },
   infoActions: {
@@ -1639,7 +1648,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     gap: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.borderSoft,
+    borderTopColor: theme.colors.borderSoft,
   },
   infoAction: {
     flexDirection: "row",
@@ -1649,24 +1658,24 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: THEME.radii.full,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   infoActionDanger: {
-    backgroundColor: THEME.colors.errorSoft,
+    backgroundColor: theme.colors.errorSoft,
   },
   infoActionText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   infoActionDestructive: {
-    color: THEME.colors.errorText,
+    color: theme.colors.errorText,
   },
   switcherFooter: {
     marginTop: THEME.spacing.sm,
     paddingTop: THEME.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.borderSoft,
+    borderTopColor: theme.colors.borderSoft,
   },
   switcherModelRow: {
     minHeight: 36,
@@ -1678,7 +1687,7 @@ const styles = StyleSheet.create({
   },
   switcherModelLabel: {
     fontSize: 14,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   // The session name reads as the same pill as the model beside it: one line,
   // chevron on the right, because tapping it opens the rename prompt.
@@ -1690,8 +1699,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: THEME.radii.full,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
     maxWidth: 260,
   },
   infoNamePillDisabled: {
@@ -1700,11 +1709,11 @@ const styles = StyleSheet.create({
   infoNameText: {
     flexShrink: 1,
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   infoNameChevron: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   headerLeft: {
     flexDirection: "row",
@@ -1724,21 +1733,21 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 17,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   streamingBadge: {
     fontSize: 14,
-    color: THEME.colors.primary,
+    color: theme.colors.primary,
     fontWeight: "500",
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: 3,
     borderRadius: THEME.radii.full,
   },
   idleBadge: {
     fontSize: 14,
-    color: THEME.colors.textMuted,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    color: theme.colors.textMuted,
+    backgroundColor: theme.colors.backgroundSecondary,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: 3,
     borderRadius: THEME.radii.full,
@@ -1786,7 +1795,7 @@ const styles = StyleSheet.create({
   pendingLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   messageListContent: {
     paddingVertical: THEME.spacing.lg,

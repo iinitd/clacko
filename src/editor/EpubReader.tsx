@@ -15,7 +15,7 @@ import { useContentStore } from "../content/content-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
 import { usePreferencesStore } from "../stores/preferences-store";
-import { useTheme } from "../styles/use-appearance";
+import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
 import { DocumentToc } from "./DocumentToc";
 import { bytesToBase64 } from "./resolve-doc-images";
@@ -349,6 +349,8 @@ function fileUri(path: string): string {
 }
 
 export function EpubReader() {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const path = useContentStore((state) => state.active.path);
   const cwd = useFilesStore((state) => state.cwd);
   const client = useConnectionStore((state) => state.client);
@@ -577,7 +579,7 @@ export function EpubReader() {
   if (!uri) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={THEME.colors.textMuted} />
+        <ActivityIndicator color={theme.colors.textMuted} />
       </View>
     );
   }
@@ -630,9 +632,9 @@ export function EpubReader() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1 },
-  webview: { flex: 1, backgroundColor: THEME.colors.background },
+  webview: { flex: 1, backgroundColor: theme.colors.background },
   zone: { position: "absolute", top: 0, bottom: 0, width: "14%" },
   zoneLeft: { left: 0 },
   zoneRight: { right: 0 },
@@ -646,7 +648,7 @@ const styles = StyleSheet.create({
   },
   tocScrim: {
     flex: 1,
-    backgroundColor: THEME.colors.overlaySoft,
+    backgroundColor: theme.colors.overlaySoft,
   },
   pagePill: {
     position: "absolute",
@@ -657,7 +659,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: "rgba(128,128,128,0.16)",
   },
-  pageText: { fontSize: 11, color: THEME.colors.textMuted },
+  pageText: { fontSize: 11, color: theme.colors.textMuted },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  error: { fontSize: 14, color: THEME.colors.textMuted, textAlign: "center" },
+  error: { fontSize: 14, color: theme.colors.textMuted, textAlign: "center" },
 });

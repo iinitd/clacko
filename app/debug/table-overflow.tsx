@@ -5,6 +5,7 @@ import { useEditorStore } from "../../src/stores/editor-store";
 import { useContentStore } from "../../src/content/content-store";
 import { markdownToHtml } from "../../src/editor/file-content";
 import { THEME } from "../../src/styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../../src/styles/use-appearance";
 
 const SAMPLE_MARKDOWN = `
 # Table Overflow Repro
@@ -19,6 +20,7 @@ This screen exists only to debug table overflow behavior in the web preview.
 `;
 
 export default function TableOverflowDebugScreen() {
+  const styles = useThemedStyles(makeStyles);
   useEffect(() => {
     const html = markdownToHtml(SAMPLE_MARKDOWN);
     useEditorStore
@@ -44,27 +46,27 @@ export default function TableOverflowDebugScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   header: {
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.lg,
     paddingBottom: THEME.spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
     gap: THEME.spacing.xs,
   },
   title: {
     fontSize: 20,
     fontWeight: "700",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   subtitle: {
     fontSize: 16,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   previewPane: {
     flex: 1,
@@ -73,19 +75,19 @@ const styles = StyleSheet.create({
   notes: {
     maxHeight: 88,
     borderTopWidth: 1,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
     paddingHorizontal: THEME.spacing.lg,
   },
   notesTitle: {
     marginTop: THEME.spacing.md,
     fontSize: 14,
     fontWeight: "700",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   notesBody: {
     marginTop: THEME.spacing.xs,
     marginBottom: THEME.spacing.md,
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
 });

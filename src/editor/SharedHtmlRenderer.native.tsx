@@ -34,7 +34,7 @@ import type { DocumentAssetPatch } from "./resolve-doc-images";
 import type { BackendAttachment } from "../backend";
 import { getPlugin } from "../plugins/registry";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
-import { useResolvedAppearance } from "../styles/use-appearance";
+import { useResolvedAppearance, useThemedStyles, useTheme, ThemeDefinition } from "../styles/use-appearance";
 
 function isEbookPath(path: string): boolean {
   return /\.(mobi|azw3?|prc)$/i.test(path);
@@ -70,6 +70,7 @@ export function SharedHtmlRendererNative({
   onRequestAgent?: () => void;
   active?: boolean;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const webviewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
   const activeRef = useRef(active);
@@ -441,10 +442,10 @@ export function SharedHtmlRendererNative({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   tocOverlay: {
     position: "absolute",
@@ -456,7 +457,7 @@ const styles = StyleSheet.create({
   },
   tocScrim: {
     flex: 1,
-    backgroundColor: THEME.colors.overlaySoft,
+    backgroundColor: theme.colors.overlaySoft,
   },
   previewArea: {
     flex: 1,
@@ -465,7 +466,7 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   pluginToolbar: {
     flexDirection: "row",
@@ -473,9 +474,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
 });
 
@@ -483,6 +484,7 @@ const styles = StyleSheet.create({
 // implementation so pulled docs are switchable from the editor top bar on
 // native too. Collapses into nothing for any other active plugin.
 function WorkingCopyPickerSlot() {
+  const styles = useThemedStyles(makeStyles);
   const activePluginId = useContentStore((state) => state.active.pluginId);
   const activeInstanceKey = useContentStore((state) => state.active.instanceKey);
   const cwd = useFilesStore((state) => state.cwd);

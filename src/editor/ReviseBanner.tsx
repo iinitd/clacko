@@ -7,6 +7,7 @@ import { useAgentProgressSummary } from "../hooks/use-agent-progress";
 import { RingSpinner } from "../components/RingSpinner";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // A persistent banner shown in the document view while the agent is revising.
 // It appears for BOTH a highlighted-passage revise and a whole-document one.
@@ -15,6 +16,8 @@ import { useI18n } from "../i18n";
 // Files drawer — so the two intents (watch the agent / jump to the file) don't
 // collide on a single banner.
 export function ReviseBanner({ onPress }: { onPress?: () => void }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const isStreaming = useSessionStore((s) => s.isStreaming);
   const cwd = useFilesStore((s) => s.cwd);
   // The in-flight revise target is scoped per-workspace. Only the active cwd's
@@ -52,7 +55,7 @@ export function ReviseBanner({ onPress }: { onPress?: () => void }) {
         <Svg width={18} height={18} viewBox="0 0 24 24" style={styles.chevron}>
           <Polyline
             points="9 6 15 12 9 18"
-            stroke={THEME.colors.textMuted}
+            stroke={theme.colors.textMuted}
             strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -64,23 +67,23 @@ export function ReviseBanner({ onPress }: { onPress?: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   banner: {
     flexDirection: "row",
     alignItems: "center",
     gap: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   body: {
     flex: 1,
   },
   label: {
     fontSize: 14,
-    color: THEME.colors.text,
+    color: theme.colors.text,
     lineHeight: 16,
   },
   chevron: {

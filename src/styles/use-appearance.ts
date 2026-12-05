@@ -32,14 +32,29 @@ export function useTheme(): ThemeDefinition {
  *
  * ```ts
  * const makeStyles = (theme: ThemeDefinition) =>
- *   StyleSheet.create({ title: { color: theme.palette.colors.text } });
+ *   StyleSheet.create({ title: { color: theme.colors.text } });
  * const styles = useThemedStyles(makeStyles);
  * ```
  *
- * This is the migration target for the static `THEME.colors` styles: a third
- * theme can only reach them through a palette resolved at render time.
+ * The same factory/theme pair is cached for every instance, so a list of many
+ * rows still creates its styles once per theme.
  */
+const styleCache = new WeakMap<Function, Map<ThemeName, unknown>>();
+
 export function useThemedStyles<T>(factory: (theme: ThemeDefinition) => T): T {
   const theme = useTheme();
-  return useMemo(() => factory(theme), [factory, theme]);
+  return useMemo(() => {
+    let byTheme = styleCache.get(factory);
+    if (!byTheme) {
+      byTheme = new Map();
+      styleCache.set(factory, byTheme);
+    }
+    const cached = byTheme.get(theme.name);
+    if (cached !== undefined) return cached as T;
+    const created = factory(theme);
+    byTheme.set(theme.name, created);
+    return created;
+  }, [factory, theme.name]);
 }
+
+export type { ThemeDefinition, ThemeName } from "./themes";

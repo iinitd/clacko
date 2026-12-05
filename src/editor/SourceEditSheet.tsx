@@ -18,6 +18,7 @@ import { showToast } from "../components/Toast";
 import { useKeyboardInset } from "../hooks/use-keyboard-inset";
 import { THEME } from "../styles/theme";
 import { useI18n, type MessageKey } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 type Translator = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -47,6 +48,8 @@ function confirmDialog(t: Translator, kind: "discard" | "overwrite"): Promise<bo
  * throwing away edits. Saving writes the buffer back to the file.
  */
 export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const path = useEditorStore((state) => state.documentPath);
   const sourceText = useEditorStore((state) => state.sourceText);
@@ -147,7 +150,7 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
             accessibilityRole="button"
             accessibilityLabel={t("common.close")}
           >
-            <Icon name="close" size={20} color={THEME.colors.textSecondary} />
+            <Icon name="close" size={20} color={theme.colors.textSecondary} />
           </Pressable>
           <View style={styles.headerCenter}>
             <Text style={styles.title} numberOfLines={1}>
@@ -177,7 +180,7 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
             <Icon
               name="check"
               size={21}
-              color={saving ? THEME.colors.textMuted : THEME.colors.text}
+              color={saving ? theme.colors.textMuted : theme.colors.text}
             />
           </Pressable>
         </View>
@@ -206,18 +209,18 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: THEME.colors.overlay,
+    backgroundColor: theme.colors.overlay,
   },
   container: {
     height: "90%",
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     overflow: "hidden",
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   header: {
     flexDirection: "row",
@@ -225,7 +228,7 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingHorizontal: THEME.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
   },
   headerAction: {
     width: 44,
@@ -244,13 +247,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
     maxWidth: "100%",
   },
   subtitle: {
     marginTop: 1,
     fontSize: 11,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   input: {
     flex: 1,
@@ -260,7 +263,7 @@ const styles = StyleSheet.create({
     paddingBottom: THEME.spacing.lg,
     fontSize: 13,
     lineHeight: 19,
-    color: THEME.colors.text,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
 });

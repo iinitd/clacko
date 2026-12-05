@@ -3,6 +3,7 @@ import type { BackendUsage } from "../backend";
 import { useSessionStore } from "../stores/session-store";
 import { THEME } from "../styles/theme";
 import { t as translate, useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 function formatTokens(value: number): string {
   if (value < 1000) return `${Math.round(value)}`;
@@ -44,6 +45,7 @@ export function describeUsage(usage: BackendUsage | null): string | null {
 }
 
 export function SessionUsageRow() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const usage = useSessionStore((state) => state.usage);
   const text = describeUsage(usage);
@@ -58,7 +60,7 @@ export function SessionUsageRow() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   row: {
     // Matches the model/name rows in the details panel so the three lines keep
     // one rhythm instead of the usage line sitting higher than its neighbours.
@@ -71,12 +73,12 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 14,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   value: {
     flexShrink: 1,
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     textAlign: "right",
   },
 });

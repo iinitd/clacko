@@ -5,12 +5,15 @@ import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface WebPreviewRunBannerProps {
   onPress?: () => void;
 }
 
 export function WebPreviewRunBanner({ onPress }: WebPreviewRunBannerProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const running = useSessionStore((state) => state.isStreaming);
   const progress = useAgentProgressSummary();
@@ -18,7 +21,7 @@ export function WebPreviewRunBanner({ onPress }: WebPreviewRunBannerProps) {
   const summary = progress || "Agent is working…";
   const content = (
     <>
-      <Icon name="chat" size={16} color={THEME.colors.text} />
+      <Icon name="chat" size={16} color={theme.colors.text} />
       <Text style={styles.summary} numberOfLines={2}>
         {summary}
       </Text>
@@ -39,7 +42,7 @@ export function WebPreviewRunBanner({ onPress }: WebPreviewRunBannerProps) {
     </TouchableOpacity>
   );
 }
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   banner: {
     flexDirection: "row",
     alignItems: "center",
@@ -47,13 +50,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    borderBottomColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   summary: {
     flex: 1,
     fontSize: 15,
     lineHeight: 22,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
 });

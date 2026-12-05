@@ -23,6 +23,7 @@ import { PressableRow } from "../components/PressableRow";
 import { Icon } from "../components/Icon";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 type Props = ComponentProps<typeof EditorView>;
 
@@ -31,6 +32,8 @@ const DEFAULT_PLUGIN_ID = "markdown";
 export const ContentPreview = memo(function ContentPreview(
   props: Props & { hideHeader?: boolean },
 ) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const activePluginId = useContentStore((state) => state.active.pluginId);
   const isStreaming = useSessionStore((state) => state.isStreaming);
@@ -51,7 +54,7 @@ export const ContentPreview = memo(function ContentPreview(
             haptic="light"
           >
             <View style={styles.headerActionInner}>
-              <Icon name="folder" size={20} color={THEME.colors.textSecondary} />
+              <Icon name="folder" size={20} color={theme.colors.textSecondary} />
             </View>
           </PressableRow>
         ) : (
@@ -74,7 +77,7 @@ export const ContentPreview = memo(function ContentPreview(
             haptic="light"
           >
             <View style={styles.headerActionInner}>
-              <Icon name="chat" size={20} color={THEME.colors.textSecondary} />
+              <Icon name="chat" size={20} color={theme.colors.textSecondary} />
               {isStreaming ? <View style={styles.agentDot} /> : null}
             </View>
           </PressableRow>
@@ -98,19 +101,19 @@ export const ContentPreview = memo(function ContentPreview(
   );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   header: {
     height: 48,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
     zIndex: 30,
   },
   headerSide: {
@@ -125,7 +128,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   headerActionPressed: {
-    backgroundColor: THEME.colors.pressed,
+    backgroundColor: theme.colors.pressed,
   },
   headerActionInner: {
     width: 40,
@@ -146,7 +149,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: 0.1,
     textTransform: "uppercase",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   agentDot: {
     position: "absolute",
@@ -155,9 +158,9 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: THEME.colors.success,
+    backgroundColor: theme.colors.success,
     borderWidth: 1,
-    borderColor: THEME.colors.background,
+    borderColor: theme.colors.background,
   },
   renderer: {
     flex: 1,

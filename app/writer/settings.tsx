@@ -7,12 +7,15 @@ import { ConnectionForm } from "../../src/settings/ConnectionForm";
 import { Icon } from "../../src/components/Icon";
 import { THEME } from "../../src/styles/theme";
 import { useI18n } from "../../src/i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../../src/styles/use-appearance";
 
 // Dedicated Settings screen. The FileTree sidebar footer and the desktop file
 // pane gear both route here with `router.push("/writer/settings")`. It hosts the
 // same app settings as the workspace sheet's Settings tab, plus the full-page
 // connection form so desktop has one entry for both.
 export default function WriterSettingsScreen() {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -43,7 +46,7 @@ export default function WriterSettingsScreen() {
         </TouchableOpacity>
         <View style={styles.titleWrap}>
           {addingConnection ? null : (
-            <Icon name="settings" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="settings" size={16} color={theme.colors.textSecondary} />
           )}
           <Text style={styles.title}>{addingConnection ? t("workspace.addConnection") : t("common.settings")}</Text>
         </View>
@@ -71,10 +74,10 @@ export default function WriterSettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   header: {
     height: 44,
@@ -82,7 +85,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: THEME.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   backBtn: {
     width: 36,
@@ -93,7 +96,7 @@ const styles = StyleSheet.create({
   backGlyph: {
     fontSize: 30,
     lineHeight: 28,
-    color: THEME.colors.text,
+    color: theme.colors.text,
     marginTop: -2,
   },
   titleWrap: {
@@ -106,7 +109,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 17,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   body: {
     flex: 1,
@@ -116,6 +119,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.lg,
     paddingBottom: THEME.spacing.xxl,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
 });

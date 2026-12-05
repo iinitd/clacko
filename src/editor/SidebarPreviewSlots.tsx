@@ -21,12 +21,14 @@ import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface Props {
   onOpened?: () => void;
 }
 
 export function SidebarPreviewSlots({ onOpened }: Props) {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   // The registry is populated at import time; a plain snapshot is enough —
   // there is no live mutation after startup.
@@ -64,6 +66,7 @@ function PreviewRow({
   onPress: () => void;
   leading: ReactNode;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
@@ -93,6 +96,8 @@ function PluginSlot({
   onOpened?: () => void;
   onVisibilityChange: (hasInstances: boolean) => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const instances = usePluginInstances(plugin.id);
   const cwd = useFilesStore((s) => s.cwd);
   const workspaceId = useSessionStore((s) => s.workspaceId);
@@ -134,7 +139,7 @@ function PluginSlot({
           busyKey === first.key ? (
             <RingSpinner size={14} />
           ) : (
-            <Icon name="target" size={15} color={THEME.colors.primary} />
+            <Icon name="target" size={15} color={theme.colors.primary} />
           )
         }
       />
@@ -155,7 +160,7 @@ function PluginSlot({
               busyKey === instance.key ? (
                 <RingSpinner size={14} />
               ) : (
-                <Icon name="target" size={15} color={THEME.colors.primary} />
+                <Icon name="target" size={15} color={theme.colors.primary} />
               )
             }
           />
@@ -165,14 +170,14 @@ function PluginSlot({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   section: {
     marginBottom: THEME.spacing.xs,
   },
   sectionTitle: {
     fontSize: 12,
     fontWeight: "700",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     textTransform: "uppercase",
     letterSpacing: 0.7,
     paddingHorizontal: THEME.spacing.md,
@@ -185,7 +190,7 @@ const styles = StyleSheet.create({
   groupTitle: {
     fontSize: 12,
     fontWeight: "700",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     textTransform: "uppercase",
     letterSpacing: 0.5,
     paddingHorizontal: THEME.spacing.md,
@@ -196,14 +201,14 @@ const styles = StyleSheet.create({
     marginBottom: THEME.spacing.xs,
     marginHorizontal: THEME.spacing.md,
     borderRadius: 11,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   // One step below the resting surface but still above the sheet, so the card
   // reads as pressed without merging into the panel behind it.
   rowPressed: {
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   inner: {
     flexDirection: "row",
@@ -218,11 +223,11 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   label: {
     fontSize: 15,
-    color: THEME.colors.text,
+    color: theme.colors.text,
     fontWeight: "500",
     flexShrink: 1,
   },

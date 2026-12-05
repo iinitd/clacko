@@ -13,6 +13,7 @@ import { hapticLongPress, SelectableSheet } from "../components/SelectableSheet"
 import { ImageViewer } from "../components/ImageViewer";
 import { summarizeActivity } from "../hooks/use-agent-progress";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface Props {
   item: StreamItem;
@@ -27,6 +28,7 @@ interface Props {
 type ActivityItem = ThoughtItem | ToolCallItem;
 
 function StatusDot({ status }: { status: ToolCallItem["status"] }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View
       style={[
@@ -193,6 +195,8 @@ function toolParts(item: ToolCallItem): ToolPart[] {
 }
 
 function ToolCodeBlock({ label, code }: { label: string; code: string }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   return (
@@ -216,7 +220,7 @@ function ToolCodeBlock({ label, code }: { label: string; code: string }) {
           <Icon
             name={copied ? "check" : "copy"}
             size={13}
-            color={copied ? THEME.colors.success : THEME.colors.textMuted}
+            color={copied ? theme.colors.success : theme.colors.textMuted}
           />
         </PressableRow>
       </View>
@@ -226,6 +230,7 @@ function ToolCodeBlock({ label, code }: { label: string; code: string }) {
 }
 
 function ToolStepBody({ item }: { item: ToolCallItem }) {
+  const styles = useThemedStyles(makeStyles);
   const parts = toolParts(item);
   if (parts.length === 0) {
     return (
@@ -263,7 +268,12 @@ function ToolStepBody({ item }: { item: ToolCallItem }) {
 }
 
 // Shared column width for the step label and its body indentation.
-const STEP_LABEL_WIDTH = 92;
+const STEP_LABEL_WIDTH = 84;
+// Activity labels read as tags — "THINKING" or a command name — so they are set
+// in capitals and tool ids are not spelled out or translated separately.
+function activityLabel(text: string): string {
+  return text.toUpperCase();
+}
 
 const ActivityStepHeader = memo(function ActivityStepHeader({
   item,
@@ -276,10 +286,14 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
   open: boolean;
   onToggle: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const isThought = item.kind === "thought";
   const isTool = item.kind === "tool_call";
-  const toolName = isTool ? item.name.trim() || t("chat.tool") : t("chat.tool");
+  const toolName = activityLabel(
+    isTool ? item.name.trim() || t("chat.tool") : t("chat.tool"),
+  );
   // A long tool id would just ellipsize in the fixed label column. Put the
   // generic "Tool" on the left and use the right side for the full name.
   const longToolName = isTool && toolName.length > 10;
@@ -289,7 +303,9 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
       ? toolName
       : toolHeaderText(item);
   const failed = isTool && item.status === "failed";
-  const label = isThought ? t("chat.thinking") : longToolName ? t("chat.tool") : toolName;
+  const label = activityLabel(
+    isThought ? "Thinking" : longToolName ? t("chat.tool") : toolName,
+  );
   return (
     <Pressable
       style={({ pressed }) => [
@@ -302,7 +318,7 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
       onPressIn={() => hapticTap("light")}
       onPress={onToggle}
       accessibilityRole="button"
-      accessibilityLabel={`${isThought ? t("chat.thinking") : toolName}. ${
+      accessibilityLabel={`${isThought ? "Thinking" : toolName}. ${
         open ? t("chat.collapseStep") : t("chat.expandStep")
       }`}
       accessibilityState={{ expanded: open }}
@@ -323,7 +339,7 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
       <Icon
         name={open ? "chevron-up" : "chevron-down"}
         size={14}
-        color={THEME.colors.textMuted}
+        color={theme.colors.textMuted}
       />
     </Pressable>
   );
@@ -341,6 +357,8 @@ export const ActivityRow = memo(function ActivityRow({
   items: ActivityItem[];
   streaming?: boolean;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const latest = items[items.length - 1]!;
@@ -368,6 +386,10 @@ export const ActivityRow = memo(function ActivityRow({
     <>
       <PressableRow
         style={styles.activityRow}
+        // A full-row grey tint reads as a block sliding over the transcript.
+        // Dimming the row's own content is enough to acknowledge the press.
+        pressTint={false}
+        pressedStyle={styles.activityRowPressed}
         onPress={() => setOpen(true)}
         // Either gesture opens the run; a tap is the quick one, a hold is what
         // people try when they want to read without navigating.
@@ -383,8 +405,8 @@ export const ActivityRow = memo(function ActivityRow({
             running={live}
             color={
               latest.kind === "tool_call" && latest.status === "failed"
-                ? THEME.colors.error
-                : THEME.colors.activityMuted
+                ? theme.colors.error
+                : theme.colors.activityMuted
             }
           />
           <Text style={styles.activityLabel} numberOfLines={1}>
@@ -445,6 +467,7 @@ export const ActivityRow = memo(function ActivityRow({
 });
 
 const AssistantBubble = memo(function AssistantBubble({ text }: { text: string }) {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const plain = useMemo(() => markdownPlainText(text), [text]);
@@ -476,6 +499,7 @@ const UserBubble = memo(function UserBubble({
   text: string;
   images?: string[];
 }) {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -532,6 +556,7 @@ const UserBubble = memo(function UserBubble({
 });
 
 export const ChatMessageItem = memo(function ChatMessageItem({ item }: Props) {
+  const styles = useThemedStyles(makeStyles);
   switch (item.kind) {
     case "user_message":
       // An image-only prompt has no text but still needs its bubble.
@@ -568,7 +593,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({ item }: Props) {
   }
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   message: {
     marginVertical: 5,
     paddingHorizontal: THEME.spacing.md,
@@ -578,7 +603,7 @@ const styles = StyleSheet.create({
   },
   userMessage: {
     alignSelf: "flex-end",
-    backgroundColor: THEME.colors.chatUserBubble,
+    backgroundColor: theme.colors.chatUserBubble,
     borderBottomRightRadius: THEME.radii.sm,
   },
   userImages: {
@@ -591,10 +616,10 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 12,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   userText: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
     fontSize: 16,
     lineHeight: 24,
   },
@@ -603,13 +628,13 @@ const styles = StyleSheet.create({
     // measures unreliably when the bubble's width depends on its own text, and
     // a stale measurement wraps a reply into a narrow column.
     alignSelf: "stretch",
-    backgroundColor: THEME.colors.chatAssistantBubble,
+    backgroundColor: theme.colors.chatAssistantBubble,
     borderBottomLeftRadius: THEME.radii.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   assistantText: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
     fontSize: 16,
     lineHeight: 24,
   },
@@ -620,7 +645,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.xs,
   },
   thoughtText: {
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     fontSize: 14,
     fontStyle: "italic",
     lineHeight: 20,
@@ -630,6 +655,11 @@ const styles = StyleSheet.create({
     marginHorizontal: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.xs,
     paddingVertical: 7,
+  },
+  // Same cue as the step rows inside the sheet: the content lightens instead of
+  // painting a grey plate under a half-transparent row.
+  activityRowPressed: {
+    opacity: 0.7,
   },
   // Only the content sits inside the rule; the label line reads as a caption.
   // The rule's centre sits on the indicator's centre: the 14pt dot slot centres
@@ -648,7 +678,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 2,
     borderRadius: 1,
-    backgroundColor: THEME.colors.textSubtle,
+    backgroundColor: theme.colors.textSubtle,
     opacity: 0.35,
   },
   activityHeader: {
@@ -658,7 +688,7 @@ const styles = StyleSheet.create({
   },
   activityMeta: {
     fontSize: 11,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   toolMessage: {
     flexDirection: "row",
@@ -668,39 +698,39 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: THEME.colors.border,
+    backgroundColor: theme.colors.border,
   },
   statusDotFailed: {
-    backgroundColor: THEME.colors.error,
+    backgroundColor: theme.colors.error,
   },
   toolText: {
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     fontSize: 13,
     opacity: 0.8,
   },
   activityLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   activityPreview: {
     // One step lighter than the muted token: the preview is context, not copy.
-    color: THEME.colors.textSubtle,
+    color: theme.colors.textSubtle,
     fontSize: 14,
     lineHeight: 19,
   },
   errorMessage: {
     alignSelf: "flex-start",
-    backgroundColor: THEME.colors.errorSoft,
+    backgroundColor: theme.colors.errorSoft,
   },
   errorText: {
-    color: THEME.colors.error,
+    color: theme.colors.error,
     fontSize: 15,
     lineHeight: 22,
   },
   stepDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
   stepRow: {
     flexDirection: "row",
@@ -708,7 +738,7 @@ const styles = StyleSheet.create({
     gap: THEME.spacing.sm,
     paddingVertical: 9,
     // Pinned headers must cover the text scrolling underneath them.
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   stepRowPressed: {
     opacity: 0.7,
@@ -718,16 +748,16 @@ const styles = StyleSheet.create({
     width: STEP_LABEL_WIDTH,
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   stepPreview: {
     flex: 1,
     fontSize: 14,
     lineHeight: 20,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   stepFailed: {
-    color: THEME.colors.error,
+    color: theme.colors.error,
   },
   // Sits on the content column, not under the label.
   stepBody: {
@@ -736,10 +766,10 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     fontSize: 14,
     lineHeight: 22,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   stepBodyMuted: {
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   stepBodyWrap: {
     marginLeft: STEP_LABEL_WIDTH + THEME.spacing.sm,
@@ -753,8 +783,8 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   codeHeader: {
     flexDirection: "row",
@@ -770,7 +800,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.5,
     textTransform: "uppercase",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   codeCopy: {
     width: 24,
@@ -783,17 +813,17 @@ const styles = StyleSheet.create({
     fontFamily: THEME.fonts.mono,
     fontSize: 12,
     lineHeight: 18,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   inlineLine: {
     fontFamily: THEME.fonts.mono,
     fontSize: 12,
     lineHeight: 18,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   plainLine: {
     fontSize: 14,
     lineHeight: 22,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
 });

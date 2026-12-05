@@ -10,6 +10,7 @@ import { fileContentToHtml } from "./file-content";
 import { hasImageMarkers, placeholderDocumentImages, resolveDocumentImages } from "./resolve-doc-images";
 import { useFilesStore } from "../stores/files-store";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
  * The document title bar. Tapping it toggles a table-of-contents drawer built
@@ -32,6 +33,8 @@ export function DocumentToc({
   /** Opens the file list. Omitted where there is no workspace behind the page. */
   onOpenFiles?: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const hasToc = headings.length > 0;
   const documentPath = useEditorStore((state) => state.documentPath);
@@ -100,7 +103,7 @@ export function DocumentToc({
           <Icon
             name={documentView === "source" ? "eye" : "eye-off"}
             size={18}
-            color={THEME.colors.textMuted}
+            color={theme.colors.textMuted}
           />
         </Pressable>
       ) : null}
@@ -123,7 +126,7 @@ export function DocumentToc({
             // screen's centre line, and the caret hanging off its right edge
             // must not pull it left.
             <View style={styles.titleCaret}>
-              <Icon name="chevron-down" size={14} color={THEME.colors.textMuted} />
+              <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
             </View>
           ) : null}
         </View>
@@ -144,7 +147,7 @@ export function DocumentToc({
           <Icon
             name="list"
             size={19}
-            color={open ? THEME.colors.text : THEME.colors.textMuted}
+            color={open ? theme.colors.text : theme.colors.textMuted}
           />
         </Pressable>
       ) : null}
@@ -191,13 +194,13 @@ export function DocumentToc({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   wrap: {
     position: "relative",
     zIndex: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
-    backgroundColor: THEME.colors.background,
+    borderBottomColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
   },
   titleBar: {
     position: "relative",
@@ -223,7 +226,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     letterSpacing: -0.01,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   tocButton: {
     position: "absolute",
@@ -256,10 +259,10 @@ const styles = StyleSheet.create({
     zIndex: 21,
     borderWidth: StyleSheet.hairlineWidth,
     borderTopWidth: 0,
-    borderColor: THEME.colors.borderSoft,
+    borderColor: theme.colors.borderSoft,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   tocScroll: {
     maxHeight: 260,
@@ -274,17 +277,17 @@ const styles = StyleSheet.create({
   tocText: {
     fontSize: 15,
     lineHeight: 21,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   tocTextFlat: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   tocTextTop: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   tocTextNested: {
     fontSize: 14,
     lineHeight: 20,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
 });

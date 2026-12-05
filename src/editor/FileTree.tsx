@@ -22,6 +22,7 @@ import { SidebarPreviewSlots } from "./SidebarPreviewSlots";
 import { startVisibilityAwarePoller } from "../utils/visibility-poller";
 import { useI18n } from "../i18n";
 import { useLocalFileActions } from "./use-local-file-actions";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // Re-export so legacy callers (editor-web/native refresh, agent banners) keep
 // working. The real implementation lives in open-document.ts.
@@ -121,6 +122,8 @@ const TreeRow = memo(function TreeRow({
   selectedFolder,
   onLongPress,
 }: RowProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const toggleDirectory = useFilesStore((state) => state.toggleDirectory);
   const isDir = node.kind === "directory";
   const openable = !isDir && OPENABLE.has(extname(node.name));
@@ -152,7 +155,7 @@ const TreeRow = memo(function TreeRow({
                 <Icon
                   name={node.expanded ? "chevron-down" : "chevron-right"}
                   size={16}
-                  color={THEME.colors.textSecondary}
+                  color={theme.colors.textSecondary}
                 />
               )
             ) : null}
@@ -163,10 +166,10 @@ const TreeRow = memo(function TreeRow({
               size={16}
               color={
                 isDir
-                  ? THEME.colors.textSecondary
+                  ? theme.colors.textSecondary
                   : openable
-                    ? THEME.colors.textMuted
-                    : THEME.colors.iconDisabled
+                    ? theme.colors.textMuted
+                    : theme.colors.iconDisabled
               }
             />
           </View>
@@ -234,6 +237,8 @@ export const FileTree = memo(function FileTree({
   onSelectFolder?: (path: string) => void;
   selectedFolder?: string | null;
 } = {}) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const liveCwd = useFilesStore((state) => state.cwd);
   const liveRoot = useFilesStore((state) => state.root);
@@ -330,7 +335,7 @@ export const FileTree = memo(function FileTree({
                   hitSlop={8}
                   accessibilityLabel={t("files.newFolder")}
                 >
-                  <Icon name="plus" size={18} color={THEME.colors.textSecondary} />
+                  <Icon name="plus" size={18} color={theme.colors.textSecondary} />
                 </TouchableOpacity>
               ) : null}
               <TouchableOpacity
@@ -338,7 +343,7 @@ export const FileTree = memo(function FileTree({
                 hitSlop={8}
                 accessibilityLabel={t("common.settings")}
               >
-                <Icon name="settings" size={18} color={THEME.colors.textSecondary} />
+                <Icon name="settings" size={18} color={theme.colors.textSecondary} />
               </TouchableOpacity>
             </View>
           )}
@@ -434,10 +439,10 @@ export const FileTree = memo(function FileTree({
   );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   header: {
     flexDirection: "row",
@@ -447,9 +452,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
     gap: THEME.spacing.sm,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   headerActions: {
     flexDirection: "row",
@@ -459,7 +464,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 15,
     fontWeight: "700",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     textTransform: "uppercase",
     letterSpacing: 0.5,
     flexShrink: 1,
@@ -473,7 +478,7 @@ const styles = StyleSheet.create({
     padding: 2,
     gap: 2,
     borderRadius: 9,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   tab: {
     flex: 1,
@@ -483,21 +488,21 @@ const styles = StyleSheet.create({
     borderRadius: 7,
   },
   tabActive: {
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   tabLabel: {
     fontSize: 13,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   tabLabelActive: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   tree: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   treeContent: {
     paddingTop: THEME.spacing.sm,
@@ -514,9 +519,9 @@ const styles = StyleSheet.create({
     marginHorizontal: 4,
     marginBottom: THEME.spacing.sm,
     borderRadius: 10,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   agentEditingInner: {
     flexDirection: "row",
@@ -535,18 +540,18 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.6,
     textTransform: "uppercase",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   agentEditingTitle: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   rowSelected: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   rowActive: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   rowInner: {
     flexDirection: "row",
@@ -568,35 +573,35 @@ const styles = StyleSheet.create({
   },
   name: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     flexShrink: 1,
   },
   nameDir: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   nameDisabled: {
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   nameActive: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
     fontWeight: "600",
   },
   error: {
     fontSize: 15,
-    color: THEME.colors.error,
+    color: theme.colors.error,
     padding: THEME.spacing.lg,
   },
   empty: {
     fontSize: 16,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     padding: THEME.spacing.lg,
   },
   settingsFooter: {
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
   settingsFooterInner: {
     flexDirection: "row",
@@ -605,7 +610,7 @@ const styles = StyleSheet.create({
   },
   settingsFooterLabel: {
     fontSize: 15,
-    color: THEME.colors.text,
+    color: theme.colors.text,
     fontWeight: "500",
   },
 });

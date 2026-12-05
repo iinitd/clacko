@@ -14,6 +14,7 @@ import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { isWeb } from "../constants/platform";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 export const ChatInput = memo(function ChatInput({
   // "standalone" (default) draws its own bordered footer for the desktop chat
@@ -23,6 +24,8 @@ export const ChatInput = memo(function ChatInput({
 }: {
   variant?: "standalone" | "embedded";
 } = {}) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const sendMessage = useSessionStore((state) => state.sendMessage);
   const cancelAgent = useSessionStore((state) => state.cancelAgent);
@@ -131,7 +134,7 @@ export const ChatInput = memo(function ChatInput({
                       multiline
                       autoFocus
                       placeholder={t("chat.editQueued")}
-                      placeholderTextColor={THEME.colors.textMuted}
+                      placeholderTextColor={theme.colors.textMuted}
                     />
                   ) : (
                     <Text style={styles.queueChipText} numberOfLines={3}>
@@ -241,13 +244,13 @@ export const ChatInput = memo(function ChatInput({
   );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.borderSoft,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderTopColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   // Inside the dock: no chrome (the dock card owns the surface/border).
   containerEmbedded: {
@@ -262,7 +265,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: 0.08,
     textTransform: "uppercase",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     marginBottom: 2,
   },
   // Waiting messages echo the transcript: a bubble on your side of the
@@ -272,10 +275,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: THEME.spacing.sm,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     paddingLeft: THEME.spacing.md,
     paddingRight: 8,
     paddingVertical: 8,
@@ -287,13 +290,13 @@ const styles = StyleSheet.create({
   queueChipText: {
     fontSize: 14,
     lineHeight: 20,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   queueEditInput: {
     minHeight: 40,
     fontSize: 14,
     lineHeight: 20,
-    color: THEME.colors.text,
+    color: theme.colors.text,
     padding: 0,
   },
   queueActions: {
@@ -308,12 +311,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   queueActionText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   queueRemove: {
     width: 22,
@@ -321,12 +324,12 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.iconDisabledSoft,
+    backgroundColor: theme.colors.iconDisabledSoft,
   },
   queueRemoveText: {
     fontSize: 17,
     lineHeight: 17,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     fontWeight: "600",
   },
 });

@@ -19,6 +19,7 @@ import { THEME } from "../../styles/theme";
 import { useI18n } from "../../i18n";
 import { registerPlugin } from "../registry";
 import type { PreviewPlugin } from "../types";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../../styles/use-appearance";
 
 function extname(path: string): string {
   const dot = path.lastIndexOf(".");
@@ -86,6 +87,7 @@ function imageSize(bytes: Uint8Array): { width: number; height: number } | null 
 }
 
 function ImageRenderer() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const path = useContentStore((state) => state.active.path);
   const cwd = useFilesStore((state) => state.cwd);
@@ -214,8 +216,8 @@ export const imagePlugin: PreviewPlugin = {
 
 registerPlugin(imagePlugin);
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: THEME.colors.background },
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: theme.colors.background },
   scroll: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
@@ -230,7 +232,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: 14,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     textAlign: "center",
   },
 });

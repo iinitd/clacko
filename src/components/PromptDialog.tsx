@@ -10,6 +10,7 @@ import {
 import { Icon } from "./Icon";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
  * A small text prompt. React Native's Alert.prompt is iOS-only, and the action
@@ -37,6 +38,8 @@ export function PromptDialog({
   onCancel: () => void;
   onSubmit: (value: string) => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const resolvedConfirmLabel = confirmLabel ?? t("common.save");
   const [value, setValue] = useState(initialValue);
@@ -71,7 +74,7 @@ export function PromptDialog({
                 accessibilityRole="button"
                 accessibilityLabel={t("connection.namePlaceholder")}
               >
-                <Icon name="dice" size={18} color={THEME.colors.textSecondary} />
+                <Icon name="dice" size={18} color={theme.colors.textSecondary} />
               </Pressable>
             ) : null}
           </View>
@@ -101,13 +104,13 @@ export function PromptDialog({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   overlay: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: THEME.spacing.xl,
-    backgroundColor: THEME.colors.overlay,
+    backgroundColor: theme.colors.overlay,
   },
   card: {
     width: "100%",
@@ -115,17 +118,17 @@ const styles = StyleSheet.create({
     gap: THEME.spacing.md,
     padding: THEME.spacing.lg,
     borderRadius: THEME.radii.xl,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   title: {
     fontSize: 17,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   message: {
     fontSize: 13,
     lineHeight: 18,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     marginTop: -THEME.spacing.sm,
   },
   inputRow: {
@@ -143,18 +146,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: THEME.radii.lg,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   input: {
     borderWidth: 1,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: THEME.radii.lg,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 11,
     fontSize: 15,
-    color: THEME.colors.text,
-    backgroundColor: THEME.colors.background,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.background,
   },
   actions: {
     flexDirection: "row",
@@ -171,15 +174,15 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   confirm: {
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   cancelText: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   confirmText: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
   },
 });

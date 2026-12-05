@@ -26,6 +26,7 @@ import { UrlFields } from "./UrlFields";
 import { THEME } from "../styles/theme";
 import { hapticTap } from "../components/PressableRow";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 type Transport =
   | "paseo-direct"
@@ -64,6 +65,8 @@ export function ConnectionForm({
   editing?: SavedBackendConnection | null;
   onSaved?: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const {
     mode,
     daemonUrl,
@@ -427,7 +430,7 @@ export function ConnectionForm({
                     accessibilityRole="button"
                     accessibilityLabel={t("connection.namePlaceholder")}
                   >
-                    <Icon name="dice" size={18} color={THEME.colors.textSecondary} />
+                    <Icon name="dice" size={18} color={theme.colors.textSecondary} />
                   </Pressable>
                 </View>
                 {nameError ? <Text style={styles.fieldError}>{nameError}</Text> : null}
@@ -448,8 +451,8 @@ export function ConnectionForm({
                         next[index] = { ...next[index], enabled };
                         setLocalProviders(next);
                       }}
-                      trackColor={{ true: THEME.colors.primary, false: THEME.colors.border }}
-                      thumbColor={THEME.colors.onPrimary}
+                      trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+                      thumbColor={theme.colors.onPrimary}
                       style={styles.providerSwitch}
                       accessibilityLabel={t("connection.enableKey", { index: index + 1 })}
                     />
@@ -463,7 +466,7 @@ export function ConnectionForm({
                         accessibilityRole="button"
                         accessibilityLabel={t("connection.removeKey", { index: index + 1 })}
                       >
-                        <Icon name="close" size={16} color={THEME.colors.textMuted} />
+                        <Icon name="close" size={16} color={theme.colors.textMuted} />
                       </Pressable>
                     ) : null}
                   </View>
@@ -485,7 +488,7 @@ export function ConnectionForm({
                   <Icon
                     name={presetOpen === index ? "chevron-up" : "chevron-down"}
                     size={16}
-                    color={THEME.colors.textMuted}
+                    color={theme.colors.textMuted}
                   />
                 </Pressable>
                 {presetOpen === index ? (
@@ -515,7 +518,7 @@ export function ConnectionForm({
                           <Text style={[styles.presetOptionText, active && styles.presetOptionTextActive]}>
                             {preset.label}
                           </Text>
-                          {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                          {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
                         </Pressable>
                       );
                     })}
@@ -597,7 +600,7 @@ export function ConnectionForm({
               accessibilityRole="button"
               accessibilityLabel={t("connection.addAnotherKey")}
             >
-              <Icon name="plus" size={14} color={THEME.colors.textSecondary} />
+              <Icon name="plus" size={14} color={theme.colors.textSecondary} />
               <Text style={styles.addKeyText}>{t("connection.addAnotherKey")}</Text>
             </Pressable>
             <Text style={styles.hint}>
@@ -627,7 +630,7 @@ export function ConnectionForm({
               activeOpacity={0.85}
             >
               {isBusy ? (
-                <RingSpinner size={16} color={THEME.colors.onPrimary} trackColor={THEME.colors.onPrimaryTrack} />
+                <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
               ) : (
                 <Text style={styles.buttonText}>
                   {isEditing ? t("connection.saveChanges") : addingConnection ? t("connection.addConnection") : t("connection.connect")}
@@ -656,7 +659,7 @@ export function ConnectionForm({
               <Icon
                 name={open ? "chevron-up" : "chevron-down"}
                 size={16}
-                color={THEME.colors.textMuted}
+                color={theme.colors.textMuted}
               />
             </TouchableOpacity>
 
@@ -691,7 +694,7 @@ export function ConnectionForm({
                     accessibilityRole="button"
                     accessibilityLabel={t("connection.namePlaceholder")}
                   >
-                    <Icon name="dice" size={18} color={THEME.colors.textSecondary} />
+                    <Icon name="dice" size={18} color={theme.colors.textSecondary} />
                   </Pressable>
                 </View>
                 {nameError ? <Text style={styles.fieldError}>{nameError}</Text> : null}
@@ -707,7 +710,7 @@ export function ConnectionForm({
                   activeOpacity={0.85}
                 >
                   {isBusy ? (
-                    <RingSpinner size={16} color={THEME.colors.onPrimary} trackColor={THEME.colors.onPrimaryTrack} />
+                    <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
                   ) : (
                     <Text style={styles.buttonText}>
                       {isEditing ? t("connection.saveChanges") : addingConnection ? t("connection.addConnection") : t("connection.connect")}
@@ -738,14 +741,14 @@ export function ConnectionForm({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   form: {
     gap: THEME.spacing.sm,
   },
   tabs: {
     flexDirection: "row",
     gap: 2,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     borderRadius: 9,
     marginBottom: THEME.spacing.xs,
     padding: 2,
@@ -758,27 +761,27 @@ const styles = StyleSheet.create({
     borderRadius: 7,
   },
   tabActive: {
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   tabText: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   tabTextActive: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   card: {
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     overflow: "hidden",
   },
   cardOpen: {
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   cardHeader: {
     flexDirection: "row",
@@ -789,12 +792,12 @@ const styles = StyleSheet.create({
   },
   cardHeaderOpen: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   cardTitle: {
     fontSize: 15,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   cardBody: {
     gap: 10,
@@ -811,10 +814,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   inputInvalid: {
-    borderColor: THEME.colors.error,
+    borderColor: theme.colors.error,
   },
   fieldError: {
-    color: THEME.colors.error,
+    color: theme.colors.error,
     fontSize: 12,
     lineHeight: 17,
     marginTop: -2,
@@ -826,27 +829,27 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   dicePressed: {
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   label: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     marginBottom: -THEME.spacing.xs,
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: THEME.radii.lg,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 11,
     fontSize: 15,
-    color: THEME.colors.text,
-    backgroundColor: THEME.colors.background,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.background,
   },
   pairingInput: {
     minHeight: 80,
@@ -856,7 +859,7 @@ const styles = StyleSheet.create({
   hint: {
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     marginTop: -THEME.spacing.xs,
   },
   disconnectButton: {
@@ -867,11 +870,11 @@ const styles = StyleSheet.create({
   },
   disconnectText: {
     fontSize: 14,
-    color: THEME.colors.error,
+    color: theme.colors.error,
   },
   button: {
     height: 46,
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
     borderRadius: THEME.radii.lg,
     alignItems: "center",
     justifyContent: "center",
@@ -881,12 +884,12 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   buttonText: {
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
     fontSize: 15,
     fontWeight: "600",
   },
   error: {
-    color: THEME.colors.error,
+    color: theme.colors.error,
     fontSize: 13,
     lineHeight: 18,
   },
@@ -906,7 +909,7 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     marginTop: 2,
   },
   presetToggle: {
@@ -914,20 +917,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: THEME.radii.lg,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 11,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   presetTogglePressed: { opacity: 0.7 },
-  presetToggleText: { fontSize: 15, color: THEME.colors.text },
+  presetToggleText: { fontSize: 15, color: theme.colors.text },
   presetList: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: THEME.radii.lg,
     overflow: "hidden",
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   presetOption: {
     flexDirection: "row",
@@ -936,11 +939,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 11,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
-  presetOptionPressed: { backgroundColor: THEME.colors.surface },
-  presetOptionText: { fontSize: 15, color: THEME.colors.textSecondary },
-  presetOptionTextActive: { color: THEME.colors.text, fontWeight: "600" },
+  presetOptionPressed: { backgroundColor: theme.colors.surface },
+  presetOptionText: { fontSize: 15, color: theme.colors.textSecondary },
+  presetOptionTextActive: { color: theme.colors.text, fontWeight: "600" },
   formatRow: { flexDirection: "row", gap: 8 },
   formatChip: {
     flex: 1,
@@ -948,23 +951,23 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   formatChipActive: {
-    borderColor: THEME.colors.primary,
-    backgroundColor: THEME.colors.primary,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   formatChipPressed: { opacity: 0.8 },
-  formatChipText: { fontSize: 13, color: THEME.colors.textSecondary },
-  formatChipTextActive: { color: THEME.colors.onPrimary, fontWeight: "600" },
+  formatChipText: { fontSize: 13, color: theme.colors.textSecondary },
+  formatChipTextActive: { color: theme.colors.onPrimary, fontWeight: "600" },
   providerBlock: {
     gap: 8,
     padding: 10,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   providerHeader: {
     flexDirection: "row",
@@ -974,7 +977,7 @@ const styles = StyleSheet.create({
   providerTitle: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   providerBaseUrl: {
     fontSize: 13,
@@ -987,8 +990,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   addKeyPressed: {
     opacity: 0.7,
@@ -996,7 +999,7 @@ const styles = StyleSheet.create({
   addKeyText: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   demoFooter: {
     marginTop: 28,
@@ -1010,11 +1013,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   demoButtonPressed: {
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   demoButtonDisabled: {
     opacity: 0.5,
@@ -1022,6 +1025,6 @@ const styles = StyleSheet.create({
   demoButtonText: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
 });

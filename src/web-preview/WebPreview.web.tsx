@@ -10,8 +10,10 @@ import { sendPreviewComment } from "./preview-comment";
 import type { WebPreviewProps } from "./WebPreview";
 import { useFilesStore } from "../stores/files-store";
 import { createPreviewStateScope, readPreviewState, writePreviewState } from "./preview-state";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBar, active = true }: WebPreviewProps) {
+  const styles = useThemedStyles(makeStyles);
   const snapshot = useWebPreviewStore((state) => state.snapshot);
   const error = useWebPreviewStore((state) => state.error);
   const loading = useWebPreviewStore((state) => state.loading);
@@ -100,9 +102,9 @@ export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBa
     </View>
   );
 }
-const styles = StyleSheet.create({
-  container: { flex: 1, minHeight: 0, backgroundColor: THEME.colors.background },
-  muted: { fontSize: 14, color: THEME.colors.textMuted, textAlign: "center" },
-  error: { padding: 6, color: THEME.colors.error, backgroundColor: THEME.colors.errorSoft, fontSize: 13 },
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
+  container: { flex: 1, minHeight: 0, backgroundColor: theme.colors.background },
+  muted: { fontSize: 14, color: theme.colors.textMuted, textAlign: "center" },
+  error: { padding: 6, color: theme.colors.error, backgroundColor: theme.colors.errorSoft, fontSize: 13 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

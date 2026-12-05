@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppState, Appearance, StyleSheet, Platform } from "react-native";
 import { usePreferencesStore, type AppearancePreference } from "../src/stores/preferences-store";
+import { useTheme } from "../src/styles/use-appearance";
 import { flushCatalogCache } from "../src/stores/backend-catalog-store";
 import { flushDocumentCache } from "../src/stores/document-cache-store";
 import { flushFilesPreview } from "../src/stores/files-store";
@@ -21,13 +22,14 @@ import { setSelectionTint } from "../modules/clacko-appearance";
  * scroll regions (the editor, chat list) opt back into their own vertical
  * scrolling; horizontal overflow is clipped everywhere at the root.
  */
-function injectGlobalStyles() {
+function injectGlobalStyles(background: string) {
   if (Platform.OS !== "web") return;
   if (typeof document === "undefined") return;
 
   document.getElementById("puff-global-styles")?.remove();
   const id = "clacko-global-styles";
-  if (document.getElementById(id)) return;
+  // Re-injected when the theme changes, so replace the previous rule set.
+  document.getElementById(id)?.remove();
 
   const style = document.createElement("style");
   style.id = id;
@@ -42,7 +44,7 @@ function injectGlobalStyles() {
       overscroll-behavior: none;
       /* Match the app's main background so the safe-area / overscroll regions
          don't flash a different (default) colour than the content. */
-      background-color: ${String(THEME.colors.background)};
+      background-color: ${background};
     }
     /* Keep every app-owned scroll region scrollable, but stop it from handing
        boundary motion to Safari's viewport (rubber-band / pull-to-refresh). */
@@ -206,6 +208,7 @@ function installMobileOverscrollGuard(): () => void {
 }
 
 export default function RootLayout() {
+  const theme = useTheme();
   // iOS hands documents opened from other apps to `Documents/Inbox`. Move them
   // into the workspace before the file tree loads, so the document the user
   // just tapped is already there.
@@ -216,9 +219,9 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    injectGlobalStyles();
+    injectGlobalStyles(String(theme.colors.background));
     return installMobileOverscrollGuard();
-  }, []);
+  }, [theme]);
 
   useEffect(() => {
     if (Platform.OS === "web") return;

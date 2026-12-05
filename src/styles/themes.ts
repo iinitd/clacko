@@ -6,15 +6,13 @@
 //      palette (`colors` and the non-style values below it);
 //   2. add it to `THEMES` — the compiler lists any missing palette field;
 //   3. add its document CSS to `DOCUMENT_THEME_CSS` (editor-doc-css.ts) if the
-//      reading surface needs more than the light rules;
-//   4. any StyleSheet still reading the legacy `THEME.colors` keeps following
-//      the system appearance until it is moved to `useThemedStyles`.
+//      reading surface needs more than the light rules.
 //
-// Values are plain strings on purpose. The old table used DynamicColorIOS for
-// the two system appearances; that can express exactly light and dark, so a
-// third theme could never be added without resolving colours ourselves. The
-// legacy `THEME.colors` export is still built from these palettes for styles
-// that have not been converted to `useTheme()` yet.
+// Component styles read the palette through `useThemedStyles`, so a new entry
+// reaches them without touching the component.
+//
+// Values are plain strings on purpose: styles are built per theme at render
+// time, so the palette does not depend on a native light/dark mechanism.
 
 import type { MessageKey } from "../i18n";
 
@@ -106,6 +104,8 @@ export interface ThemeDefinition {
   mode: "light" | "dark";
   /** Settings label. */
   labelKey: MessageKey;
+  /** Shorthand for `palette.colors`, the value components style against. */
+  colors: ThemeColors;
   palette: ThemePalette;
 }
 
@@ -241,6 +241,7 @@ export const LIGHT_THEME: ThemeDefinition = {
   name: "light",
   mode: "light",
   labelKey: "settings.appearanceLight",
+  colors: lightColors,
   palette: {
     colors: lightColors,
     statusDotRing: "#ffffff",
@@ -264,6 +265,7 @@ export const DARK_THEME: ThemeDefinition = {
   name: "dark",
   mode: "dark",
   labelKey: "settings.appearanceDark",
+  colors: darkColors,
   palette: {
     colors: darkColors,
     statusDotRing: "#17171a",

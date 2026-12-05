@@ -14,6 +14,7 @@ import { Icon } from "./Icon";
 import { PressableRow, hapticTap } from "./PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
  * A half-height sheet that slides up from the bottom. Used for reading the full
@@ -30,6 +31,7 @@ export function HalfSheet({
   headerActions,
   heightRatio = 0.75,
   scrollable = true,
+  fitContent = false,
 }: {
   visible: boolean;
   title: string;
@@ -48,10 +50,35 @@ export function HalfSheet({
    * nesting it inside this sheet's ScrollView would break that.
    */
   scrollable?: boolean;
+  /**
+   * Size the sheet to its content instead of always taking `heightRatio` of
+   * the screen. A short body then ends where it ends rather than leaving a
+   * blank panel below it; `heightRatio` stays the cap, and longer content
+   * still scrolls inside the same sheet.
+   */
+  fitContent?: boolean;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const { height } = useWindowDimensions();
-  const sheetHeight = Math.round(height * heightRatio);
+  // The slide distance stays the full share even when the sheet ends up
+  // shorter: it is only the starting offset below the screen, so resizing the
+  // sheet while it rises cannot make the transform jump.
+  const maxSheetHeight = Math.round(height * heightRatio);
+  const minSheetHeight = Math.min(maxSheetHeight, 240);
+  const [contentHeight, setContentHeight] = useState(0);
+  const [chromeHeight, setChromeHeight] = useState(0);
+  const sheetHeight =
+    fitContent && contentHeight > 0 && chromeHeight > 0
+      ? Math.min(
+          maxSheetHeight,
+          Math.max(
+            minSheetHeight,
+            chromeHeight + contentHeight + THEME.spacing.xl,
+          ),
+        )
+      : maxSheetHeight;
   const scrollRef = useRef<ScrollView>(null);
   const userTookOver = useRef(false);
 
@@ -124,7 +151,7 @@ export function HalfSheet({
 
   const translateY = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [sheetHeight, 0],
+    outputRange: [maxSheetHeight, 0],
   });
 
   return (
@@ -149,20 +176,27 @@ export function HalfSheet({
             { height: sheetHeight, transform: [{ translateY }] },
           ]}
         >
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text style={styles.title} numberOfLines={1}>
-              {title}
-            </Text>
-            {headerActions}
-            <PressableRow
-              style={styles.close}
-              onPress={closeNow}
-              haptic="light"
-              accessibilityLabel={t("common.close")}
-            >
-              <Icon name="close" size={18} color={THEME.colors.textSecondary} />
-            </PressableRow>
+          <View
+            onLayout={(event) => {
+              const next = Math.ceil(event.nativeEvent.layout.height);
+              if (next !== chromeHeight) setChromeHeight(next);
+            }}
+          >
+            <View style={styles.handle} />
+            <View style={styles.header}>
+              <Text style={styles.title} numberOfLines={1}>
+                {title}
+              </Text>
+              {headerActions}
+              <PressableRow
+                style={styles.close}
+                onPress={closeNow}
+                haptic="light"
+                accessibilityLabel={t("common.close")}
+              >
+                <Icon name="close" size={18} color={theme.colors.textSecondary} />
+              </PressableRow>
+            </View>
           </View>
           {scrollable ? (
             <ScrollView
@@ -170,6 +204,14 @@ export function HalfSheet({
               contentContainerStyle={styles.content}
               stickyHeaderIndices={stickyHeaderIndices}
               keyboardShouldPersistTaps="handled"
+              onContentSizeChange={
+                fitContent
+                  ? (_contentWidth, contentHeightNext) => {
+                      const next = Math.ceil(contentHeightNext);
+                      if (next !== contentHeight) setContentHeight(next);
+                    }
+                  : undefined
+              }
               onScrollBeginDrag={() => {
                 userTookOver.current = true;
               }}
@@ -188,20 +230,20 @@ export function HalfSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: "flex-end",
   },
   scrim: {
-    backgroundColor: THEME.colors.overlay,
+    backgroundColor: theme.colors.overlay,
   },
   sheet: {
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     paddingBottom: THEME.spacing.xl,
-    shadowColor: THEME.colors.shadow,
+    shadowColor: theme.colors.shadow,
     shadowOffset: { width: 0, height: -8 },
     shadowOpacity: 0.12,
     shadowRadius: 20,
@@ -212,7 +254,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: THEME.colors.border,
+    backgroundColor: theme.colors.border,
     marginTop: THEME.spacing.sm,
   },
   header: {
@@ -222,13 +264,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   title: {
     flex: 1,
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   close: {
     width: 32,

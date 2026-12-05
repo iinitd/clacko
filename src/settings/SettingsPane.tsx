@@ -31,6 +31,7 @@ import { isBuiltInLocalConnection, useConnectionStore } from "../stores/connecti
 import { useFilesStore } from "../stores/files-store";
 import { openWorkspaceDocument } from "../editor/open-document";
 import { appWorkspaceRoot } from "../storage/app-paths";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // Import replaces every connection and preference in one tap, and the exported
 // format is still settling. Keep the transfer code wired but out of the UI.
@@ -41,6 +42,8 @@ const CONFIG_TRANSFER_VISIBLE: boolean = false;
  * `CONFIG_TRANSFER_VISIBLE` until importing is safe to hand to anyone.
  */
 export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => void } = {}) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t, preference: languagePreference } = useI18n();
   const setLanguage = usePreferencesStore((state) => state.setLanguage);
   const agentPrompt = usePreferencesStore((state) => state.agentPrompt);
@@ -133,7 +136,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           accessibilityLabel={t("settings.editSystemPrompt")}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="chat" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="chat" size={16} color={theme.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle}>{t("settings.systemPrompt")}</Text>
@@ -143,7 +146,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
             <Text style={[styles.rowValue, systemCustomized && styles.rowValueCustom]}>
               {systemCustomized ? t("common.custom") : t("common.default")}
             </Text>
-            <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
+            <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
           </View>
         </PressableRow>
         <View style={styles.divider} />
@@ -157,7 +160,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           accessibilityLabel={t("settings.editFilesPrompt")}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="file" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="file" size={16} color={theme.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle}>{t("settings.filesPrompt")}</Text>
@@ -167,7 +170,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
             <Text style={[styles.rowValue, filesCustomized && styles.rowValueCustom]}>
               {filesCustomized ? t("common.custom") : t("common.default")}
             </Text>
-            <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
+            <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
           </View>
         </PressableRow>
       </View>
@@ -186,7 +189,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
               accessibilityLabel={t("settings.exportConfig")}
             >
               <View style={styles.rowGlyph}>
-                <Icon name="copy" size={16} color={THEME.colors.textSecondary} />
+                <Icon name="copy" size={16} color={theme.colors.textSecondary} />
               </View>
               <View style={styles.rowBody}>
                 <Text style={styles.rowTitle}>{t("settings.exportConfig")}</Text>
@@ -208,7 +211,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
               accessibilityLabel={t("settings.importConfig")}
             >
               <View style={styles.rowGlyph}>
-                <Icon name="file" size={16} color={THEME.colors.textSecondary} />
+                <Icon name="file" size={16} color={theme.colors.textSecondary} />
               </View>
               <View style={styles.rowBody}>
                 <Text style={styles.rowTitle}>{t("settings.importConfig")}</Text>
@@ -234,7 +237,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           accessibilityState={{ expanded: appearanceOpen }}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="sliders" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="sliders" size={16} color={theme.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle}>{t("settings.appearanceTitle")}</Text>
@@ -246,7 +249,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                 ? t("settings.appearanceSystem")
                 : t(THEMES[isThemeName(appearance) ? appearance : "light"].labelKey)}
             </Text>
-            <Icon name={appearanceOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
+            <Icon name={appearanceOpen ? "chevron-up" : "chevron-down"} size={16} color={theme.colors.textMuted} />
           </View>
         </PressableRow>
         {appearanceOpen ? (
@@ -274,7 +277,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                   <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
                     {label}
                   </Text>
-                  {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                  {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
                 </PressableRow>
               );
             })}
@@ -297,7 +300,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           accessibilityState={{ expanded: readingModeOpen }}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="rows" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="rows" size={16} color={theme.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle}>{t("settings.readingModeTitle")}</Text>
@@ -309,7 +312,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                 ? t("settings.readingModePaged")
                 : t("settings.readingModeScroll")}
             </Text>
-            <Icon name={readingModeOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
+            <Icon name={readingModeOpen ? "chevron-up" : "chevron-down"} size={16} color={theme.colors.textMuted} />
           </View>
         </PressableRow>
         {readingModeOpen ? (
@@ -337,7 +340,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                   <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
                     {label}
                   </Text>
-                  {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                  {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
                 </PressableRow>
               );
             })}
@@ -360,7 +363,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           accessibilityState={{ expanded: languageOpen }}
         >
           <View style={styles.rowGlyph}>
-            <Icon name="list" size={16} color={THEME.colors.textSecondary} />
+            <Icon name="list" size={16} color={theme.colors.textSecondary} />
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle}>{t("settings.languageTitle")}</Text>
@@ -374,7 +377,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                   ? t("settings.languageEnglish")
                   : t("settings.languageChinese")}
             </Text>
-            <Icon name={languageOpen ? "chevron-up" : "chevron-down"} size={16} color={THEME.colors.textMuted} />
+            <Icon name={languageOpen ? "chevron-up" : "chevron-down"} size={16} color={theme.colors.textMuted} />
           </View>
         </PressableRow>
         {languageOpen ? (
@@ -406,7 +409,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                   <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
                     {label}
                   </Text>
-                  {active ? <Icon name="check" size={16} color={THEME.colors.text} /> : null}
+                  {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
                 </PressableRow>
               );
             })}
@@ -508,7 +511,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
                 if (importError) setImportError(null);
               }}
               placeholder='{"format":"clacko-config", ...}'
-              placeholderTextColor={THEME.colors.textMuted}
+              placeholderTextColor={theme.colors.textMuted}
               multiline
               autoCapitalize="none"
               autoCorrect={false}
@@ -563,7 +566,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
         value={agentPrompt}
         onChangeText={setAgentPrompt}
         placeholder={DEFAULT_AGENT_PROMPT}
-        placeholderTextColor={THEME.colors.textMuted}
+        placeholderTextColor={theme.colors.textMuted}
         multiline
         autoCapitalize="sentences"
         autoCorrect={false}
@@ -604,7 +607,7 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
           filesCaretRef.current = event.nativeEvent.selection;
         }}
         placeholder={DEFAULT_COMMENT_PROMPT}
-        placeholderTextColor={THEME.colors.textMuted}
+        placeholderTextColor={theme.colors.textMuted}
         multiline
         autoCapitalize="sentences"
         autoCorrect={false}
@@ -631,10 +634,10 @@ export function SettingsPane({ onDocumentOpened }: { onDocumentOpened?: () => vo
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   content: {
     padding: THEME.spacing.lg,
@@ -644,7 +647,7 @@ const styles = StyleSheet.create({
   dropdown: {
     marginBottom: THEME.spacing.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
   dropdownOption: {
     flexDirection: "row",
@@ -655,11 +658,11 @@ const styles = StyleSheet.create({
   },
   dropdownOptionText: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   dropdownOptionTextActive: {
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   sectionLabel: {
     marginTop: THEME.spacing.md,
@@ -667,13 +670,13 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: 0.5,
     textTransform: "uppercase",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   card: {
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.xs,
   },
@@ -689,7 +692,7 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   rowBody: {
     flex: 1,
@@ -698,7 +701,7 @@ const styles = StyleSheet.create({
   rowTitle: {
     fontSize: 15,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   rowTrailing: {
     flexDirection: "row",
@@ -707,16 +710,16 @@ const styles = StyleSheet.create({
   },
   rowValue: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   rowValueCustom: {
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   resetText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   sheetAction: {
     paddingHorizontal: 6,
@@ -728,12 +731,12 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.md,
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
     fontSize: 15,
     lineHeight: 22,
     letterSpacing: 0.2,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   placeholders: {
     flexDirection: "row",
@@ -744,24 +747,24 @@ const styles = StyleSheet.create({
   },
   placeholderLead: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     marginRight: 2,
   },
   placeholderChip: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   placeholderChipText: {
     fontFamily: THEME.fonts.mono,
     fontSize: 11,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   rowHint: {
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   // The sheet title sits directly above its description; this keeps them from
   // reading as one block.
@@ -778,7 +781,7 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 42,
-    backgroundColor: THEME.colors.border,
+    backgroundColor: theme.colors.border,
   },
   legalRow: {
     marginTop: THEME.spacing.xl,
@@ -789,11 +792,11 @@ const styles = StyleSheet.create({
   },
   legalLink: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   legalDot: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   footerButton: {
     alignSelf: "center",
@@ -804,21 +807,21 @@ const styles = StyleSheet.create({
     marginTop: THEME.spacing.xs,
     fontSize: 11,
     textAlign: "center",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   footer: {
     marginTop: 0,
     fontSize: 11,
     letterSpacing: 0.3,
     textAlign: "center",
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   modalOverlay: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: THEME.spacing.xl,
-    backgroundColor: THEME.colors.overlay,
+    backgroundColor: theme.colors.overlay,
   },
   modalCard: {
     width: "100%",
@@ -826,12 +829,12 @@ const styles = StyleSheet.create({
     gap: THEME.spacing.md,
     padding: THEME.spacing.lg,
     borderRadius: THEME.radii.xl,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   modalTitle: {
     fontSize: 17,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   importInput: {
     minHeight: 180,
@@ -840,17 +843,17 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.md,
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
     fontFamily: THEME.fonts.mono,
     fontSize: 13,
     lineHeight: 18,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   importError: {
     fontSize: 13,
     lineHeight: 18,
-    color: THEME.colors.error,
+    color: theme.colors.error,
   },
   modalActions: {
     flexDirection: "row",
@@ -866,15 +869,15 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   modalConfirm: {
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   modalCancelText: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   modalConfirmText: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
   },
 });

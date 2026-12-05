@@ -17,13 +17,14 @@ import { hapticTap } from "./PressableRow";
 import { PressableRow } from "./PressableRow";
 import {
   COMPACT_COMPOSER_ICON_SIZE,
-  COMPACT_COMPOSER_STYLES,
+  useCompactComposerStyles,
 } from "./compact-composer-styles";
 import type { BackendAttachment } from "../backend";
 import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /** The name the composer addresses, with the built-in local server falling back to Clacko. */
 export function useComposerName(): string {
@@ -183,6 +184,9 @@ export function ComposerField({
   onStop,
   stopVisible = false,
 }: ComposerFieldProps) {
+  const styles = useThemedStyles(makeStyles);
+  const compactStyles = useCompactComposerStyles();
+  const theme = useTheme();
   const { t } = useI18n();
   const disabled = sendDisabled ?? (!value.trim() && images.length === 0);
 
@@ -258,7 +262,7 @@ export function ComposerField({
         <View
           style={[
             variant === "embedded"
-              ? [COMPACT_COMPOSER_STYLES.pill, styles.pillFill]
+              ? [compactStyles.pill, styles.pillFill]
               : styles.pill,
             { alignItems: expanded ? "flex-end" : "center" },
             expanded && styles.pillExpanded,
@@ -275,13 +279,13 @@ export function ComposerField({
               hitSlop={8}
               accessibilityLabel={t("composer.attachImage")}
             >
-              <Icon name="image" size={17} color={THEME.colors.textSecondary} />
+              <Icon name="image" size={17} color={theme.colors.textSecondary} />
             </TouchableOpacity>
           ) : null}
           <TextInput
             style={[
               variant === "embedded"
-                ? [COMPACT_COMPOSER_STYLES.input, styles.inputWeb]
+                ? [compactStyles.input, styles.inputWeb]
                 : styles.input,
               { height: inputHeight, maxHeight: maxInputHeight },
             ]}
@@ -296,7 +300,7 @@ export function ComposerField({
             value={value}
             onChangeText={onChangeText}
             placeholder={placeholder}
-            placeholderTextColor={THEME.colors.textMuted}
+            placeholderTextColor={theme.colors.textMuted}
             multiline
             editable={editable}
             onSubmitEditing={onSend}
@@ -306,9 +310,9 @@ export function ComposerField({
           />
           <PressableRow
             style={[
-              variant === "embedded" ? COMPACT_COMPOSER_STYLES.send : styles.send,
+              variant === "embedded" ? compactStyles.send : styles.send,
               disabled && (
-                variant === "embedded" ? COMPACT_COMPOSER_STYLES.sendDisabled : styles.sendDisabled
+                variant === "embedded" ? compactStyles.sendDisabled : styles.sendDisabled
               ),
             ]}
             onPress={onSend}
@@ -316,11 +320,11 @@ export function ComposerField({
             haptic="medium"
             scale={0.92}
           >
-            <View style={variant === "embedded" ? COMPACT_COMPOSER_STYLES.sendInner : styles.sendInner}>
+            <View style={variant === "embedded" ? compactStyles.sendInner : styles.sendInner}>
               <Icon
                 name="send"
                 size={variant === "embedded" ? COMPACT_COMPOSER_ICON_SIZE : 16}
-                color={disabled ? THEME.colors.textMuted : THEME.colors.onPrimary}
+                color={disabled ? theme.colors.textMuted : theme.colors.onPrimary}
               />
             </View>
           </PressableRow>
@@ -343,7 +347,7 @@ export function ComposerField({
             hitSlop={6}
             accessibilityLabel={t("composer.stopGenerating")}
           >
-            <Icon name="stop" size={16} color={THEME.colors.error} />
+            <Icon name="stop" size={16} color={theme.colors.error} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -356,7 +360,7 @@ export function ComposerField({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   row: {
     gap: THEME.spacing.xs,
   },
@@ -372,7 +376,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     borderRadius: THEME.radii.full,
     paddingLeft: THEME.spacing.md,
     paddingRight: 6,
@@ -398,7 +402,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     fontSize: 16,
     lineHeight: 22,
-    color: THEME.colors.text,
+    color: theme.colors.text,
     ...(isWeb ? { outlineStyle: "none" as unknown as undefined } : null),
   },
   inputWeb: {
@@ -414,7 +418,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: THEME.radii.full,
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
     overflow: "hidden",
   },
   sendInner: {
@@ -424,7 +428,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   sendDisabled: {
-    backgroundColor: THEME.colors.ripple,
+    backgroundColor: theme.colors.ripple,
   },
   secondaryAction: {
     height: 32,
@@ -432,7 +436,7 @@ const styles = StyleSheet.create({
     borderRadius: THEME.radii.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.accentSoft,
+    backgroundColor: theme.colors.accentSoft,
     marginLeft: 6,
   },
   secondaryActionDisabled: {
@@ -441,13 +445,13 @@ const styles = StyleSheet.create({
   secondaryActionText: {
     fontSize: 13,
     fontWeight: "600",
-    color: THEME.colors.accent,
+    color: theme.colors.accent,
   },
   cancelButton: {
     width: 32,
     height: 32,
     borderRadius: THEME.radii.full,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",
@@ -469,7 +473,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: THEME.radii.md,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   attachmentRemove: {
     position: "absolute",
@@ -480,10 +484,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.overlayStrong,
+    backgroundColor: theme.colors.overlayStrong,
   },
   attachmentRemoveText: {
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
     fontSize: 15,
     lineHeight: 15,
     fontWeight: "600",

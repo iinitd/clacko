@@ -1,11 +1,12 @@
 import { StyleSheet } from "react-native";
 import { THEME } from "../styles/theme";
+import { useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // Shared mobile composer geometry. The document and agent inputs have different
 // behavior, but their core field should read as the same control.
 export const COMPACT_COMPOSER_ICON_SIZE = 15;
 
-export const COMPACT_COMPOSER_STYLES = StyleSheet.create({
+export const makeCompactComposerStyles = (theme: ThemeDefinition) => StyleSheet.create({
   pill: {
     flexDirection: "row",
     alignItems: "center",
@@ -16,7 +17,7 @@ export const COMPACT_COMPOSER_STYLES = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
     borderRadius: THEME.radii.full,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   input: {
     flex: 1,
@@ -26,7 +27,7 @@ export const COMPACT_COMPOSER_STYLES = StyleSheet.create({
     fontSize: 16,
     lineHeight: 22,
     textAlignVertical: "center",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   send: {
     width: 30,
@@ -34,7 +35,7 @@ export const COMPACT_COMPOSER_STYLES = StyleSheet.create({
     marginLeft: 6,
     borderRadius: 15,
     overflow: "hidden",
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   sendInner: {
     width: 30,
@@ -43,6 +44,11 @@ export const COMPACT_COMPOSER_STYLES = StyleSheet.create({
     justifyContent: "center",
   },
   sendDisabled: {
-    backgroundColor: THEME.colors.ripple,
+    backgroundColor: theme.colors.ripple,
   },
 });
+
+/** The shared composer geometry, resolved for the theme in effect. */
+export function useCompactComposerStyles() {
+  return useThemedStyles(makeCompactComposerStyles);
+}

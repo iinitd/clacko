@@ -13,6 +13,7 @@ import { marked, type Token, type Tokens } from "marked";
 import { Icon } from "./Icon";
 import { hapticTap } from "./PressableRow";
 import { THEME } from "../styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
  * Renders an assistant reply as markdown inside a chat bubble. Agents answer in
@@ -30,7 +31,9 @@ import { THEME } from "../styles/theme";
  * over and range selection, handles and the edit menu all behave normally.
  */
 
-function renderInline(tokens: Token[] | undefined, depth = 0): ReactNode[] {
+type Styles = ReturnType<typeof makeStyles>;
+
+function renderInline(tokens: Token[] | undefined, styles: Styles, depth = 0): ReactNode[] {
   if (!tokens || depth > 8) return [];
   return tokens.map((token, index) => {
     const key = `${token.type}-${index}`;
@@ -39,24 +42,24 @@ function renderInline(tokens: Token[] | undefined, depth = 0): ReactNode[] {
         const text = token as Tokens.Text;
         // Plain runs stay strings: fewer nested Text nodes, which keeps the
         // transcript cheap to lay out.
-        return text.tokens ? renderInline(text.tokens, depth + 1) : text.text;
+        return text.tokens ? renderInline(text.tokens, styles, depth + 1) : text.text;
       }
       case "strong":
         return (
           <Text key={key} style={styles.strong}>
-            {renderInline((token as Tokens.Strong).tokens, depth + 1)}
+            {renderInline((token as Tokens.Strong).tokens, styles, depth + 1)}
           </Text>
         );
       case "em":
         return (
           <Text key={key} style={styles.em}>
-            {renderInline((token as Tokens.Em).tokens, depth + 1)}
+            {renderInline((token as Tokens.Em).tokens, styles, depth + 1)}
           </Text>
         );
       case "del":
         return (
           <Text key={key} style={styles.del}>
-            {renderInline((token as Tokens.Del).tokens, depth + 1)}
+            {renderInline((token as Tokens.Del).tokens, styles, depth + 1)}
           </Text>
         );
       case "codespan":
@@ -71,7 +74,7 @@ function renderInline(tokens: Token[] | undefined, depth = 0): ReactNode[] {
         return <Text key={key}>{(token as Tokens.Escape).text}</Text>;
       case "link": {
         const link = token as Tokens.Link;
-        const label = renderInline(link.tokens, depth + 1);
+        const label = renderInline(link.tokens, styles, depth + 1);
         return (
           <Text
             key={key}
@@ -174,7 +177,8 @@ function BlockText({
   fallback?: string;
   style: StyleProp<TextStyle>;
 }) {
-  const nodes = renderInline(tokens);
+  const styles = useThemedStyles(makeStyles);
+  const nodes = renderInline(tokens, styles);
   const content = nodes.length > 0 ? nodes : fallback ? [fallback] : [];
   return (
     <Text style={style}>{content.length > 0 ? content : undefined}</Text>
@@ -182,6 +186,8 @@ function BlockText({
 }
 
 function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const [copied, setCopied] = useState(false);
 
   return (
@@ -203,7 +209,7 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
         <Icon
           name={copied ? "check" : "copy"}
           size={14}
-          color={copied ? THEME.colors.textSecondary : THEME.colors.textMuted}
+          color={copied ? theme.colors.textSecondary : theme.colors.textMuted}
         />
       </Pressable>
       <Text style={[styles.codeText, styles.codeTextWithCopy]}>{code}</Text>
@@ -211,7 +217,7 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   );
 }
 
-function renderBlocks(tokens: Token[]): ReactNode[] {
+function renderBlocks(tokens: Token[], styles: Styles): ReactNode[] {
   return tokens.map((token, index) => {
     const key = `${token.type}-${index}`;
     switch (token.type) {
@@ -264,7 +270,7 @@ function renderBlocks(tokens: Token[]): ReactNode[] {
         const quote = token as Tokens.Blockquote;
         return (
           <View key={key} style={styles.quote}>
-            {renderBlocks(quote.tokens)}
+            {renderBlocks(quote.tokens, styles)}
           </View>
         );
       }
@@ -297,6 +303,7 @@ function renderBlocks(tokens: Token[]): ReactNode[] {
                     item.tokens.filter(
                       (entry) => entry.type !== "text" && entry.type !== "paragraph",
                     ),
+                    styles,
                   )}
                 </View>
               </View>
@@ -375,7 +382,8 @@ export function markdownPlainText(text: string): string {
 }
 
 export function MarkdownText({ text }: { text: string }) {
-  const blocks = useMemo(() => renderBlocks(marked.lexer(text)), [text]);
+  const styles = useThemedStyles(makeStyles);
+  const blocks = useMemo(() => renderBlocks(marked.lexer(text), styles), [styles, text]);
   return (
     <View style={styles.root}>
       {blocks.length > 0 ? (
@@ -387,7 +395,7 @@ export function MarkdownText({ text }: { text: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   // Spacing lives between blocks, so a one-paragraph bubble has no stray
   // margin above or below its text.
   root: {
@@ -396,7 +404,7 @@ const styles = StyleSheet.create({
   blockText: {
     fontSize: 16,
     lineHeight: 24,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   strong: {
     fontWeight: "600",
@@ -408,17 +416,17 @@ const styles = StyleSheet.create({
     textDecorationLine: "line-through",
   },
   muted: {
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   link: {
-    color: THEME.colors.accent,
+    color: theme.colors.accent,
     textDecorationLine: "underline",
   },
   codeSpan: {
     fontFamily: THEME.fonts.mono,
     fontSize: 14,
-    color: THEME.colors.text,
-    backgroundColor: THEME.colors.surface,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.surface,
     borderRadius: 4,
   },
   heading: {
@@ -433,7 +441,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   codeCopyButton: {
     position: "absolute",
@@ -444,23 +452,23 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.surfaceTranslucent,
+    backgroundColor: theme.colors.surfaceTranslucent,
     zIndex: 1,
   },
   codeCopyButtonPressed: {
-    backgroundColor: THEME.colors.borderMuted,
+    backgroundColor: theme.colors.borderMuted,
   },
   codeLang: {
     marginBottom: 4,
     paddingRight: 30,
     fontSize: 11,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   codeText: {
     fontFamily: THEME.fonts.mono,
     fontSize: 13,
     lineHeight: 19,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   codeTextWithCopy: {
     paddingRight: 2,
@@ -468,7 +476,7 @@ const styles = StyleSheet.create({
   quote: {
     paddingLeft: 10,
     borderLeftWidth: 2,
-    borderLeftColor: THEME.colors.borderMuted,
+    borderLeftColor: theme.colors.borderMuted,
   },
   listItem: {
     flexDirection: "row",
@@ -478,25 +486,25 @@ const styles = StyleSheet.create({
     minWidth: 14,
     fontSize: 16,
     lineHeight: 24,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   listBody: {
     flex: 1,
   },
   table: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: 6,
     overflow: "hidden",
   },
   tableRow: {
     flexDirection: "row",
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
   tableHead: {
     borderTopWidth: 0,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   tableCell: {
     flex: 1,
@@ -504,11 +512,11 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     fontSize: 13,
     lineHeight: 18,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   hr: {
     marginVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
 });

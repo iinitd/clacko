@@ -1,5 +1,5 @@
 import Svg, { Circle, Line, Path, Polyline, Rect } from "react-native-svg";
-import { THEME } from "../styles/theme";
+import { useTheme } from "../styles/use-appearance";
 
 // Minimal stroke (line) icons, Feather-style: a single-colour 24×24 viewBox
 // drawn with round caps/joins. We keep just the glyphs the editor top bar
@@ -49,11 +49,13 @@ interface IconProps {
 export function Icon({
   name,
   size = 20,
-  color = THEME.colors.textSecondary,
+  color,
   strokeWidth = 1.75,
 }: IconProps) {
+  const theme = useTheme();
+  const tint = color ?? theme.colors.textSecondary;
   const common = {
-    stroke: color,
+    stroke: tint,
     strokeWidth,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
@@ -87,7 +89,7 @@ export function Icon({
         <Polyline points="20 6 9 17 4 12" {...common} />
       ) : null}
       {name === "stop" ? (
-        <Rect x="6" y="6" width="12" height="12" rx="2" {...common} fill={color} />
+        <Rect x="6" y="6" width="12" height="12" rx="2" {...common} fill={tint} />
       ) : null}
       {name === "refresh" ? (
         <>
@@ -235,7 +237,7 @@ export function Icon({
         <>
           <Circle cx="12" cy="12" r="9" {...common} />
           <Circle cx="12" cy="12" r="4" {...common} />
-          <Circle cx="12" cy="12" r="1" {...common} fill={color} />
+          <Circle cx="12" cy="12" r="1" {...common} fill={tint} />
         </>
       ) : null}
       {name === "plus" ? (

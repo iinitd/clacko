@@ -18,6 +18,7 @@ import { THEME } from "../../styles/theme";
 import { bytesToBase64 } from "../../editor/resolve-doc-images";
 import { registerPlugin } from "../registry";
 import type { PreviewPlugin } from "../types";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../../styles/use-appearance";
 
 function extname(path: string): string {
   const dot = path.lastIndexOf(".");
@@ -414,6 +415,8 @@ async function assetText(moduleId: number): Promise<string> {
 }
 
 function PdfRenderer() {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const path = useContentStore((state) => state.active.path);
   const webviewRef = useRef<WebView>(null);
   const sentRef = useRef(false);
@@ -568,7 +571,7 @@ function PdfRenderer() {
   if (!uri) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={THEME.colors.textMuted} />
+        <ActivityIndicator color={theme.colors.textMuted} />
       </View>
     );
   }
@@ -631,9 +634,9 @@ export const pdfPlugin: PreviewPlugin = {
 
 registerPlugin(pdfPlugin);
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1 },
-  webview: { flex: 1, backgroundColor: THEME.colors.background },
+  webview: { flex: 1, backgroundColor: theme.colors.background },
   zone: { position: "absolute", top: 0, bottom: 0, width: "12%" },
   zoneLeft: { left: 0 },
   zoneRight: { right: 0 },
@@ -646,7 +649,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: "rgba(128,128,128,0.16)",
   },
-  pageText: { fontSize: 11, color: THEME.colors.textMuted },
+  pageText: { fontSize: 11, color: theme.colors.textMuted },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  error: { fontSize: 14, color: THEME.colors.textMuted, textAlign: "center" },
+  error: { fontSize: 14, color: theme.colors.textMuted, textAlign: "center" },
 });

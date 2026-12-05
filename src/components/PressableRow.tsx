@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { THEME } from "../styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // A native-feeling touchable: iOS gets a subtle press-down (scale 0.98 + press
 // color overlay), Android gets the system ripple, web stays usable. Haptics
@@ -47,14 +48,17 @@ export function PressableRow({
   pressedStyle,
   haptic = "selection",
   scale = 0.98,
-  rippleColor = THEME.colors.ripple,
+  rippleColor,
   pressDelay,
   pressTint = true,
   onPressIn,
   children,
   ...rest
 }: PressableRowProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const anim = useRef(new Animated.Value(1)).current;
+  const pressedRipple = rippleColor ?? theme.colors.ripple;
 
   const spring = (toValue: number) =>
     Animated.spring(anim, {
@@ -67,7 +71,7 @@ export function PressableRow({
 
   return (
     <Pressable
-      android_ripple={{ color: rippleColor, borderless: false }}
+      android_ripple={{ color: pressedRipple, borderless: false }}
       unstable_pressDelay={pressDelay}
       onPressIn={(e: GestureResponderEvent) => {
         trigger(haptic);
@@ -95,9 +99,9 @@ export function PressableRow({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   iosPressed: {
-    backgroundColor: THEME.colors.pressed,
+    backgroundColor: theme.colors.pressed,
   },
 });
 

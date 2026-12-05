@@ -10,6 +10,7 @@ import {
 import { Icon } from "../components/Icon";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface UrlFieldsProps {
   value: string;
@@ -93,6 +94,8 @@ export function UrlFields({
   passwordPlaceholder,
   insecureHint,
 }: UrlFieldsProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [reveal, setReveal] = useState(false);
@@ -131,8 +134,8 @@ export function UrlFields({
         <Switch
           value={parts.secure}
           onValueChange={(secure) => setPart({ secure })}
-          trackColor={{ true: THEME.colors.primary, false: THEME.colors.border }}
-          thumbColor={THEME.colors.onPrimary}
+          trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+          thumbColor={theme.colors.onPrimary}
         />
       </View>
 
@@ -178,7 +181,7 @@ export function UrlFields({
               <Icon
                 name={reveal ? "eye-off" : "eye"}
                 size={17}
-                color={THEME.colors.textMuted}
+                color={theme.colors.textMuted}
               />
             </TouchableOpacity>
           </View>
@@ -194,7 +197,7 @@ export function UrlFields({
         <Icon
           name={advancedOpen ? "chevron-down" : "chevron-right"}
           size={13}
-          color={THEME.colors.textMuted}
+          color={theme.colors.textMuted}
         />
         <Text style={styles.advancedLabel}>{t("connection.advanced")}</Text>
       </TouchableOpacity>
@@ -214,7 +217,7 @@ export function UrlFields({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   row: {
     flexDirection: "row",
     gap: THEME.spacing.sm,
@@ -230,17 +233,17 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: THEME.radii.lg,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 11,
     fontSize: 15,
-    color: THEME.colors.text,
-    backgroundColor: THEME.colors.background,
+    color: theme.colors.text,
+    backgroundColor: theme.colors.background,
   },
   switchRow: {
     flexDirection: "row",
@@ -250,10 +253,10 @@ const styles = StyleSheet.create({
   },
   switchLabel: {
     fontSize: 14,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   warningCard: {
-    backgroundColor: THEME.colors.warningSoft,
+    backgroundColor: theme.colors.warningSoft,
     borderRadius: THEME.radii.md,
     paddingHorizontal: THEME.spacing.sm + 2,
     paddingVertical: THEME.spacing.sm,
@@ -261,7 +264,7 @@ const styles = StyleSheet.create({
   warningText: {
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.warningText,
+    color: theme.colors.warningText,
   },
   passwordRow: {
     flexDirection: "row",
@@ -278,8 +281,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   advancedToggle: {
     flexDirection: "row",
@@ -291,13 +294,13 @@ const styles = StyleSheet.create({
   advancedLabel: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   advancedInput: {
     minHeight: 44,
     fontFamily: THEME.fonts.mono,
     fontSize: 13,
-    color: THEME.colors.textSecondary,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    color: theme.colors.textSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
 });

@@ -31,7 +31,7 @@ import {
 } from "./plantuml-preview";
 import { getPlugin } from "../plugins/registry";
 import { usePluginInstances } from "../plugins/use-plugin-instances";
-import { useResolvedAppearance } from "../styles/use-appearance";
+import { useResolvedAppearance, useThemedStyles, useTheme, ThemeDefinition } from "../styles/use-appearance";
 
 function copyTextToClipboard(text: string) {
   if (navigator.clipboard?.writeText) {
@@ -69,6 +69,8 @@ export function SharedHtmlRendererWeb({
   onRequestAgent?: () => void;
   active?: boolean;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const readyRef = useRef(false);
   const activeRef = useRef(active);
@@ -373,7 +375,7 @@ export function SharedHtmlRendererWeb({
               title={documentTitle || "Document Preview"}
               srcDoc={html}
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-              style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(THEME.colors.backgroundSecondary) }}
+              style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(theme.colors.backgroundSecondary) }}
             />
             <ChangedBlockCursor
               count={changedCount}
@@ -406,10 +408,10 @@ export function SharedHtmlRendererWeb({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     minWidth: 0,
   },
   tocScrim: {
@@ -418,7 +420,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: THEME.colors.overlaySoft,
+    backgroundColor: theme.colors.overlaySoft,
   },
   previewArea: {
     flex: 1,
@@ -431,9 +433,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
 });
 
@@ -443,6 +445,7 @@ const styles = StyleSheet.create({
 // agent-opened file, etc.) the plugin either returns a single instance or
 // nothing, and the picker collapses into a no-op.
 function WorkingCopyPickerSlot() {
+  const styles = useThemedStyles(makeStyles);
   const activePluginId = useContentStore((state) => state.active.pluginId);
   const activeInstanceKey = useContentStore((state) => state.active.instanceKey);
   const cwd = useFilesStore((state) => state.cwd);

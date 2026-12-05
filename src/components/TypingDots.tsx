@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Platform, StyleSheet, View } from "react-native";
 import { THEME } from "../styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 const DOT = 4;
 const SLOT = 14;
@@ -9,7 +10,10 @@ const GAP = 2;
 const SIDE_OFFSET = DOT + GAP;
 
 /** The three-dot "composing" indicator shared by the banner and activity rows. */
-export function TypingDots({ color = THEME.colors.textSecondary }: { color?: import("react-native").ColorValue }) {
+export function TypingDots({ color }: { color?: import("react-native").ColorValue }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
+  const tint = color ?? theme.colors.textSecondary;
   const phase = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -45,7 +49,7 @@ export function TypingDots({ color = THEME.colors.textSecondary }: { color?: imp
         return (
           <Animated.View
             key={index}
-            style={[styles.dot, { backgroundColor: color, opacity, transform: [{ translateY }] }]}
+            style={[styles.dot, { backgroundColor: tint, opacity, transform: [{ translateY }] }]}
           />
         );
       })}
@@ -60,11 +64,14 @@ export function TypingDots({ color = THEME.colors.textSecondary }: { color?: imp
  */
 export function ActivityDot({
   running,
-  color = THEME.colors.textSecondary,
+  color,
 }: {
   running: boolean;
   color?: import("react-native").ColorValue;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
+  const tint = color ?? theme.colors.textSecondary;
   const expand = useRef(new Animated.Value(running ? 1 : 0)).current;
   const phase = useRef(new Animated.Value(0)).current;
 
@@ -134,21 +141,21 @@ export function ActivityDot({
         <Animated.View
           style={[
             styles.dot,
-            { backgroundColor: color, opacity: pulse(0), transform: [{ translateY: bounce(0) }] },
+            { backgroundColor: tint, opacity: pulse(0), transform: [{ translateY: bounce(0) }] },
           ]}
         />
       </Animated.View>
       <Animated.View
         style={[
           styles.dot,
-          { backgroundColor: color, opacity: centerOpacity, transform: [{ translateY: bounce(1) }] },
+          { backgroundColor: tint, opacity: centerOpacity, transform: [{ translateY: bounce(1) }] },
         ]}
       />
       <Animated.View style={{ opacity: expand, transform: [{ translateX: slide(1) }] }}>
         <Animated.View
           style={[
             styles.dot,
-            { backgroundColor: color, opacity: pulse(2), transform: [{ translateY: bounce(2) }] },
+            { backgroundColor: tint, opacity: pulse(2), transform: [{ translateY: bounce(2) }] },
           ]}
         />
       </Animated.View>
@@ -156,7 +163,7 @@ export function ActivityDot({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   wrap: {
     width: SLOT,
     height: 18,

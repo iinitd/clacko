@@ -10,6 +10,7 @@ import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { SourceEditSheet } from "./SourceEditSheet";
 import type { BackendAttachment } from "../backend";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
  * The raw file, rendered read-only. Editing lives in a separate sheet so the
@@ -17,6 +18,8 @@ import type { BackendAttachment } from "../backend";
  * with the Edit button, and leaving the sheet with unsaved changes asks first.
  */
 export function SourceEditor() {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const path = useEditorStore((state) => state.documentPath);
   const sourceText = useEditorStore((state) => state.sourceText);
@@ -83,7 +86,7 @@ export function SourceEditor() {
             accessibilityRole="button"
             accessibilityLabel={t("editor.editSource")}
           >
-            <Icon name="edit" size={14} color={THEME.colors.text} />
+            <Icon name="edit" size={14} color={theme.colors.text} />
             <Text style={styles.editText}>{t("common.edit")}</Text>
           </Pressable>
         ) : null}
@@ -119,11 +122,11 @@ const MONO = Platform.select({
   default: "ui-monospace, SFMono-Regular, Menlo, monospace",
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   toolbar: {
     flexDirection: "row",
@@ -133,13 +136,13 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: THEME.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
-    backgroundColor: THEME.colors.background,
+    borderBottomColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
   },
   status: {
     flex: 1,
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   editButton: {
     flexDirection: "row",
@@ -149,13 +152,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
   },
   editButtonPressed: { opacity: 0.6 },
   editText: {
     fontSize: 13,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   scroll: { flex: 1, minHeight: 0 },
   scrollContent: {
@@ -166,6 +169,6 @@ const styles = StyleSheet.create({
   code: {
     fontSize: 12,
     lineHeight: 18,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
 });

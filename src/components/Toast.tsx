@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { create } from "zustand";
 import { THEME } from "../styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface ToastState {
   message: string | null;
@@ -27,6 +28,7 @@ export function showToast(message: string) {
 }
 
 export function ToastHost() {
+  const styles = useThemedStyles(makeStyles);
   const message = useToastStore((state) => state.message);
   const token = useToastStore((state) => state.token);
   const hide = useToastStore((state) => state.hide);
@@ -64,7 +66,7 @@ export function ToastHost() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   host: {
     position: "absolute",
     left: 0,
@@ -79,12 +81,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm,
     borderRadius: 999,
-    backgroundColor: THEME.colors.toastBackground,
+    backgroundColor: theme.colors.toastBackground,
   },
   text: {
     fontSize: 13,
     lineHeight: 18,
     textAlign: "center",
-    color: THEME.colors.toastText,
+    color: theme.colors.toastText,
   },
 });

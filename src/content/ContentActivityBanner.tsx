@@ -5,6 +5,7 @@ import { useAgentActivitySummary } from "../hooks/use-agent-progress";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { TypingDots } from "../components/TypingDots";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // Host-level "agent is working" banner. Rendered above the active preview
 // Renderer (markdown, web-preview, lark-working-copy, …) so every plugin
@@ -17,6 +18,8 @@ interface ContentActivityBannerProps {
 }
 
 export function ContentActivityBanner({ onPress }: ContentActivityBannerProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const running = useSessionStore((state) => state.isStreaming);
   const { t } = useI18n();
   const activity = useAgentActivitySummary();
@@ -59,12 +62,12 @@ export function ContentActivityBanner({ onPress }: ContentActivityBannerProps) {
           >
             <Polygon
               points="0.75,10 9,0.75 17.25,10"
-              fill={THEME.colors.surface}
+              fill={theme.colors.surface}
             />
             <Polyline
               points="0.75,9.5 9,0.75 17.25,9.5"
               fill="none"
-              stroke={THEME.colors.border}
+              stroke={theme.colors.border}
               strokeWidth={1}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -84,7 +87,7 @@ export function ContentActivityBanner({ onPress }: ContentActivityBannerProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   banner: {
     position: "relative",
     zIndex: 31,
@@ -93,8 +96,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    borderBottomColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   // The banner is as tall as its content now, so this wrapper must not be
   // flex:1 — a zero-basis child of an auto-height parent collapses.
@@ -120,11 +123,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   meta: {
     fontSize: 11,
-    color: THEME.colors.textSubtle,
+    color: theme.colors.textSubtle,
   },
   // Aligned with the label, so the dots read as the bullet for the whole block.
   preview: {
@@ -132,6 +135,6 @@ const styles = StyleSheet.create({
     marginLeft: 24,
     fontSize: 14,
     lineHeight: 19,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
 });

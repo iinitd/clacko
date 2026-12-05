@@ -15,6 +15,7 @@ import type { BackendAttachment } from "../backend";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface DocumentCommentBarProps {
   // The currently-highlighted passage, if any. When present it's shown as a
@@ -53,6 +54,7 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
   onClearSelection,
   variant = "standalone",
 }: DocumentCommentBarProps) {
+  const styles = useThemedStyles(makeStyles);
   // The draft lives in the editor store, not local state, so an AI revise that
   // reloads the document mid-typing can't wipe what the user has typed. Worst
   // case the highlighted reference clears; the text stays put.
@@ -174,7 +176,7 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
   );
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   bar: {
     paddingHorizontal: THEME.spacing.md,
     paddingTop: THEME.spacing.sm,
@@ -196,7 +198,7 @@ const styles = StyleSheet.create({
     // The document paints a highlighted passage with the annotation pair, so
     // the chip uses the same tint: pale yellow in light mode, and the page's
     // translucent yellow in dark mode, where a solid fill would read as brown.
-    backgroundColor: THEME.colors.selectionFill,
+    backgroundColor: theme.colors.selectionFill,
     borderRadius: THEME.radii.full,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: 5,
@@ -204,33 +206,33 @@ const styles = StyleSheet.create({
   },
   chipQuote: {
     fontSize: 15,
-    color: THEME.colors.toolWarningDeep,
+    color: theme.colors.toolWarningDeep,
     fontWeight: "700",
   },
   chipText: {
     flexShrink: 1,
     fontSize: 14,
-    color: THEME.colors.toolWarningDeep,
+    color: theme.colors.toolWarningDeep,
   },
   chipClear: {
     fontSize: 13,
-    color: THEME.colors.toolWarningStrong,
+    color: theme.colors.toolWarningStrong,
     fontWeight: "600",
     paddingLeft: 4,
   },
   // Asset (image / whiteboard) reference chip — a neutral slate tint to read
   // distinctly from the yellow text-selection chip.
   chipRowAsset: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   chipAssetIcon: {
     fontSize: 15,
-    color: THEME.colors.toolText,
+    color: theme.colors.toolText,
   },
   chipTextAsset: {
-    color: THEME.colors.toolTextStrong,
+    color: theme.colors.toolTextStrong,
   },
   chipClearAsset: {
-    color: THEME.colors.toolText,
+    color: theme.colors.toolText,
   },
 });

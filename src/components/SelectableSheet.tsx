@@ -8,6 +8,7 @@ import { Icon } from "./Icon";
 import { PressableRow } from "./PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /** The tap that opens a sheet should be felt, not just seen. */
 export function hapticLongPress() {
@@ -29,6 +30,8 @@ export function SelectableSheet({
   text: string;
   onClose: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
@@ -57,7 +60,7 @@ export function SelectableSheet({
           <Icon
             name={copied ? "check" : "copy"}
             size={16}
-            color={THEME.colors.textSecondary}
+            color={theme.colors.textSecondary}
           />
         </PressableRow>
       }
@@ -67,7 +70,7 @@ export function SelectableSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   action: {
     width: 32,
     height: 32,
@@ -77,6 +80,6 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 16,
     lineHeight: 24,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
 });

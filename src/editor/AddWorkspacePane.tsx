@@ -16,6 +16,7 @@ import { RingSpinner } from "../components/RingSpinner";
 import { hapticTap } from "../components/PressableRow";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface AddWorkspacePaneProps {
   connectionId: string | null;
@@ -70,6 +71,8 @@ export function AddWorkspacePane({
   onSelect,
   bottomInset = 0,
 }: AddWorkspacePaneProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const [browseRoot, setBrowseRoot] = useState<string | null>(rootCwd);
   const [path, setPath] = useState("");
@@ -234,7 +237,7 @@ export function AddWorkspacePane({
             accessibilityRole="button"
             accessibilityLabel={t("files.newFolder")}
           >
-            <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+            <Icon name="plus" size={13} color={theme.colors.textSecondary} />
             <Text style={styles.actionPillText}>{t("files.newFolder")}</Text>
           </Pressable>
           <Pressable
@@ -246,7 +249,7 @@ export function AddWorkspacePane({
             accessibilityRole="button"
             accessibilityLabel={t("chat.importFiles")}
           >
-            <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+            <Icon name="plus" size={13} color={theme.colors.textSecondary} />
             <Text style={styles.actionPillText}>{t("chat.importFiles")}</Text>
           </Pressable>
         </View>
@@ -268,7 +271,7 @@ export function AddWorkspacePane({
       >
         <View style={[styles.headerInner, !atBoundary && styles.headerInnerNested]}>
           <View style={[styles.back, atBoundary && styles.backHidden]}>
-            <Icon name="chevron-right" size={15} color={THEME.colors.textSecondary} />
+            <Icon name="chevron-right" size={15} color={theme.colors.textSecondary} />
           </View>
           <Text style={styles.pathTitle} numberOfLines={1}>
             {currentLabel || t("files.folder")}
@@ -293,12 +296,12 @@ export function AddWorkspacePane({
             accessibilityLabel={t("files.openEntry", { name: entry.name })}
           >
             <View style={styles.rowIcon}>
-              <Icon name="folder" size={16} color={THEME.colors.textSecondary} />
+              <Icon name="folder" size={16} color={theme.colors.textSecondary} />
             </View>
             <Text style={styles.rowText} numberOfLines={1}>
               {entry.name}
             </Text>
-            <Icon name="chevron-right" size={14} color={THEME.colors.textMuted} />
+            <Icon name="chevron-right" size={14} color={theme.colors.textMuted} />
           </Pressable>
         ))}
         {loading ? (
@@ -355,20 +358,20 @@ export function AddWorkspacePane({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   pane: {
     flex: 1,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   emptyState: {
     flex: 1,
     padding: THEME.spacing.lg,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   headerBand: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
-    backgroundColor: THEME.colors.background,
+    borderBottomColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
   },
   headerInner: {
     flexDirection: "row",
@@ -399,7 +402,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   actionBand: {
     flexDirection: "row",
@@ -409,7 +412,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   actionPill: {
     flexDirection: "row",
@@ -419,18 +422,18 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   actionPillPressed: { opacity: 0.6 },
   actionPillText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   list: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   listContent: {
     paddingHorizontal: THEME.spacing.md,
@@ -450,12 +453,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   rowPressed: {
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   rowText: {
     flex: 1,
     fontSize: 15,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   stateRow: {
     flexDirection: "row",
@@ -465,13 +468,13 @@ const styles = StyleSheet.create({
   },
   stateText: {
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: THEME.spacing.sm,
   },
   error: {
     fontSize: 14,
-    color: THEME.colors.error,
+    color: theme.colors.error,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: THEME.spacing.sm,
   },
@@ -479,24 +482,24 @@ const styles = StyleSheet.create({
     gap: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.md,
     paddingTop: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
   selection: {
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   selectButton: {
     height: 46,
     borderRadius: THEME.radii.lg,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   selectButtonDisabled: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   selectButtonPressed: {
     opacity: 0.85,
@@ -504,9 +507,9 @@ const styles = StyleSheet.create({
   selectButtonText: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.background,
+    color: theme.colors.background,
   },
   selectButtonTextDisabled: {
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
 });

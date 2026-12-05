@@ -22,6 +22,7 @@ import {
 import type { PreviewInstance } from "../plugins";
 import { Icon } from "./Icon";
 import { THEME } from "../styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface Props {
   // Plugin-friendly label shown as the sheet header, e.g. "Web Preview".
@@ -38,6 +39,8 @@ interface Props {
 }
 
 export function InstancePicker({ title, instances, activeKey, onSelect }: Props) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -77,7 +80,7 @@ export function InstancePicker({ title, instances, activeKey, onSelect }: Props)
           {active.label}
         </Text>
         {canSwitch ? (
-          <Icon name="chevron-down" size={12} color={THEME.colors.textSecondary} />
+          <Icon name="chevron-down" size={12} color={theme.colors.textSecondary} />
         ) : null}
       </TouchableOpacity>
 
@@ -113,7 +116,7 @@ export function InstancePicker({ title, instances, activeKey, onSelect }: Props)
                       ) : null}
                     </View>
                     {isActive ? (
-                      <Icon name="chevron-right" size={14} color={THEME.colors.primary} />
+                      <Icon name="chevron-right" size={14} color={theme.colors.primary} />
                     ) : null}
                     {isBusy ? <View style={styles.busyDot} /> : null}
                   </TouchableOpacity>
@@ -127,7 +130,7 @@ export function InstancePicker({ title, instances, activeKey, onSelect }: Props)
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   pill: {
     flexDirection: "row",
     alignItems: "center",
@@ -136,19 +139,19 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: THEME.radii.full,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
     maxWidth: 220,
   },
   pillLabel: {
     fontSize: 14,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
     flexShrink: 1,
   },
   backdrop: {
     flex: 1,
-    backgroundColor: THEME.colors.overlay,
+    backgroundColor: theme.colors.overlay,
     justifyContent: "center",
     alignItems: "center",
     padding: THEME.spacing.lg,
@@ -157,7 +160,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 420,
     maxHeight: "70%",
-    backgroundColor: THEME.colors.onPrimary,
+    backgroundColor: theme.colors.onPrimary,
     borderRadius: THEME.radii.lg,
     padding: THEME.spacing.lg,
     gap: THEME.spacing.sm,
@@ -165,7 +168,7 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     textTransform: "uppercase",
     letterSpacing: 0.4,
     marginBottom: THEME.spacing.xs,
@@ -181,13 +184,13 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.sm,
     borderRadius: THEME.radii.md,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     marginBottom: THEME.spacing.sm,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   rowActive: {
-    borderColor: THEME.colors.primary,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   rowBody: {
     flex: 1,
@@ -196,16 +199,16 @@ const styles = StyleSheet.create({
   rowLabel: {
     fontSize: 16,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   rowSubtitle: {
     fontSize: 13,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   busyDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
 });

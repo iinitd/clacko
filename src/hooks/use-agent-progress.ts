@@ -5,7 +5,7 @@ import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 type ActivityItem = ThoughtItem | ToolCallItem;
 
 export interface ActivitySummary {
-  /** The newest action, named as it is: "Thinking" or the command. */
+  /** The newest action as an upper-case tag: "THINKING" or the command name. */
   label: string;
   /** How many reasoning/tool steps this run contains. */
   steps: number;
@@ -71,7 +71,9 @@ export function summarizeActivity(items: Array<StreamItem>): ActivitySummary | n
     .find((value) => value.length > 0);
 
   return {
-    label: latest.kind === "thought" ? "Thinking" : latest.name,
+    // The row, the sheet and the banners all label a step as a tag, so the
+    // newest action is capitalised here once and consumed as-is.
+    label: (latest.kind === "thought" ? "Thinking" : latest.name).toUpperCase(),
     steps: items.length,
     preview:
       latest.kind === "tool_call"

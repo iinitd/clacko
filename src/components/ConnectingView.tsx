@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Icon } from "./Icon";
 import { THEME } from "../styles/theme";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 // A single, shared full-screen loading view used for both auto-reconnect (on
 // the connect screen) and session restore (on the workspace screen). Keeping
@@ -20,6 +21,8 @@ export function ConnectingView({
   title: string;
   subtitle?: string | null;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -52,7 +55,7 @@ export function ConnectingView({
           <Icon
             name="edit"
             size={21}
-            color={THEME.colors.textSecondary}
+            color={theme.colors.textSecondary}
             strokeWidth={1.6}
           />
         </View>
@@ -80,13 +83,13 @@ export function ConnectingView({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: THEME.spacing.xl,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   content: {
     width: "100%",
@@ -99,10 +102,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: 14,
-    backgroundColor: THEME.colors.background,
-    shadowColor: THEME.colors.text,
+    backgroundColor: theme.colors.background,
+    shadowColor: theme.colors.text,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.04,
     shadowRadius: 12,
@@ -113,7 +116,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     letterSpacing: 0.5,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   status: {
     marginTop: THEME.spacing.xl,
@@ -123,13 +126,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   subtitle: {
     maxWidth: 280,
     fontSize: 14,
     lineHeight: 17,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     textAlign: "center",
   },
   progressTrack: {
@@ -138,12 +141,12 @@ const styles = StyleSheet.create({
     marginTop: 22,
     overflow: "hidden",
     borderRadius: 1,
-    backgroundColor: THEME.colors.border,
+    backgroundColor: theme.colors.border,
   },
   progressBar: {
     width: 24,
     height: 2,
     borderRadius: 1,
-    backgroundColor: THEME.colors.textSecondary,
+    backgroundColor: theme.colors.textSecondary,
   },
 });

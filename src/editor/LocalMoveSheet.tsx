@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { THEME } from "../styles/theme";
 import { appWorkspaceRoot } from "../storage/app-paths";
 import type { ManageableEntry } from "./use-local-file-actions";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 function basename(path: string): string {
   return path.replace(/\/+$/, "").split("/").filter(Boolean).pop() ?? path;
@@ -44,6 +45,8 @@ export function LocalMoveSheet({
   onCancel: () => void;
   onMove: (folder: string) => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const [path, setPath] = useState("");
@@ -125,7 +128,7 @@ export function LocalMoveSheet({
             accessibilityRole="button"
             accessibilityLabel={t("common.close")}
           >
-            <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+            <Icon name="close" size={18} color={theme.colors.textSecondary} />
           </Pressable>
         </View>
 
@@ -147,7 +150,7 @@ export function LocalMoveSheet({
               scale={false}
             >
               <View style={styles.rowIcon}>
-                <Icon name="chevron-up" size={15} color={THEME.colors.textMuted} />
+                <Icon name="chevron-up" size={15} color={theme.colors.textMuted} />
               </View>
               <Text style={[styles.rowText, styles.parentText]}>{t("files.parentFolder")}</Text>
             </PressableRow>
@@ -163,10 +166,10 @@ export function LocalMoveSheet({
               scale={false}
             >
               <View style={styles.rowIcon}>
-                <Icon name="folder" size={16} color={THEME.colors.textSecondary} />
+                <Icon name="folder" size={16} color={theme.colors.textSecondary} />
               </View>
               <Text style={styles.rowText} numberOfLines={1}>{item.name}</Text>
-              <Icon name="chevron-right" size={14} color={THEME.colors.textMuted} />
+              <Icon name="chevron-right" size={14} color={theme.colors.textMuted} />
             </PressableRow>
           ))}
 
@@ -207,10 +210,10 @@ export function LocalMoveSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   sheet: {
     flex: 1,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   header: {
     flexDirection: "row",
@@ -218,9 +221,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
   },
   headerSide: {
     width: 36,
@@ -237,29 +240,29 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: "600",
     letterSpacing: -0.01,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   selection: {
     gap: 2,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
   },
   fileName: {
     fontSize: 16,
     letterSpacing: 0.2,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   selectionText: {
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   list: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   listContent: {
     paddingHorizontal: THEME.spacing.md,
@@ -274,7 +277,7 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   rowPressed: {
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   rowIcon: {
     width: 18,
@@ -284,10 +287,10 @@ const styles = StyleSheet.create({
   rowText: {
     flex: 1,
     fontSize: 15,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   parentText: {
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   stateRow: {
     flexDirection: "row",
@@ -298,17 +301,17 @@ const styles = StyleSheet.create({
   },
   stateText: {
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   empty: {
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: THEME.spacing.sm,
   },
   error: {
     fontSize: 14,
-    color: THEME.colors.error,
+    color: theme.colors.error,
     paddingHorizontal: THEME.spacing.sm,
     paddingVertical: THEME.spacing.sm,
   },
@@ -316,26 +319,26 @@ const styles = StyleSheet.create({
     gap: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.md,
     paddingTop: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: THEME.colors.border,
+    borderTopColor: theme.colors.border,
   },
   moveButton: {
     height: 46,
     borderRadius: THEME.radii.lg,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   moveButtonDisabled: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   moveButtonText: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
   },
   moveButtonTextDisabled: {
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
 });

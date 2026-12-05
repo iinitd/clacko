@@ -14,6 +14,7 @@ import { Icon } from "./Icon";
 import { PressableRow } from "./PressableRow";
 import { THEME } from "../styles/theme";
 import { t } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
  * A full-screen look at message images. Tapping a thumbnail in a bubble opens
@@ -30,6 +31,8 @@ export function ImageViewer({
   index: number | null;
   onClose: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [current, setCurrent] = useState(0);
@@ -96,7 +99,7 @@ export function ImageViewer({
           accessibilityRole="button"
           accessibilityLabel={t("common.closeImage")}
         >
-          <Icon name="close" size={18} color={THEME.colors.textOnImage} />
+          <Icon name="close" size={18} color={theme.colors.textOnImage} />
         </PressableRow>
 
         {images.length > 1 ? (
@@ -109,10 +112,10 @@ export function ImageViewer({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: THEME.colors.imageBackdrop,
+    backgroundColor: theme.colors.imageBackdrop,
   },
   page: {
     alignItems: "center",
@@ -130,7 +133,7 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: THEME.colors.imageControl,
+    backgroundColor: theme.colors.imageControl,
   },
   counter: {
     position: "absolute",
@@ -138,8 +141,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: THEME.colors.imageControl,
-    color: THEME.colors.textOnImage,
+    backgroundColor: theme.colors.imageControl,
+    color: theme.colors.textOnImage,
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },

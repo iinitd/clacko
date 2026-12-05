@@ -23,7 +23,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { THEME } from "../../src/styles/theme";
 import { HalfSheet } from "../../src/components/HalfSheet";
-import { useTheme } from "../../src/styles/use-appearance";
+import { useTheme, useThemedStyles, ThemeDefinition } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ChatInput } from "../../src/agent/ChatInput";
 import { ComposerModelBar } from "../../src/agent/ModelSwitcher";
@@ -114,6 +114,7 @@ function DisabledComposerHint({ hint }: { hint: string | null }) {
 }
 
 export default function WriterSessionScreen() {
+  const styles = useThemedStyles(makeStyles);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const client = useConnectionStore((state) => state.client);
@@ -346,6 +347,8 @@ export default function WriterSessionScreen() {
 // Each page owns its composer: the document keeps the comment dock, the
 // conversation keeps its own input.
 function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset: number }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
@@ -637,7 +640,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           }
         >
           <View style={styles.workspacesGlyph}>
-            <Icon name="grid" size={19} color={THEME.colors.textSecondary} />
+            <Icon name="grid" size={19} color={theme.colors.textSecondary} />
             {hasCompletedSession ? (
               <View style={[styles.workspacesDot, { borderColor: dotRing }]} />
             ) : null}
@@ -680,7 +683,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           haptic="light"
           accessibilityLabel={t("common.me")}
         >
-          <Icon name="user" size={19} color={THEME.colors.textSecondary} />
+          <Icon name="user" size={19} color={theme.colors.textSecondary} />
         </PressableRow>
       </View>
 
@@ -811,7 +814,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   haptic="light"
                   accessibilityLabel={t("workspace.backToWorkspaces")}
                 >
-                  <Icon name="chevron-left" size={20} color={THEME.colors.text} />
+                  <Icon name="chevron-left" size={20} color={theme.colors.text} />
                 </PressableRow>
               ) : (
                 <View style={styles.pageSheetClose} />
@@ -823,7 +826,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 haptic="light"
                 accessibilityLabel={t("chat.closeWorkspace")}
               >
-                <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+                <Icon name="close" size={18} color={theme.colors.textSecondary} />
               </PressableRow>
             </View>
 
@@ -875,7 +878,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                           {t("workspace.addConnection")}
                         </Text>
                       </View>
-                      <Icon name="plus" size={16} color={THEME.colors.textMuted} />
+                      <Icon name="plus" size={16} color={theme.colors.textMuted} />
                     </PressableRow>
                     {savedConnections.map((entry) => {
                       const name = isBuiltInLocalConnection(entry)
@@ -910,7 +913,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                               {kind}
                             </Text>
                           </View>
-                          <Icon name="chevron-right" size={16} color={THEME.colors.textMuted} />
+                          <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
                         </PressableRow>
                       );
                     })}
@@ -955,7 +958,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               haptic="light"
               accessibilityLabel={t("common.close")}
             >
-              <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+              <Icon name="close" size={18} color={theme.colors.textSecondary} />
             </PressableRow>
           </View>
           <SettingsPane
@@ -989,7 +992,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   accessibilityRole="button"
                   accessibilityLabel={t("files.newFolder")}
                 >
-                  <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                  <Icon name="plus" size={13} color={theme.colors.textSecondary} />
                   <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
                 </PressableRow>
               ) : null}
@@ -1002,7 +1005,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   accessibilityRole="button"
                   accessibilityLabel={t("chat.importFiles")}
                 >
-                  <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+                  <Icon name="plus" size={13} color={theme.colors.textSecondary} />
                   <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
                 </PressableRow>
               ) : null}
@@ -1041,18 +1044,18 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   );
 }
 
-const styles = StyleSheet.create({
-  writerContainer: { flex: 1, backgroundColor: THEME.colors.background },
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
+  writerContainer: { flex: 1, backgroundColor: theme.colors.background },
   splitContainer: {
     flex: 1,
     flexDirection: "row",
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     overflow: "hidden",
   },
   filesPane: {
     width: 240,
     borderRightWidth: 1,
-    borderRightColor: THEME.colors.border,
+    borderRightColor: theme.colors.border,
   },
   editorPane: {
     flex: 3,
@@ -1060,7 +1063,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     width: 1,
-    backgroundColor: THEME.colors.border,
+    backgroundColor: theme.colors.border,
   },
   chatPane: {
     flex: 2,
@@ -1068,16 +1071,16 @@ const styles = StyleSheet.create({
   },
   mobileContainer: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   mobileTabBar: {
     flexDirection: "row",
     alignItems: "center",
     height: 44,
     paddingHorizontal: 0,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
     zIndex: 40,
   },
   mobileTabAction: {
@@ -1101,7 +1104,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: THEME.colors.success,
+    backgroundColor: theme.colors.success,
     borderWidth: 1,
   },
   mobileTabCenter: {
@@ -1116,7 +1119,7 @@ const styles = StyleSheet.create({
     gap: 2,
     padding: 2,
     borderRadius: 11,
-    backgroundColor: THEME.colors.track,
+    backgroundColor: theme.colors.track,
   },
   mobileTab: {
     flex: 1,
@@ -1133,8 +1136,8 @@ const styles = StyleSheet.create({
     width: TAB_WIDTH,
     height: 30,
     borderRadius: 9,
-    backgroundColor: THEME.colors.background,
-    shadowColor: THEME.colors.shadow,
+    backgroundColor: theme.colors.background,
+    shadowColor: theme.colors.shadow,
     shadowOpacity: 0.05,
     shadowRadius: 2,
     shadowOffset: { width: 0, height: 1 },
@@ -1143,10 +1146,10 @@ const styles = StyleSheet.create({
   mobileTabLabel: {
     fontSize: 13,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   mobileTabLabelActive: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   pager: {
     flex: 1,
@@ -1164,7 +1167,7 @@ const styles = StyleSheet.create({
   // affordance. Horizontal padding keeps the pill inset from the edges; the
   // band's background extends to the screen edge so there's no "card" gap.
   composerDock: {
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     paddingHorizontal: THEME.spacing.xl,
     paddingTop: THEME.spacing.md,
   },
@@ -1192,7 +1195,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   filesPill: {
     flexDirection: "row",
@@ -1202,13 +1205,13 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   filesPillText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   filesBody: {
     flex: 1,
@@ -1220,11 +1223,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: THEME.colors.overlaySoft,
+    backgroundColor: theme.colors.overlaySoft,
   },
   pageSheet: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   pageSheetHeader: {
     flexDirection: "row",
@@ -1233,7 +1236,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
   },
   pageSheetClose: {
     width: 36,
@@ -1255,14 +1258,14 @@ const styles = StyleSheet.create({
     paddingTop: THEME.spacing.sm,
     paddingBottom: THEME.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
   },
   sheetTabs: {
     flexDirection: "row",
     gap: 2,
     padding: 2,
     borderRadius: 11,
-    backgroundColor: THEME.colors.track,
+    backgroundColor: theme.colors.track,
   },
   sheetTab: {
     flex: 1,
@@ -1278,8 +1281,8 @@ const styles = StyleSheet.create({
     left: 2,
     height: 30,
     borderRadius: 9,
-    backgroundColor: THEME.colors.background,
-    shadowColor: THEME.colors.shadow,
+    backgroundColor: theme.colors.background,
+    shadowColor: theme.colors.shadow,
     shadowOpacity: 0.05,
     shadowRadius: 2,
     shadowOffset: { width: 0, height: 1 },
@@ -1288,10 +1291,10 @@ const styles = StyleSheet.create({
   sheetTabLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   sheetTabLabelActive: {
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   sheetScroll: {
     flex: 1,
@@ -1309,8 +1312,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.surface,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   connectionPickerBody: {
     flex: 1,
@@ -1320,18 +1323,18 @@ const styles = StyleSheet.create({
   connectionPickerName: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   connectionPickerKind: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   connectionFormContent: {
     flexGrow: 1,
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.lg,
     paddingBottom: THEME.spacing.xxl,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   sheetTitle: {
     flex: 1,
@@ -1339,6 +1342,6 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: "600",
     letterSpacing: -0.01,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
 });

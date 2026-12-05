@@ -18,6 +18,7 @@ import { useLocalApiReady } from "../stores/connection-store";
 import { useShallow } from "zustand/react/shallow";
 import { hapticTap } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 export interface ProviderModelSelection {
   provider: string;
@@ -58,6 +59,8 @@ export function ProviderModelPickerModal({
   onCancel,
   onConfirm,
 }: ProviderModelPickerModalProps) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const {
     entries: allEntries,
@@ -296,8 +299,8 @@ export function ProviderModelPickerModal({
                       effort: current?.effort ?? efforts[0],
                     }));
                   }}
-                  trackColor={{ true: THEME.colors.primary, false: THEME.colors.border }}
-                  thumbColor={THEME.colors.onPrimary}
+                  trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+                  thumbColor={theme.colors.onPrimary}
                   accessibilityLabel={t("model.thinking")}
                 />
               </View>
@@ -333,7 +336,7 @@ export function ProviderModelPickerModal({
               }}
             >
               {busy ? (
-                <RingSpinner size={16} color={THEME.colors.onPrimary} trackColor={THEME.colors.onPrimaryTrack} />
+                <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
               ) : (
                 <Text style={styles.confirmButtonText}>{confirmLabel}</Text>
               )}
@@ -362,6 +365,7 @@ function modelName(label: string): string {
  * sit next to the input they apply to.
  */
 export function ComposerModelBar() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
@@ -502,6 +506,7 @@ export function ComposerModelBar() {
 }
 
 export function ModelSwitcher() {
+  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const localApiReady = useLocalApiReady();
   const provider = useSessionStore((state) => state.provider);
@@ -592,7 +597,7 @@ function effortLabel(t: (key: MessageKey) => string, effort: string): string {
   }
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -610,24 +615,24 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   barModelText: {
     flexShrink: 1,
     fontSize: 11,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   barCaret: {
     fontSize: 8,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   barDivider: {
     width: StyleSheet.hairlineWidth,
     alignSelf: "stretch",
     marginVertical: 3,
-    backgroundColor: THEME.colors.borderSoft,
+    backgroundColor: theme.colors.borderSoft,
   },
   barChips: {
     flexDirection: "row",
@@ -641,10 +646,10 @@ const styles = StyleSheet.create({
   barChipActive: {},
   barChipText: {
     fontSize: 11,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   barChipTextActive: {
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     fontWeight: "600",
   },
   trigger: {
@@ -655,8 +660,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: THEME.radii.full,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
     maxWidth: 260,
   },
   triggerDisabled: {
@@ -664,16 +669,16 @@ const styles = StyleSheet.create({
   },
   triggerText: {
     fontSize: 14,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     flexShrink: 1,
   },
   triggerChevron: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   backdrop: {
     flex: 1,
-    backgroundColor: THEME.colors.overlay,
+    backgroundColor: theme.colors.overlay,
     justifyContent: "center",
     alignItems: "center",
     padding: THEME.spacing.lg,
@@ -682,7 +687,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 420,
     maxHeight: "80%",
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderRadius: THEME.radii.lg,
     padding: THEME.spacing.lg,
     gap: THEME.spacing.sm,
@@ -696,17 +701,17 @@ const styles = StyleSheet.create({
   dialogTitle: {
     fontSize: 18,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   closeButton: {
     fontSize: 26,
     lineHeight: 24,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   sectionLabel: {
     fontSize: 14,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
     marginTop: THEME.spacing.sm,
     textTransform: "uppercase",
     letterSpacing: 0.4,
@@ -721,22 +726,22 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.xs,
     borderRadius: THEME.radii.full,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   chipActive: {
-    backgroundColor: THEME.colors.primary,
-    borderColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
   },
   chipUnavailable: {
     opacity: 0.45,
   },
   chipText: {
     fontSize: 15,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   chipTextActive: {
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
     fontWeight: "600",
   },
   lockedProvider: {
@@ -746,19 +751,19 @@ const styles = StyleSheet.create({
     minHeight: 36,
     paddingHorizontal: THEME.spacing.md,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     borderRadius: THEME.radii.md,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    backgroundColor: theme.colors.backgroundSecondary,
     gap: THEME.spacing.md,
   },
   lockedProviderText: {
     fontSize: 15,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   lockedHint: {
     fontSize: 13,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   modelScroll: {
     maxHeight: 260,
@@ -768,21 +773,21 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.sm,
     borderRadius: THEME.radii.md,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
+    borderColor: theme.colors.border,
     marginBottom: THEME.spacing.sm,
   },
   modelRowActive: {
-    borderColor: THEME.colors.primary,
-    backgroundColor: THEME.colors.backgroundSecondary,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.backgroundSecondary,
   },
   modelLabel: {
     fontSize: 16,
     fontWeight: "500",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   modelDesc: {
     fontSize: 14,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     marginTop: 2,
   },
   reasoningRow: {
@@ -804,7 +809,7 @@ const styles = StyleSheet.create({
   },
   cancelButtonText: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   confirmButton: {
     minWidth: 82,
@@ -813,7 +818,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: THEME.spacing.lg,
     borderRadius: THEME.radii.full,
-    backgroundColor: THEME.colors.primary,
+    backgroundColor: theme.colors.primary,
   },
   confirmButtonDisabled: {
     opacity: 0.45,
@@ -821,10 +826,10 @@ const styles = StyleSheet.create({
   confirmButtonText: {
     fontSize: 15,
     fontWeight: "600",
-    color: THEME.colors.onPrimary,
+    color: theme.colors.onPrimary,
   },
   error: {
     fontSize: 15,
-    color: THEME.colors.error,
+    color: theme.colors.error,
   },
 });

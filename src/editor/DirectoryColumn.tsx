@@ -6,6 +6,7 @@ import { RingSpinner } from "../components/RingSpinner";
 import { useConnectionStore } from "../stores/connection-store";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface Entry {
   name: string;
@@ -59,6 +60,8 @@ export function DirectoryColumn({
   onNavigate: (path: string) => void;
   onOpenFile: (path: string) => Promise<void> | void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const client = useConnectionStore((state) => state.client);
   const connectionStatus = useConnectionStore((state) => state.connectionState.status);
@@ -133,7 +136,7 @@ export function DirectoryColumn({
       >
         <View style={[styles.headerInner, !atRoot && styles.headerInnerNested]}>
           <View style={[styles.back, atRoot && styles.backHidden]}>
-            <Icon name="chevron-right" size={15} color={THEME.colors.textSecondary} />
+            <Icon name="chevron-right" size={15} color={theme.colors.textSecondary} />
           </View>
           <Text style={styles.title} numberOfLines={1}>
             {title}
@@ -178,14 +181,14 @@ export function DirectoryColumn({
                     <Icon
                       name={entry.kind === "directory" ? "folder" : "file"}
                       size={16}
-                      color={active ? THEME.colors.primary : THEME.colors.textSecondary}
+                      color={active ? theme.colors.primary : theme.colors.textSecondary}
                     />
                   )}
                   <Text style={[styles.name, active && styles.nameActive]} numberOfLines={1}>
                     {entry.name}
                   </Text>
                   {entry.kind === "directory" ? (
-                    <Icon name="chevron-right" size={14} color={THEME.colors.textMuted} />
+                    <Icon name="chevron-right" size={14} color={theme.colors.textMuted} />
                   ) : null}
                 </View>
               </PressableRow>
@@ -201,15 +204,15 @@ export function DirectoryColumn({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   header: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
   },
   // The whole header row is the touch target for going up one folder; the
   // arrow is only the visual affordance.
@@ -243,11 +246,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   scroll: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   list: {
     paddingVertical: THEME.spacing.xs,
@@ -258,11 +261,11 @@ const styles = StyleSheet.create({
     marginHorizontal: THEME.spacing.xs,
   },
   rowActive: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   nameActive: {
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   rowInner: {
     flexDirection: "row",
@@ -273,16 +276,16 @@ const styles = StyleSheet.create({
   name: {
     flex: 1,
     fontSize: 15,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   empty: {
     fontSize: 14,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     padding: THEME.spacing.md,
   },
   error: {
     fontSize: 14,
-    color: THEME.colors.error,
+    color: theme.colors.error,
     padding: THEME.spacing.md,
   },
 });

@@ -27,7 +27,7 @@ import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import MaskedView from "@react-native-masked-view/masked-view";
 import { THEME } from "../styles/theme";
-import { useTheme } from "../styles/use-appearance";
+import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appearance";
 import { useI18n } from "../i18n";
 import { dismissKeyboard } from "../utils/dismiss-keyboard";
 
@@ -74,13 +74,15 @@ function WorkspaceGridIcon({
   // Favourited (pinned): the glyph warms to yellow with the name.
   favorite: boolean;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const dotRing = useTheme().palette.statusDotRing;
   if (running) {
     return (
       <View style={styles.rowGlyph}>
         {/* A favourited workspace keeps its yellow while it runs, instead of
             falling back to the neutral accent. */}
-        <RingSpinner size={14} color={favorite ? THEME.colors.favorite : undefined} />
+        <RingSpinner size={14} color={favorite ? theme.colors.favorite : undefined} />
       </View>
     );
   }
@@ -92,10 +94,10 @@ function WorkspaceGridIcon({
         size={16}
         color={
           favorite
-            ? THEME.colors.favorite
+            ? theme.colors.favorite
             : active
-              ? THEME.colors.text
-              : THEME.colors.textSecondary
+              ? theme.colors.text
+              : theme.colors.textSecondary
         }
       />
       {completed ? (
@@ -116,9 +118,11 @@ function GroupExpandRow({
   accessibilityLabel: string;
   onPress: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const [pressed, setPressed] = useState(false);
   // Feedback without a fill: the count and the chevron fade while pressed.
-  const color = pressed ? THEME.colors.textSubtle : THEME.colors.textMuted;
+  const color = pressed ? theme.colors.textSubtle : theme.colors.textMuted;
   return (
     <Pressable
       style={styles.groupExpand}
@@ -154,6 +158,8 @@ export function WorkspacePane({
   /** Asks the host for a list of saved connections, then edits the chosen one. */
   onChooseConnection?: () => void;
 } = {}) {
+  const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const opening = useWriterOpeningStore((state) => state.opening);
   const openingError = useWriterOpeningStore((state) => state.error);
@@ -463,7 +469,7 @@ export function WorkspacePane({
                   // A filled shape carries no outline of its own, so it reads
                   // one step smaller than the stroked star at the same size.
                   size={pinned ? 16 : 14}
-                  color={pinned ? THEME.colors.annotationBorder : THEME.colors.pinInactive}
+                  color={pinned ? theme.colors.annotationBorder : theme.colors.pinInactive}
                 />
               </Pressable>
             ) : null}
@@ -503,7 +509,7 @@ export function WorkspacePane({
               accessibilityRole="button"
               accessibilityLabel={t("workspace.manageConnections")}
             >
-              <Icon name="sliders" size={12} color={THEME.colors.textSecondary} />
+              <Icon name="sliders" size={12} color={theme.colors.textSecondary} />
               <Text style={styles.addPillText}>{t("workspace.manageConnections")}</Text>
             </PressableRow>
           ) : (
@@ -518,7 +524,7 @@ export function WorkspacePane({
               accessibilityRole="button"
               accessibilityLabel={t("workspace.addConnection")}
             >
-              <Icon name="plus" size={12} color={THEME.colors.textSecondary} />
+              <Icon name="plus" size={12} color={theme.colors.textSecondary} />
               <Text style={styles.addPillText}>{t("workspace.addConnection")}</Text>
             </PressableRow>
           )}
@@ -726,7 +732,7 @@ export function WorkspacePane({
                     name={builtInNeedsKey ? "plus" : "folder-open"}
                     size={18}
                     strokeWidth={1.35}
-                    color={headerActionDisabled ? THEME.colors.textMuted : THEME.colors.textSecondary}
+                    color={headerActionDisabled ? theme.colors.textMuted : theme.colors.textSecondary}
                   />
                 </Pressable>
                 </View>
@@ -787,7 +793,7 @@ export function WorkspacePane({
               accessibilityRole="button"
               accessibilityLabel={t("workspace.addConnection")}
             >
-              <Icon name="plus" size={13} color={THEME.colors.textSecondary} />
+              <Icon name="plus" size={13} color={theme.colors.textSecondary} />
               <Text style={styles.emptyActionText}>{t("workspace.addConnection")}</Text>
             </PressableRow>
           ) : null}
@@ -817,7 +823,7 @@ export function WorkspacePane({
               haptic="light"
               accessibilityLabel={t("common.close")}
             >
-              <Icon name="close" size={18} color={THEME.colors.textSecondary} />
+              <Icon name="close" size={18} color={theme.colors.textSecondary} />
             </PressableRow>
           </View>
           <AddWorkspacePane
@@ -841,13 +847,13 @@ export function WorkspacePane({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   // The folder browser is its own native page sheet, presented on top of the
   // Workspace sheet rather than swapped into it, so its state survives the
   // transition.
   addSheetPage: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
   },
   addSheetHeader: {
     flexDirection: "row",
@@ -855,9 +861,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.borderSoft,
+    borderBottomColor: theme.colors.borderSoft,
   },
   addSheetTitle: {
     flex: 1,
@@ -865,7 +871,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: "600",
     letterSpacing: -0.01,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   addSheetClose: {
     width: 36,
@@ -875,7 +881,7 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   content: {
     flexGrow: 1,
@@ -887,9 +893,9 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: THEME.spacing.md,
     paddingHorizontal: THEME.spacing.md,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: theme.colors.border,
     marginBottom: THEME.spacing.sm,
   },
   // Same geometry as a file row: a narrow icon column, and the open item gets
@@ -901,10 +907,10 @@ const styles = StyleSheet.create({
     marginVertical: 1,
   },
   rowActiveFavorite: {
-    backgroundColor: THEME.colors.favoriteSoft,
+    backgroundColor: theme.colors.favoriteSoft,
   },
   rowActive: {
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   rowInner: {
     flexDirection: "row",
@@ -933,7 +939,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: THEME.colors.success,
+    backgroundColor: theme.colors.success,
     borderWidth: 1,
   },
   rowBody: {
@@ -944,16 +950,16 @@ const styles = StyleSheet.create({
 
   rowTitle: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   rowTitleActive: {
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   // Masked rows take the gradient; this is also the colour shown where the
   // mask cannot render (web).
   rowTitleFavorite: {
-    color: THEME.colors.favorite,
+    color: theme.colors.favorite,
   },
   // An explicit height keeps the mask from collapsing to zero when the row's
   // height comes from `minHeight` rather than its contents.
@@ -1030,7 +1036,7 @@ const styles = StyleSheet.create({
   },
   sourceEndpoint: {
     fontSize: 12,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   // Hierarchy through size and tone, not weight: the connection reads as a
   // heading because it is larger and darker than the workspace names below it.
@@ -1038,7 +1044,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 16,
     letterSpacing: 0.2,
-    color: THEME.colors.text,
+    color: theme.colors.text,
   },
   sourceMeta: {
     flexDirection: "row",
@@ -1048,21 +1054,21 @@ const styles = StyleSheet.create({
   },
   sourceState: {
     fontSize: 11,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   sourceDot: {
     width: 5,
     height: 5,
     borderRadius: 2.5,
   },
-  sourceDotOn: { backgroundColor: THEME.colors.success },
-  sourceDotPending: { backgroundColor: THEME.colors.warning },
-  sourceDotError: { backgroundColor: THEME.colors.error },
-  sourceDotOff: { backgroundColor: THEME.colors.textMuted },
+  sourceDotOn: { backgroundColor: theme.colors.success },
+  sourceDotPending: { backgroundColor: theme.colors.warning },
+  sourceDotError: { backgroundColor: theme.colors.error },
+  sourceDotOff: { backgroundColor: theme.colors.textMuted },
   // A rule between the group's title and its workspaces, inset from both edges.
   sourceDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: THEME.colors.border,
+    backgroundColor: theme.colors.border,
     marginTop: THEME.spacing.sm,
     marginBottom: THEME.spacing.sm,
     marginHorizontal: THEME.spacing.sm,
@@ -1085,12 +1091,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm + 2,
     borderRadius: 10,
-    backgroundColor: THEME.colors.errorSoft,
+    backgroundColor: theme.colors.errorSoft,
   },
   groupErrorText: {
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.errorText,
+    color: theme.colors.errorText,
     opacity: 0.85,
   },
   groupErrorAction: {
@@ -1101,7 +1107,7 @@ const styles = StyleSheet.create({
   groupErrorActionText: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.errorText,
+    color: theme.colors.errorText,
   },
   // A bare spinner, centred in the space it owns.
   loadingState: {
@@ -1117,17 +1123,17 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 15,
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   error: {
     fontSize: 15,
-    color: THEME.colors.error,
+    color: theme.colors.error,
     paddingHorizontal: THEME.spacing.md,
     paddingVertical: THEME.spacing.sm,
   },
   empty: {
     fontSize: 15,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
     padding: THEME.spacing.md,
     marginHorizontal: THEME.spacing.xs,
   },
@@ -1137,7 +1143,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   addPill: {
     flexDirection: "row",
@@ -1147,13 +1153,13 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: THEME.colors.border,
-    backgroundColor: THEME.colors.background,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
   },
   addPillText: {
     fontSize: 12,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
   emptyState: {
     flex: 1,
@@ -1164,7 +1170,7 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 15,
-    color: THEME.colors.textMuted,
+    color: theme.colors.textMuted,
   },
   emptyAction: {
     flexDirection: "row",
@@ -1173,14 +1179,14 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: THEME.colors.surface,
+    backgroundColor: theme.colors.surface,
   },
   emptyActionPressed: {
-    backgroundColor: THEME.colors.borderMuted,
+    backgroundColor: theme.colors.borderMuted,
   },
   emptyActionText: {
     fontSize: 13,
     fontWeight: "500",
-    color: THEME.colors.textSecondary,
+    color: theme.colors.textSecondary,
   },
 });
