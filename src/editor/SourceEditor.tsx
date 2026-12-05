@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Platform,
@@ -54,6 +54,15 @@ export function SourceEditor() {
   const keyboardInset = useKeyboardInset();
   const [focused, setFocused] = useState(false);
   const [saving, setSaving] = useState(false);
+  // A multiline input that mounts with a long value can put the caret at the
+  // end, which leaves the view scrolled past the file: the last line sits at
+  // the top and the rest is blank. Anchor each document at its first line; the
+  // controlled selection is dropped on the first real interaction.
+  const [anchor, setAnchor] = useState<{ start: number; end: number } | null>(null);
+
+  useEffect(() => {
+    setAnchor({ start: 0, end: 0 });
+  }, [path]);
 
   const value = draft ?? sourceText ?? "";
   const dirty = draft !== null && draft !== sourceText;
@@ -152,8 +161,13 @@ export function SourceEditor() {
         ) : null}
       </View>
       <TextInput
+        key={path}
         style={[styles.input, { fontFamily }]}
         value={value}
+        selection={anchor ?? undefined}
+        onSelectionChange={() => {
+          if (anchor) setAnchor(null);
+        }}
         onChangeText={(text) => setSourceDraft(text)}
         editable={writable}
         multiline
