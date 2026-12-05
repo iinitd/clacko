@@ -399,6 +399,9 @@ export function WorkspacePane({
           pressDelay={120}
           delayLongPress={350}
           haptic="selection"
+          // A favourite row keeps its warm wash while pressed; the scale is the
+          // feedback instead of the neutral tint.
+          pressTint={!pinned}
           accessibilityLabel={ws.label}
           disabled={Boolean(busyKey) || opening || isSwitchingConnection}
         >
