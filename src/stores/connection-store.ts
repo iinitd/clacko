@@ -339,10 +339,9 @@ export const useConnectionStore = create<ConnectionStore>()(
             }));
             return existing.id;
           }
-          // A local client owns its sessions, not its transport: new keys can
-          // be applied in place, so the open conversation is not replaced by a
-          // fresh backend that has to reload it from disk.
-          if (existing && existingStatus !== "disposed" && profile.mode === "local") {
+          if (profile.mode === "local" && existing && existingStatus !== "disposed") {
+            // The store only reaches this point for local on a forced reconnect;
+            // normal key changes are applied in place by updateConnectionFromForm.
             const localService = getBackendService("local");
             if (localService?.reconfigure) {
               await localService.reconfigure(existing.client, {
@@ -542,31 +541,50 @@ export const useConnectionStore = create<ConnectionStore>()(
                 : [...state.savedConnections, profile],
               lastConnectedOk: true,
             }));
+            if (profile.mode === "local") {
+              // The local backend is this app, not a server behind an address.
+              // A new key is a configuration change on the live instance, not a
+              // new connection: nothing is disposed, so the open session and
+              // its transcript stay where they are.
+              const service = getBackendService("local");
+              const live = get().connections.find((entry) => entry.id === id);
+              if (live && service?.reconfigure) {
+                service.reconfigure(live.client, {
+                  providers: (profile.localProviders ?? []).filter(
+                    (provider) => provider.enabled !== false,
+                  ),
+                  searchApiKey: profile.localSearchApiKey ?? "",
+                });
+                if (
+                  live.connectionState.status !== "connected" &&
+                  live.connectionState.status !== "connecting"
+                ) {
+                  await get().connectSaved(id).catch(() => {});
+                }
+              } else if (get().activeConnectionId === id || live) {
+                await get().connectSaved(id);
+              }
+              // New keys mean a new catalog. Load it before the composer asks
+              // for a model, then give a session without a valid model one.
+              const { useProvidersStore } = await import("./providers-store");
+              await useProvidersStore.getState().loadProviders({ force: true });
+              const { useSessionStore } = await import("./session-store");
+              const session = useSessionStore.getState();
+              const entry = useProvidersStore.getState().entries.find(
+                (candidate) => candidate.provider === session.provider,
+              );
+              const models = entry?.models ?? [];
+              if (session.agentId && models.length > 0 && !models.some((model) => model.id === session.model)) {
+                const pick = models.find((model) => model.isDefault) ?? models[0];
+                await session.setModel(pick.id).catch(() => {});
+              }
+              return;
+            }
             if (
               get().activeConnectionId === id ||
               get().connections.some((entry) => entry.id === id)
             ) {
               await get().connectSaved(id, { reconnect });
-              // Saving a key builds a new client, and a fresh client has no
-              // model catalog yet. Fetch it now so the model bar and picker are
-              // usable right away instead of after a restart.
-              const { useProvidersStore } = await import("./providers-store");
-              await useProvidersStore.getState().loadProviders({ force: true });
-              if (get().client?.kind === "local") {
-                // The key is usable but a session may still carry an empty or
-                // retired model. Choose the first listed one so the composer
-                // has something to send with.
-                const { useSessionStore } = await import("./session-store");
-                const session = useSessionStore.getState();
-                const entry = useProvidersStore.getState().entries.find(
-                  (candidate) => candidate.provider === session.provider,
-                );
-                const models = entry?.models ?? [];
-                if (session.agentId && models.length > 0 && !models.some((model) => model.id === session.model)) {
-                  const pick = models.find((model) => model.isDefault) ?? models[0];
-                  await session.setModel(pick.id).catch(() => {});
-                }
-              }
             }
           },
 
