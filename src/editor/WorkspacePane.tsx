@@ -101,7 +101,16 @@ function WorkspaceGridIcon({
         }
       />
       {completed ? (
-        <View style={[styles.rowDoneDot, { borderColor: dotRing }]} />
+        <View
+          style={[
+            styles.rowDoneDot,
+            {
+              borderColor: dotRing,
+              // A favourite row is already gold; a green dot breaks the ramp.
+              backgroundColor: favorite ? theme.colors.favorite : theme.colors.success,
+            },
+          ]}
+        />
       ) : null}
     </View>
   );
@@ -942,7 +951,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: theme.colors.success,
     borderWidth: 1,
   },
   rowBody: {
