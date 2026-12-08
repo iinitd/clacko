@@ -121,10 +121,20 @@ export function createLocalTools(options: {
         if (!isTextPath(path) && !isEbookPath(path) && !isPdfPath(path)) {
           return `Not a text, ebook, or PDF file: ${path}. Use list_directory to find the exact name, or move_file to rename a binary file.`;
         }
-        const text = await attemptText(
-          () => readSearchableText(cwd, path),
-          "Check the path with list_directory, then try again.",
-        );
+        // A failed read must not look like file content. Formatting the error
+        // as text told the model the file was readable and made it retry with
+        // different limits instead of reporting what actually went wrong.
+        let text: string;
+        try {
+          text = await readSearchableText(cwd, path);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          console.log("[local] read failed", { path, message });
+          return `Could not read ${path}: ${message}`;
+        }
+        if (!text && (isEbookPath(path) || isPdfPath(path))) {
+          return `No text could be extracted from ${path}. The file opened, but it may be image-only or fixed-layout.`;
+        }
         const start = offset ?? 0;
         const size = limit ?? MAX_READ_SLICE;
         if (start >= text.length && text.length > 0) {

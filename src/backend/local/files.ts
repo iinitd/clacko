@@ -517,11 +517,23 @@ export async function readSearchableText(cwd: string, path: string): Promise<str
   }
 
   const ext = extension(path);
-  const markdown = pdf
-    ? await extractPdfText(fromByteArray(file.bytes))
-    : ext === "epub" || ext === "ibooks"
-      ? await (await import("@mdgate/epub")).toMarkdown(file.bytes)
-      : await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
+  let markdown: string;
+  try {
+    markdown = pdf
+      ? await extractPdfText(fromByteArray(file.bytes))
+      : ext === "epub" || ext === "ibooks"
+        ? await (await import("@mdgate/epub")).toMarkdown(file.bytes)
+        : await (await import("@mdgate/mobi")).toMarkdown(file.bytes);
+  } catch (error) {
+    // The model only sees the tool result; keep the real converter failure in
+    // the Metro log so a device-only format problem can be diagnosed.
+    console.log("[local] ebook conversion failed", {
+      path,
+      bytes: file.bytes.length,
+      message: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    });
+    throw error;
+  }
   await writeEbookCache(cacheUri, file.size, file.modifiedAt, markdown).catch(() => {});
   cacheInMemory(key, markdown);
   return markdown;
