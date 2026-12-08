@@ -1388,7 +1388,6 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
-        showProviderPicker
         showModePicker
         title={t("chat.newSession")}
         confirmLabel={t("chat.create")}

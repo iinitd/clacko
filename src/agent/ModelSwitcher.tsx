@@ -49,7 +49,6 @@ interface ProviderModelPickerModalProps {
   /** Current mode, so an existing conversation opens on its own choice. */
   initialModeId?: string | null;
   /** New conversations choose their provider here; existing ones use the panel. */
-  showProviderPicker?: boolean;
   /**
    * Apply a mode the moment its chip is tapped (existing conversations). New
    * conversations leave it out and pass the mode on create instead.
@@ -79,7 +78,6 @@ export function ProviderModelPickerModal({
   error,
   showModePicker = false,
   initialModeId = null,
-  showProviderPicker = false,
   onModeSelect,
   applyOnSelect = false,
   onCancel,
@@ -127,8 +125,10 @@ export function ProviderModelPickerModal({
     if (!visible) return;
     setDraftProvider(initialProvider ?? "");
     setDraftModel(initialModel);
-    void loadProviders({ cwd: cwd ?? undefined });
-  }, [cwd, initialModel, initialProvider, loadProviders, visible]);
+    // A local workspace's keys live in settings: reload them on every open so
+    // the list reflects the keys as they are now.
+    void loadProviders({ cwd: cwd ?? undefined, force: allowProviderChange });
+  }, [allowProviderChange, cwd, initialModel, initialProvider, loadProviders, visible]);
 
   // Seed the mode from the conversation, then the backend default.
   useEffect(() => {
@@ -162,11 +162,12 @@ export function ProviderModelPickerModal({
   }, [draftModel, draftProvider, visible, reasoningMeta?.supported]);
 
   // A new-session picker may open before the provider snapshot arrives. Once
-  // it does, keep a valid ready provider selected and seed its default model.
+  // it does, keep a provider that actually lists models and seed its default.
   useEffect(() => {
     if (!visible || !allowProviderChange || readyEntries.length === 0) return;
-    if (readyEntries.some((entry) => entry.provider === draftProvider)) return;
-    const first = readyEntries[0]!;
+    const withModels = readyEntries.filter((entry) => entry.models.length > 0);
+    if (withModels.length === 0 || withModels.some((entry) => entry.provider === draftProvider)) return;
+    const first = withModels[0]!;
     setDraftProvider(first.provider);
     setDraftModel(first.models[0]?.id ?? null);
   }, [allowProviderChange, draftProvider, readyEntries, visible]);
@@ -178,12 +179,47 @@ export function ProviderModelPickerModal({
     setDraftModel(draftModels[0]!.id);
   }, [draftModels, draftModel, visible]);
 
-  function selectProvider(nextProvider: string) {
-    if (!allowProviderChange || busy) return;
-    const entry = allEntries.find((candidate) => candidate.provider === nextProvider);
-    if (!entry?.available) return;
-    setDraftProvider(nextProvider);
-    setDraftModel(entry.models[0]?.id ?? null);
+  function renderModelRow(providerId: string, candidate: (typeof allEntries)[number]["models"][number]) {
+    // Model ids are only unique inside a provider, so the check needs both.
+    const active = draftProvider === providerId && draftModel === candidate.id;
+    return (
+      <TouchableOpacity
+        key={`${providerId}:${candidate.id}`}
+        style={[styles.modelRow, active && styles.modelRowActive]}
+        activeOpacity={0.6}
+        disabled={busy}
+        onPress={() => {
+          if (busy || (providerId !== draftProvider && !allowProviderChange)) return;
+          hapticTap("selection");
+          setDraftProvider(providerId);
+          setDraftModel(candidate.id);
+          if (applyOnSelect) {
+            void onConfirm({
+              provider: providerId,
+              model: candidate.id,
+              ...(showModePicker && draftMode ? { mode: draftMode } : {}),
+            });
+          }
+        }}
+      >
+        <Icon
+          name="cpu"
+          size={16}
+          color={active ? theme.colors.textSecondary : theme.colors.textMuted}
+        />
+        <View style={styles.modelRowBody}>
+          <Text style={[styles.modelLabel, active && styles.modelLabelActive]}>
+            {candidate.label || candidate.id}
+          </Text>
+          {candidate.description ? (
+            <Text style={styles.modelDesc} numberOfLines={2}>
+              {candidate.description}
+            </Text>
+          ) : null}
+        </View>
+        {active ? <Icon name="check" size={16} /> : null}
+      </TouchableOpacity>
+    );
   }
 
   const canConfirm =
@@ -230,83 +266,28 @@ export function ProviderModelPickerModal({
             </>
           ) : null}
 
-          {showProviderPicker && displayedEntries.length > 1 ? (
-            <>
-              <Text style={styles.sectionLabel}>{t("model.provider")}</Text>
-              {loading && allEntries.length === 0 ? (
-                <RingSpinner size={16} />
-              ) : (
-                <View style={styles.chipRow}>
-                  {displayedEntries.map((entry) => {
-                    const active = draftProvider === entry.provider;
-                    return (
-                      <TouchableOpacity
-                        key={entry.provider}
-                        style={[
-                          styles.chip,
-                          active && styles.chipActive,
-                          !entry.available && styles.chipUnavailable,
-                        ]}
-                        disabled={busy || !entry.available}
-                        onPress={() => {
-                          hapticTap("selection");
-                          selectProvider(entry.provider);
-                        }}
-                      >
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                          {entry.label === "Built-in" ? t("connection.builtIn") : entry.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-            </>
-          ) : null}
-
           <Text style={styles.sectionLabel}>{t("chat.model")}</Text>
-          <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
-            {draftModels.map((candidate) => {
-              const active = draftModel === candidate.id;
-              return (
-                <TouchableOpacity
-                  key={candidate.id}
-                  style={[styles.modelRow, active && styles.modelRowActive]}
-                  activeOpacity={0.6}
-                  disabled={busy}
-                  onPress={() => {
-                    if (busy) return;
-                    hapticTap("selection");
-                    setDraftModel(candidate.id);
-                    if (applyOnSelect) {
-                      void onConfirm({
-                        provider: draftProvider,
-                        model: candidate.id,
-                        ...(showModePicker && draftMode ? { mode: draftMode } : {}),
-                      });
-                    }
-                  }}
-                >
-                  <Icon
-                    name="cpu"
-                    size={16}
-                    color={active ? theme.colors.textSecondary : theme.colors.textMuted}
-                  />
-                  <View style={styles.modelRowBody}>
-                    <Text style={[styles.modelLabel, active && styles.modelLabelActive]}>
-                      {candidate.label || candidate.id}
+          {allowProviderChange && displayedEntries.length > 1 && displayedEntries.some((entry) => entry.models.length > 0) ? (
+            // Several keys are enabled: show every provider's models at once,
+            // grouped by key, instead of hiding all but the current one behind
+            // a chip row.
+            <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
+              {displayedEntries
+                .filter((entry) => entry.models.length > 0)
+                .map((entry) => (
+                  <View key={entry.provider} style={styles.providerGroup}>
+                    <Text style={styles.providerGroupLabel}>
+                      {entry.label === "Built-in" ? t("connection.builtIn") : entry.label}
                     </Text>
-                    {candidate.description ? (
-                      <Text style={styles.modelDesc} numberOfLines={2}>
-                        {candidate.description}
-                      </Text>
-                    ) : null}
+                    {entry.models.map((candidate) => renderModelRow(entry.provider, candidate))}
                   </View>
-                  {active ? <Icon name="check" size={16} /> : null}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+                ))}
+            </ScrollView>
+          ) : (
+            <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
+              {draftModels.map((candidate) => renderModelRow(draftProvider, candidate))}
+            </ScrollView>
+          )}
 
           {reasoningMeta?.supported ? (
             efforts.length > 0 ? (
@@ -735,9 +716,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.primary,
     borderColor: theme.colors.primary,
   },
-  chipUnavailable: {
-    opacity: 0.45,
-  },
   chipText: {
     fontSize: 15,
     color: theme.colors.text,
@@ -750,6 +728,18 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flexGrow: 0,
     flexShrink: 1,
     minHeight: 0,
+  },
+  providerGroup: {
+    gap: 2,
+    marginBottom: THEME.spacing.sm,
+  },
+  providerGroupLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: theme.colors.textMuted,
+    paddingHorizontal: THEME.spacing.sm,
+    paddingTop: THEME.spacing.xs,
+    paddingBottom: 2,
   },
   modelRow: {
     flexDirection: "row",
