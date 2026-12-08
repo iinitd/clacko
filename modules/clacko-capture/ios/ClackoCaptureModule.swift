@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Photos
 import UIKit
+import WebKit
 
 /**
  * Renders an HTML document into one tall PNG.
