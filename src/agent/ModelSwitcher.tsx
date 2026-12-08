@@ -105,6 +105,8 @@ export function ProviderModelPickerModal({
   const [draftModel, setDraftModel] = useState<string | null>(initialModel);
   const [draftReasoning, setDraftReasoning] = useState<{ enabled: boolean; effort?: string } | null>(null);
   const [draftMode, setDraftMode] = useState<string | null>(null);
+  // Provider groups start open; tapping a header folds its models away.
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const sessionModes = useSessionModes(showModePicker ? cwd ?? null : null);
   const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
 
@@ -125,6 +127,7 @@ export function ProviderModelPickerModal({
     if (!visible) return;
     setDraftProvider(initialProvider ?? "");
     setDraftModel(initialModel);
+    setCollapsed({});
     // A local workspace's keys live in settings: reload them on every open so
     // the list reflects the keys as they are now.
     void loadProviders({ cwd: cwd ?? undefined, force: allowProviderChange });
@@ -266,7 +269,6 @@ export function ProviderModelPickerModal({
             </>
           ) : null}
 
-          <Text style={styles.sectionLabel}>{t("chat.model")}</Text>
           {allowProviderChange && displayedEntries.length > 1 && displayedEntries.some((entry) => entry.models.length > 0) ? (
             // Several keys are enabled: show every provider's models at once,
             // grouped by key, instead of hiding all but the current one behind
@@ -276,10 +278,34 @@ export function ProviderModelPickerModal({
                 .filter((entry) => entry.models.length > 0)
                 .map((entry) => (
                   <View key={entry.provider} style={styles.providerGroup}>
-                    <Text style={styles.providerGroupLabel}>
-                      {entry.label === "Built-in" ? t("connection.builtIn") : entry.label}
-                    </Text>
-                    {entry.models.map((candidate) => renderModelRow(entry.provider, candidate))}
+                    <TouchableOpacity
+                      style={styles.providerGroupHeader}
+                      activeOpacity={0.6}
+                      onPress={() => {
+                        hapticTap("selection");
+                        setCollapsed((previous) => ({
+                          ...previous,
+                          [entry.provider]: !previous[entry.provider],
+                        }));
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: !collapsed[entry.provider] }}
+                      accessibilityLabel={
+                        entry.label === "Built-in" ? t("connection.builtIn") : entry.label
+                      }
+                    >
+                      <Text style={styles.providerGroupLabel}>
+                        {entry.label === "Built-in" ? t("connection.builtIn") : entry.label}
+                      </Text>
+                      <Icon
+                        name={collapsed[entry.provider] ? "chevron-down" : "chevron-up"}
+                        size={14}
+                        color={theme.colors.textMuted}
+                      />
+                    </TouchableOpacity>
+                    {collapsed[entry.provider]
+                      ? null
+                      : entry.models.map((candidate) => renderModelRow(entry.provider, candidate))}
                   </View>
                 ))}
             </ScrollView>
@@ -425,6 +451,10 @@ export function ComposerModelBar() {
   const currentEntry = entries.find((entry) => entry.provider === provider);
   const currentModel = currentEntry?.models.find((candidate) => candidate.id === model);
   const label = modelName(currentModel?.label ?? model ?? t("model.none"));
+  const providerCaption =
+    entries.length > 1 && currentEntry
+      ? currentEntry.label === "Built-in" ? t("connection.builtIn") : currentEntry.label
+      : null;
 
   async function applySelection(selection: ProviderModelSelection) {
     setError(null);
@@ -466,7 +496,11 @@ export function ComposerModelBar() {
           accessibilityLabel={t("chat.changeModel")}
         >
           <Text style={styles.barModelText} numberOfLines={1}>
-            {modes.length > 1 && currentMode ? `${currentMode.name} · ${label}` : label}
+            {[
+              modes.length > 1 && currentMode ? currentMode.name : null,
+              providerCaption,
+              label,
+            ].filter(Boolean).join(" · ")}
           </Text>
           <Text style={styles.barCaret}>▾</Text>
         </TouchableOpacity>
@@ -527,6 +561,10 @@ export function ModelSwitcher() {
     currentEntry?.models.find((candidate) => candidate.id === model)?.label ??
     model ??
     "default";
+  const providerCaption =
+    entries.length > 1 && currentEntry
+      ? currentEntry.label === "Built-in" ? t("connection.builtIn") : currentEntry.label
+      : null;
   const modes = useSessionModes(cwd);
   const currentMode = modes.find((mode) => mode.id === modeId);
   const autoPickedRef = useRef<string | null>(null);
@@ -584,9 +622,11 @@ export function ModelSwitcher() {
         disabled={!provider || !localApiReady}
       >
         <Text style={styles.triggerText} numberOfLines={1}>
-          {modes.length > 1 && currentMode
-            ? `${currentMode.name} · ${currentModelLabel}`
-            : currentModelLabel}
+          {[
+            modes.length > 1 && currentMode ? currentMode.name : null,
+            providerCaption,
+            currentModelLabel,
+          ].filter(Boolean).join(" · ")}
         </Text>
         <Text style={styles.triggerChevron}>▾</Text>
       </TouchableOpacity>
@@ -733,13 +773,17 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     gap: 2,
     marginBottom: THEME.spacing.sm,
   },
+  providerGroupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: THEME.spacing.sm,
+    paddingVertical: THEME.spacing.xs,
+  },
   providerGroupLabel: {
     fontSize: 12,
     fontWeight: "500",
     color: theme.colors.textMuted,
-    paddingHorizontal: THEME.spacing.sm,
-    paddingTop: THEME.spacing.xs,
-    paddingBottom: 2,
   },
   modelRow: {
     flexDirection: "row",
