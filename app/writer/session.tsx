@@ -465,6 +465,13 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       const result = await importFilesToWorkspace(liveFilesCwd, filesFolder);
       if (result.canceled) return;
       setFilesRefreshToken((token) => token + 1);
+      // Importing is a read action: leave the browser and open what arrived,
+      // the same way picking a file in the sheet does.
+      const first = result.paths[0];
+      if (first && await openWorkspaceDocument(liveFilesCwd, first)) {
+        useEditorStore.getState().closeFilesSheet();
+        useEditorStore.getState().showDocumentView();
+      }
       showToast(
         result.imported === 1
           ? t("files.importedOne")

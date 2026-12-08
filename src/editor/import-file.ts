@@ -13,10 +13,10 @@ import {
 export async function importFilesToWorkspace(
   cwd: string,
   folder: string,
-): Promise<{ imported: number; canceled: boolean }> {
+): Promise<{ imported: number; canceled: boolean; paths: string[] }> {
   const picked = await File.pickFileAsync({ multipleFiles: true });
   if (picked.canceled || !picked.result?.length) {
-    return { imported: 0, canceled: true };
+    return { imported: 0, canceled: true, paths: [] };
   }
 
   const base = `${cwd.replace(/\/+$/, "")}/${folder.replace(/^\/+|\/+$/g, "")}`;
@@ -26,6 +26,9 @@ export async function importFilesToWorkspace(
   }
 
   let imported = 0;
+  // Workspace-relative paths, so the caller can open what was just imported.
+  const paths: string[] = [];
+  const relativeFolder = folder.replace(/^\/+|\/+$/g, "");
   for (const file of picked.result) {
     const name = file.name || "imported-file";
     let destination = `${base}/${name}`;
@@ -39,6 +42,8 @@ export async function importFilesToWorkspace(
     }
     await copyAsync({ from: file.uri, to: destination });
     imported += 1;
+    const finalName = destination.slice(base.length + 1);
+    paths.push(relativeFolder ? `${relativeFolder}/${finalName}` : finalName);
   }
-  return { imported, canceled: false };
+  return { imported, canceled: false, paths };
 }
