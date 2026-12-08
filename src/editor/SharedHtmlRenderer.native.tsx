@@ -8,6 +8,13 @@ import { DocumentToc } from "./DocumentToc";
 import { SourceEditor } from "./SourceEditor";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
+import {
+  canExportLongImage,
+  canSaveLongImageToPhotos,
+  renderLongImage,
+  saveLongImageToPhotos,
+  shareLongImage,
+} from "./export-long-image";
 import { InstancePicker } from "../components/InstancePicker";
 import { useWatchOpenFile } from "./use-watch-open-file";
 import { useEditorStore } from "../stores/editor-store";
@@ -102,6 +109,8 @@ export function SharedHtmlRendererNative({
   } | null>(null);
   const [revising, setRevising] = useState(false);
   const [changedCount, setChangedCount] = useState(0);
+  const [exportBusy, setExportBusy] = useState<"save" | "export" | null>(null);
+  const [layoutWidth, setLayoutWidth] = useState(390);
   const isStreaming = useSessionStore((s) => s.isStreaming);
 
   const appearance = useResolvedAppearance();
@@ -338,6 +347,52 @@ export function SharedHtmlRendererNative({
     injectCommand(webviewRef.current, "scrollToHeading", { value: index });
   }, []);
 
+  const handleExportLongImage = useCallback(
+    async (mode: "save" | "export") => {
+      if (exportBusy) return;
+      if (!canExportLongImage) {
+        // Dev-only preview path: the panel is visible before the native client
+        // has been rebuilt, but the renderer it calls is not in the binary yet.
+        showToast(t("editor.exportNeedsRebuild"));
+        return;
+      }
+      setExportBusy(mode);
+      try {
+        // Read the store rather than the memoised shell: asset resolution
+        // writes the inlined <img> data URIs back into `content` without
+        // bumping the version the WebView memo listens to.
+        const exportHtml = buildSharedDocumentHtml(
+          useEditorStore.getState().content,
+          appearance,
+          reader,
+        );
+        // Capture at the pane's own width, so line breaks and code blocks land
+        // where the reader saw them.
+        const result = await renderLongImage(exportHtml, layoutWidth);
+        // Keep the panel open through the spinner; dismiss it once the save
+        // has happened or the share sheet is about to take over the screen.
+        setTocOpen(false);
+        if (mode === "save") {
+          await saveLongImageToPhotos(result);
+          showToast(t("editor.savedToPhotos"));
+        } else {
+          await shareLongImage(result);
+        }
+      } catch {
+        showToast(
+          t(
+            mode === "save"
+              ? "editor.saveLongImageFailed"
+              : "editor.exportLongImageFailed",
+          ),
+        );
+      } finally {
+        setExportBusy(null);
+      }
+    },
+    [appearance, exportBusy, layoutWidth, reader, setTocOpen],
+  );
+
   const applyNativeAssetPatch = useCallback((patch: DocumentAssetPatch) => {
     if (!readyRef.current) {
       pendingNativePatchesRef.current.push(patch);
@@ -398,6 +453,18 @@ export function SharedHtmlRendererNative({
           onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
           onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
+          onSaveLongImage={
+            ((canExportLongImage && canSaveLongImageToPhotos) || __DEV__) &&
+            documentView !== "source"
+              ? () => void handleExportLongImage("save")
+              : undefined
+          }
+          onExportLongImage={
+            (canExportLongImage || __DEV__) && documentView !== "source"
+              ? () => void handleExportLongImage("export")
+              : undefined
+          }
+          busy={exportBusy}
         />
       ) : null}
 
@@ -410,6 +477,10 @@ export function SharedHtmlRendererNative({
               ref={webviewRef}
               key={`${externalContentVersion}-${SHARED_DOCUMENT_SHELL_VERSION}-${appearance}`}
               style={styles.webview}
+              onLayout={(event) => {
+                const next = Math.round(event.nativeEvent.layout.width);
+                if (next > 0 && next !== layoutWidth) setLayoutWidth(next);
+              }}
               originWhitelist={["*"]}
               {...({ tintColor: theme.palette.selectionTint } as { tintColor: import("react-native").ColorValue })}
               source={{ html }}

@@ -5,6 +5,7 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v56.0.0/ before 
 # Local Working Rules
 
 - Ask before any action that spends money, quota, or other people's time: EAS cloud builds (`eas build`), submissions (`eas submit`), GitHub Actions runs, tagging a release, or force-pushing. Diagnose and prepare, then state the reason and wait for approval. Local commands that only read or run on this machine do not need approval.
+- **Dev client builds always go through GitHub Actions, never an EAS cloud build.** Trigger `.github/workflows/ios-dev-client.yml` (`iOS Dev Client`), which runs `eas build --local` on `macos-26` and publishes the IPA to GitHub Pages. It builds the pushed commit, so commit the relevant changes to a branch (or `dev-*` tag) and point the workflow at that ref. Do not offer, start, or fall back to `eas build` in the cloud.
 - Do not run `expo export`, bundler checks, or any verification pass after routine changes. The user verifies on the device; only run one when they explicitly ask or when a change touches native/bundling configuration that could break the build.
 - Routine code changes in this project usually do not need new test files.
 - Routine code changes in this project usually do not need test runs.
