@@ -52,6 +52,22 @@ const PAGE_HTML = `<!DOCTYPE html>
 </head>
 <body>
   <div id="viewer"></div>
+  <script>
+    // Kept apart from the reader: if the reader script fails to parse, this
+    // listener still reports why instead of leaving an empty page.
+    (function () {
+      function post(payload) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+      }
+      window.addEventListener("error", function (event) {
+        post({ type: "error", message: "script: " + (event && event.message ? event.message : "unknown") });
+      });
+      window.addEventListener("unhandledrejection", function (event) {
+        var reason = event && event.reason;
+        post({ type: "error", message: "rejected: " + (reason && reason.message ? reason.message : String(reason)) });
+      });
+    })();
+  </script>
   <script src="./jszip.js"></script>
   <script src="./reader.js"></script>
   <script>
@@ -85,7 +101,7 @@ const PAGE_HTML = `<!DOCTYPE html>
           "body p { margin: 0.55em 0 !important; text-indent: 2em !important; }",
           "body h1, body h2, body h3, body h4, body h5, body h6 { line-height: 1.3 !important; text-indent: 0 !important; }",
           "body img, body svg, body video { max-width: 100% !important; height: auto !important; }",
-        ].join("\n");
+        ].join("\\n");
       }
 
       function injectTypography(contents) {
@@ -157,14 +173,6 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
-      window.addEventListener("error", function (event) {
-        post({ type: "error", message: "script: " + (event && event.message ? event.message : "unknown") });
-      });
-      window.addEventListener("unhandledrejection", function (event) {
-        var reason = event && event.reason;
-        post({ type: "error", message: "rejected: " + (reason && reason.message ? reason.message : String(reason)) });
-      });
-
       window.kelChunk = function (base64) {
         chunks.push(base64);
       };
@@ -230,9 +238,13 @@ const PAGE_HTML = `<!DOCTYPE html>
                 spread: "none",
               });
 
-          rendition.hooks.content.register(function (contents) {
-            injectTypography(contents);
-          });
+          try {
+            rendition.hooks.content.register(function (contents) {
+              injectTypography(contents);
+            });
+          } catch (error) {
+            // The ready-time pass still styles the first chapter.
+          }
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
