@@ -68,6 +68,94 @@ const PAGE_HTML = `<!DOCTYPE html>
       var chunks = [];
       // "paged" turns columns on a tap; "scroll" stacks chapters and scrolls.
       var MODE = __EPUB_MODE__;
+      // Typography overrides, baked in so the first page already has them.
+      var TYPOGRAPHY = __EPUB_TYPOGRAPHY__;
+
+      // Books carry their own leading, justification and size. A reader should
+      // stay invisible, but not at the cost of a wall of double-spaced
+      // justified Chinese text; these rules win with !important.
+      function typographyCss(settings) {
+        var size = Number(settings && settings.fontSize) || 17;
+        var leading = Number(settings && settings.lineHeight) || 1.65;
+        var align = settings && settings.align === "justify" ? "justify" : "left";
+        return [
+          "html, body { font-size: " + size + "px !important; }",
+          "body { text-align: " + align + " !important; }",
+          "body, body div, body p, body li, body dd, body blockquote { line-height: " + leading + " !important; }",
+          "body p { margin: 0.55em 0 !important; text-indent: 2em !important; }",
+          "body h1, body h2, body h3, body h4, body h5, body h6 { line-height: 1.3 !important; text-indent: 0 !important; }",
+          "body img, body svg, body video { max-width: 100% !important; height: auto !important; }",
+        ].join("\n");
+      }
+
+      function injectTypography(contents) {
+        try {
+          var doc = contents && contents.document;
+          if (!doc || !doc.head) return;
+          var style = doc.getElementById("clacko-typography");
+          if (!style) {
+            style = doc.createElement("style");
+            style.id = "clacko-typography";
+            doc.head.appendChild(style);
+          }
+          style.textContent = typographyCss(TYPOGRAPHY);
+        } catch (error) {
+          // A view can be torn down mid-injection.
+        }
+      }
+
+      // The page margin shrinks the host element itself. epub.js measures that
+      // element's box, so an inset keeps the columns in step with the text;
+      // padding would be counted as part of the box and overflow it.
+      function applyViewerMargin() {
+        var viewer = document.getElementById("viewer");
+        if (!viewer) return;
+        var margin = Math.max(0, Number(TYPOGRAPHY && TYPOGRAPHY.margin) || 0);
+        viewer.style.left = margin + "px";
+        viewer.style.right = margin + "px";
+      }
+
+      function viewerSize() {
+        var viewer = document.getElementById("viewer");
+        if (!viewer) return null;
+        var rect = viewer.getBoundingClientRect();
+        return { width: Math.max(80, rect.width), height: Math.max(80, rect.height) };
+      }
+
+      function applyTypography() {
+        if (!rendition) return;
+        try {
+          var list = rendition.getContents();
+          var views = Array.isArray(list) ? list : list ? [list] : [];
+          views.forEach(injectTypography);
+        } catch (error) {
+          // Same as above: the contents list is transient.
+        }
+      }
+
+      window.kelApplyTypography = function (settings) {
+        var next = settings || TYPOGRAPHY;
+        if (JSON.stringify(next) === JSON.stringify(TYPOGRAPHY)) {
+          TYPOGRAPHY = next;
+          applyTypography();
+          return;
+        }
+        TYPOGRAPHY = next;
+        applyTypography();
+        applyViewerMargin();
+        // A new size, leading or margin changes the page count; re-display at
+        // the same spot so the columns and the page number agree again.
+        if (!rendition) return;
+        try {
+          var location = rendition.currentLocation();
+          var cfi = location && location.start && location.start.cfi;
+          var size = viewerSize();
+          if (size && rendition.resize) rendition.resize(size.width, size.height);
+          if (cfi) rendition.display(cfi);
+        } catch (error) {
+          // Keep the current page if the location is not ready yet.
+        }
+      };
 
       window.addEventListener("error", function (event) {
         post({ type: "error", message: "script: " + (event && event.message ? event.message : "unknown") });
@@ -131,6 +219,7 @@ const PAGE_HTML = `<!DOCTYPE html>
       function start(input, resumeCfi) {
         try {
           var book = ePub(input);
+          applyViewerMargin();
           rendition = book.renderTo("viewer", MODE === "paged"
             ? { width: "100%", height: "100%", flow: "paginated", spread: "none" }
             : {
@@ -140,6 +229,10 @@ const PAGE_HTML = `<!DOCTYPE html>
                 manager: "continuous",
                 spread: "none",
               });
+
+          rendition.hooks.content.register(function (contents) {
+            injectTypography(contents);
+          });
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             post({ type: "ready" });
@@ -397,6 +490,7 @@ export function EpubReader() {
   );
 
   const readingMode = usePreferencesStore((state) => state.readingMode);
+  const typography = usePreferencesStore((state) => state.epubTypography);
   // Set when a tap is injected, cleared when the page reports where it landed.
   const tapRef = useRef(0);
   const stallRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -448,7 +542,13 @@ export function EpubReader() {
       await writeAsStringAsync(`${directory}/jszip.js`, await readAsStringAsync(jszip.localUri));
       await writeAsStringAsync(
         `${directory}/index.html`,
-        PAGE_HTML.split("__EPUB_MODE__").join(JSON.stringify(readingMode)),
+        PAGE_HTML
+          .split("__EPUB_MODE__").join(JSON.stringify(readingMode))
+          // Only numbers and a fixed alignment word here, but escape anyway so
+          // the value can never close the inline script.
+          .split("__EPUB_TYPOGRAPHY__").join(
+            JSON.stringify(typography).replace(/</g, "\\u003c"),
+          ),
       );
 
       if (!cancelled) setUri(fileUri(`${directory}/index.html`));
@@ -482,6 +582,15 @@ export function EpubReader() {
       `window.kelApplyTheme(${JSON.stringify(readingTheme)}); true;`,
     );
   }, [readingTheme, ready]);
+
+  // Changing the size, leading, alignment or margins re-injects the override
+  // and lets the reader re-paginate at the current position.
+  useEffect(() => {
+    if (!ready) return;
+    webviewRef.current?.injectJavaScript(
+      `window.kelApplyTypography(${JSON.stringify(typography)}); true;`,
+    );
+  }, [ready, typography]);
 
   const clearSelection = useCallback(() => {
     setSelection(null);

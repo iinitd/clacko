@@ -66,6 +66,29 @@ import type { ThemeName } from "../styles/themes";
 // adding a theme extends this union automatically.
 export type AppearancePreference = "system" | ThemeName;
 export type ReadingMode = "paged" | "scroll";
+export type EpubAlign = "left" | "justify";
+
+/**
+ * Typography the reader applies over an EPUB's own stylesheet. Books ship their
+ * own leading and justification, and a Chinese novel with double spacing and
+ * full justification is hard to read; these knobs are the reader's floor.
+ */
+export interface EpubTypography {
+  /** Body text size, before the book's relative sizes. */
+  fontSize: number;
+  /** Unitless line height. */
+  lineHeight: number;
+  align: EpubAlign;
+  /** Horizontal breathing room on each side, in points. */
+  margin: number;
+}
+
+export const DEFAULT_EPUB_TYPOGRAPHY: EpubTypography = {
+  fontSize: 17,
+  lineHeight: 1.65,
+  align: "left",
+  margin: 20,
+};
 
 export const DEFAULT_COMMENT_PROMPT = `File: {filename}
 
@@ -141,6 +164,8 @@ interface PreferencesStore {
   // How PDFs and EPUBs advance: tap-turned pages, or one continuous scroll.
   readingMode: ReadingMode;
   setReadingMode: (mode: ReadingMode) => void;
+  epubTypography: EpubTypography;
+  setEpubTypography: (patch: Partial<EpubTypography>) => void;
   sidebarTab: "files" | "workspaces";
   setSidebarTab: (tab: "files" | "workspaces") => void;
   collapsedWorkspaceSources: Record<string, boolean>;
@@ -223,6 +248,9 @@ export const usePreferencesStore = create<PreferencesStore>()(
       setAppearance: (appearance) => set({ appearance }),
       readingMode: "scroll",
       setReadingMode: (readingMode) => set({ readingMode }),
+      epubTypography: DEFAULT_EPUB_TYPOGRAPHY,
+      setEpubTypography: (patch) =>
+        set((state) => ({ epubTypography: { ...state.epubTypography, ...patch } })),
       sidebarTab: "files",
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       agentPrompt: DEFAULT_AGENT_PROMPT,

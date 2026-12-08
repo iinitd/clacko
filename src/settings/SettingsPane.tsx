@@ -73,6 +73,9 @@ export function SettingsPane() {
   const readingMode = usePreferencesStore((state) => state.readingMode);
   const setReadingMode = usePreferencesStore((state) => state.setReadingMode);
   const [readingModeOpen, setReadingModeOpen] = useState(false);
+  const epubTypography = usePreferencesStore((state) => state.epubTypography);
+  const setEpubTypography = usePreferencesStore((state) => state.setEpubTypography);
+  const [typographyOpen, setTypographyOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState("");
@@ -414,6 +417,133 @@ export function SettingsPane() {
         ) : null}
       </View>
 
+      <View style={styles.card}>
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
+          onPress={() => {
+            hapticTap("light");
+            setTypographyOpen((open) => !open);
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: typographyOpen }}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="sliders" size={16} color={theme.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.epubTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.epubHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={styles.rowValue}>
+              {`${epubTypography.fontSize} · ${epubTypography.lineHeight} · ${
+                epubTypography.align === "justify"
+                  ? t("settings.epubAlignJustify")
+                  : t("settings.epubAlignLeft")
+              }`}
+            </Text>
+            <Icon name={typographyOpen ? "chevron-up" : "chevron-down"} size={16} color={theme.colors.textMuted} />
+          </View>
+        </PressableRow>
+        {typographyOpen ? (
+          <View style={styles.typographyPanel}>
+            <Text style={styles.typographyLabel}>{t("settings.epubSize")}</Text>
+            <View style={styles.chipRow}>
+              {[15, 17, 19, 21].map((size) => {
+                const active = epubTypography.fontSize === size;
+                return (
+                  <PressableRow
+                    key={size}
+                    style={[styles.chip, active && styles.chipActive]}
+                    haptic="selection"
+                    scale={false}
+                    onPress={() => setEpubTypography({ fontSize: size })}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{size}</Text>
+                  </PressableRow>
+                );
+              })}
+            </View>
+
+            <Text style={styles.typographyLabel}>{t("settings.epubLeading")}</Text>
+            <View style={styles.chipRow}>
+              {([
+                [1.45, t("settings.epubLeadingCompact")],
+                [1.65, t("settings.epubLeadingNormal")],
+                [1.85, t("settings.epubLeadingLoose")],
+              ] as const).map(([value, label]) => {
+                const active = epubTypography.lineHeight === value;
+                return (
+                  <PressableRow
+                    key={value}
+                    style={[styles.chip, active && styles.chipActive]}
+                    haptic="selection"
+                    scale={false}
+                    onPress={() => setEpubTypography({ lineHeight: value })}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+                  </PressableRow>
+                );
+              })}
+            </View>
+
+            <Text style={styles.typographyLabel}>{t("settings.epubAlign")}</Text>
+            <View style={styles.chipRow}>
+              {([
+                ["left", t("settings.epubAlignLeft")],
+                ["justify", t("settings.epubAlignJustify")],
+              ] as const).map(([value, label]) => {
+                const active = epubTypography.align === value;
+                return (
+                  <PressableRow
+                    key={value}
+                    style={[styles.chip, active && styles.chipActive]}
+                    haptic="selection"
+                    scale={false}
+                    onPress={() => setEpubTypography({ align: value })}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+                  </PressableRow>
+                );
+              })}
+            </View>
+
+            <Text style={styles.typographyLabel}>{t("settings.epubMargin")}</Text>
+            <View style={styles.chipRow}>
+              {([
+                [12, t("settings.epubMarginNarrow")],
+                [20, t("settings.epubMarginNormal")],
+                [28, t("settings.epubMarginWide")],
+              ] as const).map(([value, label]) => {
+                const active = epubTypography.margin === value;
+                return (
+                  <PressableRow
+                    key={value}
+                    style={[styles.chip, active && styles.chipActive]}
+                    haptic="selection"
+                    scale={false}
+                    onPress={() => setEpubTypography({ margin: value })}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+                  </PressableRow>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+      </View>
+
       <Text style={styles.sectionLabel}>{t("settings.language")}</Text>
       <View style={styles.card}>
         <PressableRow
@@ -693,6 +823,41 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     padding: THEME.spacing.lg,
     gap: THEME.spacing.sm,
     paddingBottom: THEME.spacing.xxl,
+  },
+  typographyPanel: {
+    gap: THEME.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.border,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.md,
+  },
+  typographyLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: theme.colors.textMuted,
+  },
+  chipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+  },
+  chipActive: {
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  chipText: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
+  },
+  chipTextActive: {
+    color: theme.colors.text,
+    fontWeight: "600",
   },
   dropdown: {
     marginBottom: THEME.spacing.xs,
