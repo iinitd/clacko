@@ -30,9 +30,37 @@ import { planSlices, type ExportMetrics } from "../editor/export-slices";
 
 type Mode = "long" | "split";
 
-// Target content height per slice in points. The printer cuts at a block
-// boundary at or after this, so slices can be taller but never split a line.
-const SLICE_CONTENT_HEIGHT = 460;
+// A slice should fill the card's content window exactly: the print is `width`
+// CSS points wide, so the height that matches the window's aspect is the most
+// text the card can hold at full size. Measured per document rather than fixed,
+// because the same card is printed from different pane widths.
+const CARD_CONTENT_WIDTH =
+  SPLIT_CARD_STYLE.width - SPLIT_CARD_STYLE.contentInset * 2;
+const CARD_CONTENT_HEIGHT =
+  SPLIT_CARD_STYLE.height -
+  SPLIT_CARD_STYLE.contentInset * 2 -
+  DEFAULT_BANNER.height;
+
+// How long the native share call may stay unanswered. Presenting a second
+// modal too early makes UIKit drop the request without calling back, and this
+// is what keeps that from leaving the sheet stuck behind a spinner.
+const SHARE_DEADLINE_MS = 4000;
+
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Export timed out.")), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export function ExportSheet({
   visible,
@@ -88,6 +116,11 @@ export function ExportSheet({
     setSlices(null);
     setLongImage(null);
     setError(null);
+    // An action must not stay latched across a close. The mode switch and both
+    // buttons read these; a share promise that never settles used to leave the
+    // whole sheet dead the next time it opened.
+    setBusy(null);
+    setLoading(false);
   }, [visible]);
 
   useEffect(() => {
@@ -135,7 +168,11 @@ export function ExportSheet({
       if (!metrics || metrics.height < 1) {
         throw new Error("No document metrics");
       }
-      const ranges = planSlices(metrics, SLICE_CONTENT_HEIGHT);
+      const target = Math.max(
+        200,
+        Math.round(width * (CARD_CONTENT_HEIGHT / CARD_CONTENT_WIDTH)),
+      );
+      const ranges = planSlices(metrics, target);
       return renderSplitImages(html, width, ranges, settleMs, cardStyle);
     })()
       .then((result) => {
@@ -180,11 +217,14 @@ export function ExportSheet({
     if (!canAct) return;
     setBusy("export");
     try {
-      // The sheet is a native modal; let it dismiss before the share sheet is
-      // presented, otherwise iOS refuses the second presentation.
+      // The sheet is a native modal, and UIKit refuses a second presentation
+      // while one is still on screen: it reports that by never calling the
+      // completion, so the promise would hang. The sheet's own exit runs 200ms
+      // and the modal is released right after it, so wait past that, then give
+      // the native call a deadline so a refused presentation cannot latch.
       onClose();
-      await new Promise((resolve) => setTimeout(resolve, 260));
-      await shareLongImages(results);
+      await new Promise((resolve) => setTimeout(resolve, 520));
+      await withDeadline(shareLongImages(results), SHARE_DEADLINE_MS);
     } catch {
       showToast(t("editor.exportLongImageFailed"));
     } finally {

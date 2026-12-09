@@ -80,29 +80,35 @@ export interface ExportLongStyle {
 export const DEFAULT_BANNER: ExportBannerStyle = {
   enabled: true,
   text: "Crafted with Clacko",
-  height: 48,
+  // Kept low on purpose: every point of banner is a point of text the card
+  // cannot show.
+  height: 32,
   background: "#FFFFFF",
   color: "#17171B",
-  fontSize: 13,
+  fontSize: 10,
   fontWeight: "medium",
   align: "right",
-  paddingHorizontal: 20,
+  paddingHorizontal: 16,
   letterSpacing: 0.2,
 };
 
 /**
- * 360 × 480 points at 3x is 1080 × 1440. Presets can replace any of these
+ * 414 × 553.33 points at 3x is exactly 1242 × 1660. The card is a little wider
+ * than a phone page, so a phone-width document prints at 1:1 and the text keeps
+ * its own size instead of being shrunk to fit. Presets can replace any of these
  * numbers from JS without touching the native method signature.
  */
 export const SPLIT_CARD_STYLE: ExportCardStyle = {
-  width: 360,
-  height: 480,
+  width: 414,
+  height: 1660 / 3,
   scale: 3,
   background: "#FFFFFF",
-  contentInset: 16,
+  // The frame sits close to the edge and the text starts soon after it, so the
+  // card spends its area on the document rather than on trim.
+  contentInset: 12,
   radius: 0,
   contentFit: "contain",
-  borders: [{ inset: 16, color: "#DBDBE0", width: 1, radius: 0 }],
+  borders: [{ inset: 8, color: "#DBDBE0", width: 1, radius: 0 }],
   banner: DEFAULT_BANNER,
 };
 

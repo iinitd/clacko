@@ -171,7 +171,11 @@ public class ClackoCaptureModule: Module {
     let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
       ?? scenes.first?.windows.first
     var top = window?.rootViewController
-    while let presented = top?.presentedViewController {
+    // A controller that is on its way out cannot present anything, and UIKit
+    // answers that by never calling the completion handler — which left the
+    // export promise pending forever. Hand the sheet to the controller
+    // underneath instead.
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed {
       top = presented
     }
     return top
