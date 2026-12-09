@@ -30,7 +30,7 @@ type Mode = "long" | "split";
 
 // Target content height per slice in points. The printer cuts at a block
 // boundary at or after this, so slices can be taller but never split a line.
-const SLICE_CONTENT_HEIGHT = 1_200;
+const SLICE_CONTENT_HEIGHT = 460;
 
 export function ExportSheet({
   visible,

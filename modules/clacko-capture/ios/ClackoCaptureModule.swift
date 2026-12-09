@@ -45,7 +45,10 @@ public class ClackoCaptureModule: Module {
           frameBackgroundColor: .white,
           bannerHeight: CGFloat(max(20, bannerHeight)),
           bannerFontSize: CGFloat(max(8, bannerFontSize)),
-          borderColor: .clear
+          borderColor: .clear,
+          cardWidth: 360,
+          cardHeight: 480,
+          cardScale: 3
         ) { result in
           self.capturer = nil
           switch result {
@@ -74,6 +77,9 @@ public class ClackoCaptureModule: Module {
         bannerHeight: Double,
         bannerFontSize: Double,
         borderColor: String,
+        cardWidth: Double,
+        cardHeight: Double,
+        cardScale: Double,
         promise: Promise
       ) in
       DispatchQueue.main.async {
@@ -96,7 +102,10 @@ public class ClackoCaptureModule: Module {
           frameBackgroundColor: UIColor(clackoHex: frameBackgroundColor),
           bannerHeight: CGFloat(max(20, bannerHeight)),
           bannerFontSize: CGFloat(max(8, bannerFontSize)),
-          borderColor: UIColor(clackoHex: borderColor)
+          borderColor: UIColor(clackoHex: borderColor),
+          cardWidth: CGFloat(max(120, cardWidth)),
+          cardHeight: CGFloat(max(120, cardHeight)),
+          cardScale: CGFloat(max(1, cardScale))
         ) { result in
           self.capturer = nil
           switch result {
@@ -232,6 +241,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   private let bannerHeight: CGFloat
   private let bannerFontSize: CGFloat
   private let borderColor: UIColor
+  private let cardWidth: CGFloat
+  private let cardHeight: CGFloat
+  private let cardScale: CGFloat
   private let completion: (Result<CaptureOutput, Error>) -> Void
 
   private var webView: WKWebView?
@@ -251,6 +263,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     bannerHeight: CGFloat,
     bannerFontSize: CGFloat,
     borderColor: UIColor,
+    cardWidth: CGFloat,
+    cardHeight: CGFloat,
+    cardScale: CGFloat,
     completion: @escaping (Result<CaptureOutput, Error>) -> Void
   ) {
     self.html = html
@@ -265,6 +280,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     self.bannerHeight = bannerHeight
     self.bannerFontSize = bannerFontSize
     self.borderColor = borderColor
+    self.cardWidth = cardWidth
+    self.cardHeight = cardHeight
+    self.cardScale = cardScale
     self.completion = completion
   }
 
@@ -558,36 +576,42 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     guard firstBox.width > 0 else {
       throw LongImageError.pdfFailed("empty page")
     }
-    let scaleX = width / firstBox.width
-    let pageHeights = pages.map { $0.bounds(for: .mediaBox).height * scaleX }
-    let contentHeight = pageHeights.reduce(0, +)
-    let outputWidth = width + frameInset * 2
-    let totalHeight = frameInset + contentHeight + bannerHeight
-
-    let renderScale = min(UIScreen.main.scale, maxPixelHeight / totalHeight)
-    guard renderScale >= 1.5 else {
-      throw LongImageError.tooTall
+    let contentWidth = cardWidth - frameInset * 2
+    let contentHeight = cardHeight - frameInset * 2 - bannerHeight
+    guard contentWidth > 0, contentHeight > 0 else {
+      throw LongImageError.pdfFailed("card is too small")
     }
 
+    // Fit the printed range into the card's content window. A short range stays
+    // at the top; a tall one is scaled down until it fits both dimensions.
+    let pageHeights = pages.map { $0.bounds(for: .mediaBox).height }
+    let sourceHeight = pageHeights.reduce(0, +)
+    guard sourceHeight > 0 else {
+      throw LongImageError.pdfFailed("empty page")
+    }
+    let fitScale = min(contentWidth / firstBox.width, contentHeight / sourceHeight)
+    let drawnWidth = firstBox.width * fitScale
+    let drawnX = frameInset + (contentWidth - drawnWidth) / 2
+
     let format = UIGraphicsImageRendererFormat.default()
-    format.scale = renderScale
+    format.scale = cardScale
     format.opaque = true
     let renderer = UIGraphicsImageRenderer(
-      size: CGSize(width: outputWidth, height: totalHeight),
+      size: CGSize(width: cardWidth, height: cardHeight),
       format: format
     )
 
     let composed = renderer.image { context in
       let cg = context.cgContext
       frameBackgroundColor.setFill()
-      context.fill(CGRect(x: 0, y: 0, width: outputWidth, height: totalHeight))
+      context.fill(CGRect(x: 0, y: 0, width: cardWidth, height: cardHeight))
 
       var y: CGFloat = frameInset
       for (index, page) in pages.enumerated() {
-        let pageHeight = pageHeights[index]
+        let pageHeight = pageHeights[index] * fitScale
         cg.saveGState()
-        cg.translateBy(x: frameInset, y: y + pageHeight)
-        cg.scaleBy(x: scaleX, y: -scaleX)
+        cg.translateBy(x: drawnX, y: y + pageHeight)
+        cg.scaleBy(x: fitScale, y: -fitScale)
         page.draw(with: .mediaBox, to: cg)
         cg.restoreGState()
         y += pageHeight
@@ -602,7 +626,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
           CGRect(
             x: frameInset,
             y: frameInset,
-            width: width,
+            width: contentWidth,
             height: contentHeight
           )
         )
@@ -610,8 +634,8 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
       Self.drawBanner(
         context: context,
-        width: outputWidth,
-        top: frameInset + contentHeight,
+        width: cardWidth,
+        top: frameInset + contentHeight + frameInset,
         height: bannerHeight,
         fontSize: bannerFontSize,
         text: bannerText

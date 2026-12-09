@@ -27,6 +27,9 @@ interface ClackoCaptureNativeModule {
     bannerHeight: number,
     bannerFontSize: number,
     borderColor: string,
+    cardWidth: number,
+    cardHeight: number,
+    cardScale: number,
   ): Promise<LongImageResult[]>;
   saveImagesToPhotoLibrary?(uris: string[]): Promise<void>;
   shareImages?(uris: string[]): Promise<void>;
@@ -63,6 +66,10 @@ export interface LongImageStyle {
   frameInset: number;
   frameBackgroundColor: string;
   borderColor: string;
+  /** Card size in points; split output is cardWidth × cardHeight × cardScale. */
+  cardWidth: number;
+  cardHeight: number;
+  cardScale: number;
 }
 
 /**
@@ -75,6 +82,10 @@ export const LONG_IMAGE_STYLE: LongImageStyle = {
   frameInset: 16,
   frameBackgroundColor: "#FFFFFF",
   borderColor: "#DBDBE0",
+  // 360 × 480 points at 3x is the requested 1080 × 1440 vertical card.
+  cardWidth: 360,
+  cardHeight: 480,
+  cardScale: 3,
 };
 
 export async function renderLongImage(
@@ -117,6 +128,9 @@ export async function renderSplitImages(
     style.bannerHeight,
     style.bannerFontSize,
     style.borderColor,
+    style.cardWidth,
+    style.cardHeight,
+    style.cardScale,
   );
 }
 
