@@ -4,10 +4,7 @@ import { Pressable, View, Text, TouchableOpacity, StyleSheet, ScrollView } from 
 import type { DocumentHeading } from "./file-content";
 import { Icon } from "../components/Icon";
 import { hapticTap } from "../components/PressableRow";
-import {
-  LongImageActions,
-  type LongImageBusy,
-} from "../components/LongImageActions";
+import { ExportAction } from "../components/ExportAction";
 import { THEME } from "../styles/theme";
 import { useEditorStore } from "../stores/editor-store";
 import { fileContentToHtml } from "./file-content";
@@ -28,9 +25,7 @@ export function DocumentToc({
   onToggle,
   onSelect,
   onOpenFiles,
-  onSaveLongImage,
-  onExportLongImage,
-  busy = null,
+  onExport,
 }: {
   title: string;
   headings: DocumentHeading[];
@@ -44,10 +39,8 @@ export function DocumentToc({
    * into a details button. Omitted for renderers that cannot produce a long
    * image (EPUB, PDF, image), which keeps their title bar exactly as before.
    */
-  onSaveLongImage?: () => void;
-  onExportLongImage?: () => void;
-  /** Which pill is currently rendering; the other pill is disabled meanwhile. */
-  busy?: LongImageBusy;
+  /** Opens the export sheet. Omitted where the renderer cannot export. */
+  onExport?: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -103,7 +96,7 @@ export function DocumentToc({
   // A document panel always has the export action for Markdown/code. For
   // renderers that only ever had an outline (EPUB, image, PDF), keep the old
   // trigger and the old outline-only panel untouched.
-  const hasActions = Boolean(onExportLongImage);
+  const hasActions = Boolean(onExport);
 
   return (
     <View style={styles.wrap}>
@@ -224,12 +217,9 @@ export function DocumentToc({
           {hasActions ? (
             <>
               <View style={styles.panelDivider} />
-              <LongImageActions
-                onSave={onSaveLongImage}
-                onExport={onExportLongImage}
-                busy={busy}
-                style={styles.exportRow}
-              />
+              <View style={styles.exportRow}>
+                <ExportAction onPress={() => onExport?.()} />
+              </View>
             </>
           ) : null}
         </View>
@@ -325,6 +315,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.borderSoft,
   },
   exportRow: {
+    alignItems: "flex-end",
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.sm,
     paddingBottom: THEME.spacing.xs,

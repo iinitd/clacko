@@ -2,10 +2,9 @@ import { requireOptionalNativeModule } from "expo-modules-core";
 import { Share } from "react-native";
 
 /**
- * Turns the document's rendered HTML into one long PNG on the native side.
- *
- * The module is optional so a JS bundle still boots on a native client that
- * has not been rebuilt with it yet; the export entry is hidden in that case.
+ * Native rendering for preview exports. The module is optional so a JS bundle
+ * still boots on a native client that has not been rebuilt with it yet; the
+ * export entry is hidden or shows a rebuild hint in that case.
  */
 interface ClackoCaptureNativeModule {
   captureLongImage?(
@@ -14,7 +13,9 @@ interface ClackoCaptureNativeModule {
     bannerText: string,
     settleMs: number,
   ): Promise<LongImageResult>;
-  saveToPhotoLibrary?(uri: string): Promise<void>;
+  sliceLongImage?(uri: string, maxSliceHeight: number): Promise<LongImageResult[]>;
+  saveImagesToPhotoLibrary?(uris: string[]): Promise<void>;
+  shareImages?(uris: string[]): Promise<void>;
 }
 
 export interface LongImageResult {
@@ -30,8 +31,14 @@ const nativeModule = requireOptionalNativeModule<ClackoCaptureNativeModule>(
 /** The native renderer is present in this build. */
 export const canExportLongImage = Boolean(nativeModule?.captureLongImage);
 
-/** The same module also owns the add-only photo-library write. */
-export const canSaveLongImageToPhotos = Boolean(nativeModule?.saveToPhotoLibrary);
+/** The module can cut the rendered long image into chat-friendly slices. */
+export const canSliceLongImage = Boolean(nativeModule?.sliceLongImage);
+
+/** The module owns the add-only photo-library write. */
+export const canSaveLongImages = Boolean(nativeModule?.saveImagesToPhotoLibrary);
+
+/** The module can present a multi-file share sheet. */
+export const canShareLongImages = Boolean(nativeModule?.shareImages);
 
 /** The banner text is part of the exported artifact, not a translated label. */
 export const LONG_IMAGE_BANNER = "Craft with Clacko";
@@ -52,17 +59,40 @@ export async function renderLongImage(
   );
 }
 
-/** Hand the PNG to the system share sheet so the reader can save or send it. */
-export async function shareLongImage(result: LongImageResult): Promise<void> {
-  await Share.share({ url: result.uri });
+export async function sliceLongImage(
+  result: LongImageResult,
+  maxSliceHeight = 4000,
+): Promise<LongImageResult[]> {
+  if (!nativeModule?.sliceLongImage) {
+    throw new Error("Slicing is not available in this build.");
+  }
+  return nativeModule.sliceLongImage(result.uri, maxSliceHeight);
 }
 
-/** Write the PNG straight into the photo library (add-only permission). */
-export async function saveLongImageToPhotos(
-  result: LongImageResult,
+/** Write one or more PNGs straight into the photo library. */
+export async function saveLongImages(
+  results: LongImageResult[],
 ): Promise<void> {
-  if (!nativeModule?.saveToPhotoLibrary) {
+  if (results.length === 0) return;
+  if (!nativeModule?.saveImagesToPhotoLibrary) {
     throw new Error("Saving to Photos is not available in this build.");
   }
-  await nativeModule.saveToPhotoLibrary(result.uri);
+  await nativeModule.saveImagesToPhotoLibrary(results.map((item) => item.uri));
+}
+
+/** Hand the PNGs to the system share sheet. */
+export async function shareLongImages(
+  results: LongImageResult[],
+): Promise<void> {
+  if (results.length === 0) return;
+  if (nativeModule?.shareImages) {
+    await nativeModule.shareImages(results.map((item) => item.uri));
+    return;
+  }
+  // Older/partial native builds can still share a single file through RN.
+  if (results.length === 1) {
+    await Share.share({ url: results[0]!.uri });
+    return;
+  }
+  throw new Error("Sharing multiple images is not available in this build.");
 }

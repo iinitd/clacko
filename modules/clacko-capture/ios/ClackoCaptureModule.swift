@@ -1,7 +1,9 @@
 import ExpoModulesCore
+import ImageIO
 import PDFKit
 import Photos
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 /**
@@ -57,12 +59,11 @@ public class ClackoCaptureModule: Module {
       }
     }
 
-    AsyncFunction("saveToPhotoLibrary") { (uri: String, promise: Promise) in
-      guard
-        let url = URL(string: uri),
-        url.isFileURL,
-        FileManager.default.fileExists(atPath: url.path)
-      else {
+    AsyncFunction("saveImagesToPhotoLibrary") { (uris: [String], promise: Promise) in
+      let urls = uris.compactMap { URL(string: $0) }.filter {
+        $0.isFileURL && FileManager.default.fileExists(atPath: $0.path)
+      }
+      guard !urls.isEmpty, urls.count == uris.count else {
         promise.reject("E_PHOTO_SAVE", "The exported image file is missing.")
         return
       }
@@ -75,16 +76,106 @@ public class ClackoCaptureModule: Module {
           return
         }
         PHPhotoLibrary.shared().performChanges {
-          PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)
+          for url in urls {
+            PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)
+          }
         } completionHandler: { success, error in
           if let error {
             promise.reject("E_PHOTO_SAVE", error.localizedDescription)
           } else if success {
             promise.resolve(nil)
           } else {
-            promise.reject("E_PHOTO_SAVE", "The image could not be saved.")
+            promise.reject("E_PHOTO_SAVE", "The images could not be saved.")
           }
         }
+      }
+    }
+
+    AsyncFunction("shareImages") { (uris: [String], promise: Promise) in
+      let urls = uris.compactMap { URL(string: $0) }.filter {
+        $0.isFileURL && FileManager.default.fileExists(atPath: $0.path)
+      }
+      guard !urls.isEmpty else {
+        promise.reject("E_SHARE", "The exported image file is missing.")
+        return
+      }
+      DispatchQueue.main.async {
+        guard let presenter = Self.topViewController() else {
+          promise.reject("E_SHARE", "No view controller is available to present the share sheet.")
+          return
+        }
+        let activity = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+          popover.sourceView = presenter.view
+          popover.sourceRect = CGRect(
+            x: presenter.view.bounds.midX,
+            y: presenter.view.bounds.maxY - 1,
+            width: 1,
+            height: 1
+          )
+          popover.permittedArrowDirections = []
+        }
+        presenter.present(activity, animated: true) {
+          promise.resolve(nil)
+        }
+      }
+    }
+
+    AsyncFunction("sliceLongImage") {
+      (uri: String, maxSliceHeight: Double, promise: Promise) in
+      guard
+        let url = URL(string: uri),
+        url.isFileURL,
+        let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+      else {
+        promise.reject("E_SLICE", "The exported image could not be read.")
+        return
+      }
+
+      let width = image.width
+      let height = image.height
+      let sliceHeight = max(1, Int(maxSliceHeight.rounded()))
+
+      DispatchQueue.global(qos: .userInitiated).async {
+        var results: [[String: Any]] = []
+        var offset = 0
+        var index = 0
+        while offset < height {
+          let slice = min(sliceHeight, height - offset)
+          guard let cropped = image.cropping(
+            to: CGRect(x: 0, y: offset, width: width, height: slice)
+          ) else {
+            promise.reject("E_SLICE", "Could not slice the image.")
+            return
+          }
+          let output = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clacko-slice-\(index)-\(UUID().uuidString).png")
+          guard
+            let destination = CGImageDestinationCreateWithURL(
+              output as CFURL,
+              UTType.png.identifier as CFString,
+              1,
+              nil
+            )
+          else {
+            promise.reject("E_SLICE", "Could not create a slice file.")
+            return
+          }
+          CGImageDestinationAddImage(destination, cropped, nil)
+          guard CGImageDestinationFinalize(destination) else {
+            promise.reject("E_SLICE", "Could not write a slice file.")
+            return
+          }
+          results.append([
+            "uri": output.absoluteString,
+            "width": width,
+            "height": slice,
+          ])
+          offset += slice
+          index += 1
+        }
+        promise.resolve(results)
       }
     }
 
@@ -94,6 +185,17 @@ public class ClackoCaptureModule: Module {
         self.capturer = nil
       }
     }
+  }
+
+  private static func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
+      ?? scenes.first?.windows.first
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
   }
 }
 

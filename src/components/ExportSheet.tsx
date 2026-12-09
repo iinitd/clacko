@@ -1,0 +1,426 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { HalfSheet } from "./HalfSheet";
+import { PressableRow } from "./PressableRow";
+import { RingSpinner } from "./RingSpinner";
+import { showToast } from "./Toast";
+import { useI18n } from "../i18n";
+import { THEME } from "../styles/theme";
+import { useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
+import {
+  canExportLongImage,
+  canSliceLongImage,
+  renderLongImage,
+  saveLongImages,
+  shareLongImages,
+  sliceLongImage,
+  type LongImageResult,
+} from "../editor/export-long-image";
+
+type Mode = "long" | "split";
+
+// A 1170 px wide slice at 4,000 px tall stays comfortably below chat-app image
+// limits while keeping text readable.
+const SLICE_HEIGHT = 4_000;
+
+export function ExportSheet({
+  visible,
+  onClose,
+  html,
+  width,
+  settleMs = 300,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  html: string | null;
+  width: number;
+  settleMs?: number;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
+  const { width: screenWidth } = useWindowDimensions();
+  const previewWidth = Math.max(
+    1,
+    screenWidth - THEME.spacing.lg * 2 - THEME.spacing.sm * 2,
+  );
+  const [mode, setMode] = useState<Mode>("long");
+  const [longImage, setLongImage] = useState<LongImageResult | null>(null);
+  const [slices, setSlices] = useState<LongImageResult[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"save" | "export" | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setMode("long");
+    setSlices(null);
+    setLongImage(null);
+    setError(null);
+    if (!html) {
+      setError(t("editor.exportPreviewFailed"));
+      return;
+    }
+    if (!canExportLongImage) {
+      setError(t("editor.exportNeedsRebuild"));
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    void renderLongImage(html, width, settleMs)
+      .then((result) => {
+        if (!cancelled) setLongImage(result);
+      })
+      .catch(() => {
+        if (!cancelled) setError(t("editor.exportPreviewFailed"));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [html, settleMs, t, visible, width]);
+
+  useEffect(() => {
+    if (!visible || mode !== "split" || slices || !longImage) return;
+    if (!canSliceLongImage) {
+      setError(t("editor.exportNeedsRebuild"));
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void sliceLongImage(longImage, SLICE_HEIGHT)
+      .then((result) => {
+        if (!cancelled) setSlices(result);
+      })
+      .catch(() => {
+        if (!cancelled) setError(t("editor.exportPreviewFailed"));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [longImage, mode, slices, t, visible]);
+
+  const results = useMemo<LongImageResult[]>(
+    () => (mode === "split" ? slices ?? [] : longImage ? [longImage] : []),
+    [longImage, mode, slices],
+  );
+  const canAct = results.length > 0 && !loading && !busy && !error;
+
+  const save = async () => {
+    if (!canAct) return;
+    setBusy("save");
+    try {
+      await saveLongImages(results);
+      showToast(
+        results.length === 1
+          ? t("editor.savedToPhotos")
+          : t("editor.savedImagesToPhotos", { count: results.length }),
+      );
+      onClose();
+    } catch {
+      showToast(t("editor.saveLongImageFailed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const share = async () => {
+    if (!canAct) return;
+    setBusy("export");
+    try {
+      // The sheet is a native modal; let it dismiss before the share sheet is
+      // presented, otherwise iOS refuses the second presentation.
+      onClose();
+      await new Promise((resolve) => setTimeout(resolve, 260));
+      await shareLongImages(results);
+    } catch {
+      showToast(t("editor.exportLongImageFailed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <HalfSheet
+      visible={visible}
+      title={t("editor.export")}
+      onClose={onClose}
+      heightRatio={0.9}
+      scrollable={false}
+    >
+      <View style={styles.content}>
+        <View style={styles.preview}>
+          {loading ? (
+            <View style={styles.center}>
+              <RingSpinner size={18} tone="muted" />
+              <Text style={styles.centerText}>
+                {mode === "split"
+                  ? t("editor.exportSlicing")
+                  : t("editor.exportRendering")}
+              </Text>
+            </View>
+          ) : error ? (
+            <View style={styles.center}>
+              <Text style={styles.centerText}>{error}</Text>
+            </View>
+          ) : mode === "long" && longImage ? (
+            <ScrollView
+              style={styles.previewScroll}
+              contentContainerStyle={styles.previewContent}
+            >
+              <Image
+                source={{ uri: longImage.uri }}
+                style={[
+                  styles.image,
+                  {
+                    width: previewWidth,
+                    height: previewWidth * (longImage.height / longImage.width),
+                  },
+                ]}
+                resizeMode="contain"
+              />
+            </ScrollView>
+          ) : slices && slices.length > 0 ? (
+            <ScrollView
+              style={styles.previewScroll}
+              contentContainerStyle={styles.previewContent}
+            >
+              {slices.map((slice, index) => (
+                <View key={slice.uri} style={styles.slice}>
+                  <Text style={styles.sliceLabel}>
+                    {index + 1} / {slices.length}
+                  </Text>
+                  <Image
+                    source={{ uri: slice.uri }}
+                    style={[
+                      styles.image,
+                      {
+                        width: previewWidth,
+                        height: previewWidth * (slice.height / slice.width),
+                      },
+                    ]}
+                    resizeMode="contain"
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+
+        <View style={styles.modeRow}>
+          <Text style={styles.modeLabel}>{t("editor.exportMode")}</Text>
+          <View style={styles.segments}>
+            <PressableRow
+              style={[styles.segment, mode === "long" && styles.segmentActive]}
+              pressedStyle={styles.segmentPressed}
+              scale={false}
+              haptic="selection"
+              disabled={loading || busy !== null}
+              accessibilityRole="button"
+              accessibilityState={{ selected: mode === "long" }}
+              onPress={() => {
+                setMode("long");
+                setError(null);
+              }}
+            >
+              <Text
+                style={[
+                  styles.segmentText,
+                  mode === "long" && styles.segmentTextActive,
+                ]}
+              >
+                {t("editor.exportModeLong")}
+              </Text>
+            </PressableRow>
+            {canSliceLongImage || __DEV__ ? (
+              <PressableRow
+                style={[styles.segment, mode === "split" && styles.segmentActive]}
+                pressedStyle={styles.segmentPressed}
+                scale={false}
+                haptic="selection"
+                disabled={loading || busy !== null}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mode === "split" }}
+                onPress={() => setMode("split")}
+              >
+                <Text
+                  style={[
+                    styles.segmentText,
+                    mode === "split" && styles.segmentTextActive,
+                  ]}
+                >
+                  {t("editor.exportModeSplit")}
+                </Text>
+              </PressableRow>
+            ) : null}
+          </View>
+        </View>
+
+        <View style={styles.footer}>
+          <PressableRow
+            style={[styles.button, styles.secondaryButton, !canAct && styles.buttonDisabled]}
+            pressedStyle={styles.buttonPressed}
+            scale={false}
+            haptic="light"
+            disabled={!canAct}
+            accessibilityRole="button"
+            accessibilityLabel={t("editor.saveLongImageToPhotos")}
+            onPress={() => void save()}
+          >
+            <Text style={styles.secondaryText}>Save</Text>
+          </PressableRow>
+          <PressableRow
+            style={[styles.button, styles.primaryButton, !canAct && styles.buttonDisabled]}
+            pressedStyle={styles.primaryPressed}
+            scale={false}
+            haptic="light"
+            disabled={!canAct}
+            accessibilityRole="button"
+            accessibilityLabel={t("editor.exportLongImage")}
+            onPress={() => void share()}
+          >
+            <Text style={styles.primaryText}>Export</Text>
+          </PressableRow>
+        </View>
+      </View>
+    </HalfSheet>
+  );
+}
+
+const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
+  content: {
+    flex: 1,
+    minHeight: 0,
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
+  },
+  preview: {
+    flex: 1,
+    minHeight: 0,
+    overflow: "hidden",
+    borderRadius: THEME.radii.lg,
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  previewScroll: {
+    flex: 1,
+  },
+  previewContent: {
+    padding: THEME.spacing.sm,
+    gap: THEME.spacing.sm,
+  },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: THEME.spacing.sm,
+    padding: THEME.spacing.lg,
+  },
+  centerText: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    color: theme.colors.textMuted,
+  },
+  image: {
+    borderRadius: THEME.radii.md,
+    backgroundColor: "#ffffff",
+  },
+  slice: {
+    gap: 6,
+  },
+  sliceLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+    color: theme.colors.textMuted,
+  },
+  modeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: THEME.spacing.md,
+    paddingHorizontal: 2,
+  },
+  modeLabel: {
+    fontSize: 13,
+    color: theme.colors.textMuted,
+  },
+  segments: {
+    flexDirection: "row",
+    gap: 4,
+    padding: 3,
+    borderRadius: 999,
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  segment: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  segmentActive: {
+    backgroundColor: theme.colors.surface,
+  },
+  segmentPressed: {
+    opacity: 0.7,
+  },
+  segmentText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: theme.colors.textMuted,
+  },
+  segmentTextActive: {
+    color: theme.colors.text,
+  },
+  footer: {
+    flexDirection: "row",
+    gap: THEME.spacing.sm,
+    marginTop: THEME.spacing.md,
+    paddingBottom: THEME.spacing.sm,
+  },
+  button: {
+    flex: 1,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 999,
+  },
+  secondaryButton: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  primaryButton: {
+    backgroundColor: theme.colors.primary,
+  },
+  secondaryText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.colors.text,
+  },
+  primaryText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.colors.onPrimary,
+  },
+  buttonPressed: {
+    backgroundColor: theme.colors.pressed,
+  },
+  primaryPressed: {
+    opacity: 0.85,
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
+});

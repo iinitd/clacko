@@ -7,21 +7,15 @@ import { buildWebPreviewHtml } from "./html";
 import { THEME } from "../styles/theme";
 import { DocumentCommentBar } from "../editor/DocumentCommentBar";
 import { Icon } from "../components/Icon";
-import { LongImageActions } from "../components/LongImageActions";
-import { showToast } from "../components/Toast";
+import { ExportAction } from "../components/ExportAction";
+import { ExportSheet } from "../components/ExportSheet";
 import { useEditorStore } from "../stores/editor-store";
 import { sendPreviewComment } from "./preview-comment";
 import type { WebPreviewProps } from "./WebPreview";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFilesStore } from "../stores/files-store";
 import { createPreviewStateScope, readPreviewState, writePreviewState } from "./preview-state";
-import {
-  canExportLongImage,
-  canSaveLongImageToPhotos,
-  renderLongImage,
-  saveLongImageToPhotos,
-  shareLongImage,
-} from "../editor/export-long-image";
+import { canExportLongImage } from "../editor/export-long-image";
 import { useSessionStore } from "../stores/session-store";
 import { useI18n } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
@@ -41,12 +35,11 @@ export function WebPreview({
   const webViewRef=useRef<WebView>(null);
   const [selectionText,setSelectionText]=useState<string|null>(null);
   const [menuOpen,setMenuOpen]=useState(false);
-  const [busy,setBusy]=useState<"save"|"export"|null>(null);
+  const [exportOpen,setExportOpen]=useState(false);
   const [layoutWidth,setLayoutWidth]=useState(390);
   const isStreaming=useSessionStore(state=>state.isStreaming);
-  // Dev keeps the menu visible before a native rebuild so the layout can be
-  // reviewed; tapping it explains that the renderer is not in the binary yet.
-  const saveAvailable=(canExportLongImage&&canSaveLongImageToPhotos)||__DEV__;
+  // Dev keeps the entry visible before a native rebuild so the sheet can be
+  // reviewed; it shows a rebuild hint instead of rendering.
   const exportAvailable=canExportLongImage||__DEV__;
   const { t }=useI18n();
   const setCommentBridge=useEditorStore(state=>state.setCommentBridge);
@@ -55,31 +48,6 @@ export function WebPreview({
   const command=useCallback((javascript:string)=>webViewRef.current?.injectJavaScript(`${javascript};true;`),[]);
   const clearSelection=useCallback(()=>{setSelectionText(null);command("window.__kelPreviewClearSelection&&window.__kelPreviewClearSelection()")},[command]);
   const send=useCallback(async(comment:string,attachments?:BackendAttachment[])=>{await sendPreviewComment(comment,selectionText,attachments);clearSelection()},[clearSelection,selectionText]);
-  const handleLongImage=useCallback(async(mode:"save"|"export")=>{
-    if(busy)return;
-    if(!canExportLongImage){
-      showToast(t("editor.exportNeedsRebuild"));
-      return;
-    }
-    if(!snapshot)return;
-    setBusy(mode);
-    try{
-      // Web preview is a full client-side app, so give its scripts noticeably
-      // more time to paint than a static Markdown page needs.
-      const result=await renderLongImage(buildWebPreviewHtml(snapshot),layoutWidth,1200);
-      setMenuOpen(false);
-      if(mode==="save"){
-        await saveLongImageToPhotos(result);
-        showToast(t("editor.savedToPhotos"));
-      }else{
-        await shareLongImage(result);
-      }
-    }catch{
-      showToast(t(mode==="save"?"editor.saveLongImageFailed":"editor.exportLongImageFailed"));
-    }finally{
-      setBusy(null);
-    }
-  },[busy,layoutWidth,snapshot,t]);
   const deliverState=useCallback((message:unknown)=>command(`window.__kelPreviewStateMessage&&window.__kelPreviewStateMessage(${JSON.stringify(message).replace(/</g,"\u003c")})`),[command]);
   const onMessage=(event:WebViewMessageEvent)=>{try{const message=JSON.parse(event.nativeEvent.data);if(message.type==="external"&&typeof message.url==="string")void Linking.openURL(message.url);if(message.type==="selection"&&active)setSelectionText(typeof message.text==="string"?message.text:null);if(message.type==="preview-state-get"&&typeof message.requestId==="string"&&typeof message.key==="string")void readPreviewState(AsyncStorage,stateScope,message.key).then(value=>deliverState({command:"preview-state-value",requestId:message.requestId,value}));if(message.type==="preview-state-set"&&typeof message.requestId==="string"&&typeof message.key==="string")void writePreviewState(AsyncStorage,stateScope,message.key,message.value).then(ok=>deliverState({command:"preview-state-set-result",requestId:message.requestId,ok}))}catch{}};
   useEffect(()=>{if(!hideInlineCommentBar)return;setCommentBridge({selectionText,onSend:send,onClearSelection:selectionText?clearSelection:undefined});return()=>setCommentBridge(null)},[clearSelection,hideInlineCommentBar,selectionText,send,setCommentBridge]);
@@ -125,7 +93,7 @@ export function WebPreview({
                 </View>
               </Pressable>
             ) : null}
-            {saveAvailable || exportAvailable ? (
+            {exportAvailable ? (
               <Pressable
                 style={styles.headerAction}
                 onPress={() => setMenuOpen((value) => !value)}
@@ -191,10 +159,11 @@ export function WebPreview({
               accessibilityLabel={t("chat.closeOutline")}
             />
             <View style={styles.menu}>
-              <LongImageActions
-                onSave={saveAvailable ? () => void handleLongImage("save") : undefined}
-                onExport={exportAvailable ? () => void handleLongImage("export") : undefined}
-                busy={busy}
+              <ExportAction
+                onPress={() => {
+                  setMenuOpen(false);
+                  setExportOpen(true);
+                }}
               />
             </View>
           </>
@@ -208,6 +177,14 @@ export function WebPreview({
           onClearSelection={selectionText ? clearSelection : undefined}
         />
       )}
+
+      <ExportSheet
+        visible={exportOpen}
+        onClose={() => setExportOpen(false)}
+        html={snapshot ? buildWebPreviewHtml(snapshot) : null}
+        width={layoutWidth}
+        settleMs={1200}
+      />
     </View>
   );
 }
