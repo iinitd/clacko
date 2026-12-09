@@ -16,19 +16,19 @@ import { THEME } from "../styles/theme";
 import { useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 import {
   canExportLongImage,
-  canSliceLongImage,
+  canSplitImages,
   renderLongImage,
+  renderSplitImages,
   saveLongImages,
   shareLongImages,
-  sliceLongImage,
   type LongImageResult,
 } from "../editor/export-long-image";
 
 type Mode = "long" | "split";
 
-// A 1170 px wide slice at 4,000 px tall stays comfortably below chat-app image
-// limits while keeping text readable.
-const SLICE_HEIGHT = 4_000;
+// Target content height per slice in points. The printer cuts at a block
+// boundary at or after this, so slices can be taller but never split a line.
+const SLICE_CONTENT_HEIGHT = 1_200;
 
 export function ExportSheet({
   visible,
@@ -89,15 +89,15 @@ export function ExportSheet({
   }, [html, settleMs, t, visible, width]);
 
   useEffect(() => {
-    if (!visible || mode !== "split" || slices || !longImage) return;
-    if (!canSliceLongImage) {
+    if (!visible || mode !== "split" || slices || !longImage || !html) return;
+    if (!canSplitImages) {
       setError(t("editor.exportNeedsRebuild"));
       return;
     }
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void sliceLongImage(longImage, SLICE_HEIGHT)
+    void renderSplitImages(html, width, settleMs, SLICE_CONTENT_HEIGHT)
       .then((result) => {
         if (!cancelled) setSlices(result);
       })
@@ -110,7 +110,7 @@ export function ExportSheet({
     return () => {
       cancelled = true;
     };
-  }, [longImage, mode, slices, t, visible]);
+  }, [html, longImage, mode, settleMs, slices, t, visible, width]);
 
   const results = useMemo<LongImageResult[]>(
     () => (mode === "split" ? slices ?? [] : longImage ? [longImage] : []),
@@ -244,7 +244,7 @@ export function ExportSheet({
                 {t("editor.exportModeLong")}
               </Text>
             </PressableRow>
-            {canSliceLongImage || __DEV__ ? (
+            {canSplitImages || __DEV__ ? (
               <PressableRow
                 style={[styles.segment, mode === "split" && styles.segmentActive]}
                 pressedStyle={styles.segmentPressed}

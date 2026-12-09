@@ -7,19 +7,15 @@ import UniformTypeIdentifiers
 import WebKit
 
 /**
- * Renders an HTML document into one tall PNG.
+ * Renders an HTML document into one tall PNG, or into a series of framed
+ * slices.
  *
- * The document renderer already produces a complete HTML page, including its
- * own CSS and inlined images. We load that page into an offscreen WKWebView,
- * let WebKit lay the whole thing out, and print it to a PDF with a custom
- * content rect. WebKit paginates the PDF at its 14,400-point page limit; the
- * pages are continuous, so we rasterise them into one tall image and append the
- * white Clacko banner in the same pass.
- *
- * PDF is used instead of `takeSnapshot` because a WKWebView that is not on
- * screen can lay out but does not paint: snapshotting it produced a correctly
- * sized but blank image. `createPDF` renders the page tree offscreen and is
- * reliable without parking a web view over the app.
+ * `takeSnapshot` is not used: a WKWebView that is not on screen lays out but
+ * does not paint, so snapshotting it produced a correctly sized blank image.
+ * Instead we print the page tree to a PDF. For a single image, WebKit paginates
+ * at its 14,400-point limit and the continuous pages are stitched back
+ * together. For slices, each range is printed separately, then framed and given
+ * its own banner.
  */
 public class ClackoCaptureModule: Module {
   private var capturer: LongImageCapturer?
@@ -36,22 +32,55 @@ public class ClackoCaptureModule: Module {
         promise: Promise
       ) in
       DispatchQueue.main.async {
-        // One capture at a time: the panel closes on tap and the share sheet
-        // owns the screen, so a second concurrent renderer would only compete
-        // for memory.
         self.capturer?.cancel()
         let capturer = LongImageCapturer(
           html: html,
           width: CGFloat(max(240, width)),
           bannerText: bannerText,
-          settleMs: settleMs
+          settleMs: settleMs,
+          splitTarget: nil
         ) { result in
           self.capturer = nil
           switch result {
-          case .success(let value):
+          case .success(.single(let value)):
             promise.resolve(value)
+          case .success(.slices):
+            promise.resolve([])
           case .failure(let error):
             promise.reject("E_LONG_IMAGE", error.localizedDescription)
+          }
+        }
+        self.capturer = capturer
+        capturer.start()
+      }
+    }
+
+    AsyncFunction("captureSplitImages") {
+      (
+        html: String,
+        width: Double,
+        bannerText: String,
+        settleMs: Double,
+        targetHeight: Double,
+        promise: Promise
+      ) in
+      DispatchQueue.main.async {
+        self.capturer?.cancel()
+        let capturer = LongImageCapturer(
+          html: html,
+          width: CGFloat(max(240, width)),
+          bannerText: bannerText,
+          settleMs: settleMs,
+          splitTarget: CGFloat(max(200, targetHeight))
+        ) { result in
+          self.capturer = nil
+          switch result {
+          case .success(.slices(let values)):
+            promise.resolve(values)
+          case .success(.single):
+            promise.resolve([])
+          case .failure(let error):
+            promise.reject("E_SPLIT_IMAGE", error.localizedDescription)
           }
         }
         self.capturer = capturer
@@ -68,8 +97,8 @@ public class ClackoCaptureModule: Module {
         return
       }
 
-      // Add-only access is enough: the app writes the finished long image and
-      // never reads the user's library.
+      // Add-only access is enough: the app writes the finished image and never
+      // reads the user's library.
       PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
         guard status == .authorized || status == .limited else {
           promise.reject("E_PHOTO_PERMISSION", "Photo library access was not granted.")
@@ -121,64 +150,6 @@ public class ClackoCaptureModule: Module {
       }
     }
 
-    AsyncFunction("sliceLongImage") {
-      (uri: String, maxSliceHeight: Double, promise: Promise) in
-      guard
-        let url = URL(string: uri),
-        url.isFileURL,
-        let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-        let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-      else {
-        promise.reject("E_SLICE", "The exported image could not be read.")
-        return
-      }
-
-      let width = image.width
-      let height = image.height
-      let sliceHeight = max(1, Int(maxSliceHeight.rounded()))
-
-      DispatchQueue.global(qos: .userInitiated).async {
-        var results: [[String: Any]] = []
-        var offset = 0
-        var index = 0
-        while offset < height {
-          let slice = min(sliceHeight, height - offset)
-          guard let cropped = image.cropping(
-            to: CGRect(x: 0, y: offset, width: width, height: slice)
-          ) else {
-            promise.reject("E_SLICE", "Could not slice the image.")
-            return
-          }
-          let output = FileManager.default.temporaryDirectory
-            .appendingPathComponent("clacko-slice-\(index)-\(UUID().uuidString).png")
-          guard
-            let destination = CGImageDestinationCreateWithURL(
-              output as CFURL,
-              UTType.png.identifier as CFString,
-              1,
-              nil
-            )
-          else {
-            promise.reject("E_SLICE", "Could not create a slice file.")
-            return
-          }
-          CGImageDestinationAddImage(destination, cropped, nil)
-          guard CGImageDestinationFinalize(destination) else {
-            promise.reject("E_SLICE", "Could not write a slice file.")
-            return
-          }
-          results.append([
-            "uri": output.absoluteString,
-            "width": width,
-            "height": slice,
-          ])
-          offset += slice
-          index += 1
-        }
-        promise.resolve(results)
-      }
-    }
-
     OnDestroy {
       DispatchQueue.main.async {
         self.capturer?.cancel()
@@ -197,6 +168,11 @@ public class ClackoCaptureModule: Module {
     }
     return top
   }
+}
+
+private enum CaptureOutput {
+  case single([String: Any])
+  case slices([[String: Any]])
 }
 
 private enum LongImageError: LocalizedError {
@@ -225,23 +201,24 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   private let width: CGFloat
   private let bannerText: String
   private let settleSeconds: Double
-  private let completion: (Result<[String: Any], Error>) -> Void
+  private let splitTarget: CGFloat?
+  private let completion: (Result<CaptureOutput, Error>) -> Void
 
   private var webView: WKWebView?
   private var timeout: DispatchWorkItem?
   private var isFinished = false
 
-  // 390 pt at 3x is a 1170 px wide share image. Cap the pixel height so a book
-  // chapter cannot allocate a multi-hundred-megabyte bitmap in one go.
   private let maxPixelHeight: CGFloat = 30_000
   private let bannerHeight: CGFloat = 48
+  private let frameInset: CGFloat = 16
 
   init(
     html: String,
     width: CGFloat,
     bannerText: String,
     settleMs: Double,
-    completion: @escaping (Result<[String: Any], Error>) -> Void
+    splitTarget: CGFloat?,
+    completion: @escaping (Result<CaptureOutput, Error>) -> Void
   ) {
     self.html = html
     self.width = width
@@ -249,6 +226,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     // Give script-driven previews time to paint. Markdown only needs a beat;
     // web previews can mount a whole client-side app after `didFinish`.
     self.settleSeconds = max(0.1, min(5.0, settleMs / 1000))
+    self.splitTarget = splitTarget
     self.completion = completion
   }
 
@@ -278,7 +256,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     finish(.failure(LongImageError.loadFailed("cancelled")))
   }
 
-  private func finish(_ result: Result<[String: Any], Error>) {
+  private func finish(_ result: Result<CaptureOutput, Error>) {
     guard !isFinished else { return }
     isFinished = true
     timeout?.cancel()
@@ -294,7 +272,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     // Let images, fonts and any client-side rendering settle before measuring.
     DispatchQueue.main.asyncAfter(deadline: .now() + settleSeconds) { [weak self] in
-      self?.prepareForSnapshot(webView)
+      self?.prepareForCapture(webView)
     }
   }
 
@@ -316,7 +294,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
   // MARK: - Rendering
 
-  private func prepareForSnapshot(_ webView: WKWebView) {
+  private func prepareForCapture(_ webView: WKWebView) {
     // The document shell sizes itself to the viewport for interactive reading.
     // For an export we want the document's natural height, so neutralise the
     // viewport-height rules the shell sets on html/body/#kel-flash/#kel-root.
@@ -381,11 +359,17 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         self.finish(.failure(LongImageError.emptyContent))
         return
       }
-      self.renderPDF(webView, contentHeight: height)
+      if self.splitTarget != nil {
+        self.renderSplits(webView, contentHeight: height)
+      } else {
+        self.renderSingle(webView, contentHeight: height)
+      }
     }
   }
 
-  private func renderPDF(_ webView: WKWebView, contentHeight: CGFloat) {
+  // MARK: - Single image
+
+  private func renderSingle(_ webView: WKWebView, contentHeight: CGFloat) {
     let configuration = WKPDFConfiguration()
     configuration.rect = CGRect(x: 0, y: 0, width: width, height: contentHeight)
 
@@ -394,8 +378,8 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
       switch result {
       case .success(let data):
         do {
-          let output = try self.composePDF(data)
-          self.finish(.success(output))
+          let output = try self.composeSingle(data)
+          self.finish(.success(.single(output)))
         } catch {
           self.finish(.failure(error))
         }
@@ -405,7 +389,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     }
   }
 
-  private func composePDF(_ data: Data) throws -> [String: Any] {
+  private func composeSingle(_ data: Data) throws -> [String: Any] {
     guard let document = PDFDocument(data: data), document.pageCount > 0 else {
       throw LongImageError.pdfFailed("empty PDF")
     }
@@ -438,8 +422,6 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
     let composed = renderer.image { context in
       let cg = context.cgContext
-      // The page itself decides its background; paint white first so any
-      // transparency in the PDF resolves to paper, not black.
       UIColor.white.setFill()
       context.fill(CGRect(x: 0, y: 0, width: width, height: totalHeight))
 
@@ -447,8 +429,6 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
       for (index, page) in pages.enumerated() {
         let pageHeight = pageHeights[index]
         cg.saveGState()
-        // PDF coordinates start at the bottom-left; flip into the UIKit
-        // context before drawing each page at its own vertical offset.
         cg.translateBy(x: 0, y: y + pageHeight)
         cg.scaleBy(x: scaleX, y: -scaleX)
         page.draw(with: .mediaBox, to: cg)
@@ -456,49 +436,247 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         y += pageHeight
       }
 
-      let bannerRect = CGRect(x: 0, y: contentHeight, width: width, height: bannerHeight)
-      UIColor.white.setFill()
-      context.fill(bannerRect)
-
-      // A hairline keeps the banner legible when the document already ends on
-      // white; without it the text floats in an unexplained white band.
-      UIColor(red: 0.89, green: 0.89, blue: 0.91, alpha: 1).setFill()
-      context.fill(CGRect(x: 0, y: contentHeight, width: width, height: 1 / renderScale))
-
-      let paragraph = NSMutableParagraphStyle()
-      paragraph.alignment = .right
-      let attributes: [NSAttributedString.Key: Any] = [
-        .font: UIFont.systemFont(ofSize: 13, weight: .medium),
-        .foregroundColor: UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1),
-        .kern: 0.2,
-        .paragraphStyle: paragraph,
-      ]
-      let text = bannerText as NSString
-      let textHeight = text.size(withAttributes: attributes).height
-      let textRect = CGRect(
-        x: 20,
-        y: contentHeight + (bannerHeight - textHeight) / 2,
-        width: width - 40,
-        height: textHeight
+      Self.drawBanner(
+        context: context,
+        width: width,
+        top: contentHeight,
+        height: bannerHeight,
+        text: bannerText
       )
-      text.draw(in: textRect, withAttributes: attributes)
     }
 
-    guard let png = composed.pngData() else {
-      throw LongImageError.encodeFailed
-    }
-    let name = "clacko-long-\(UUID().uuidString).png"
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-    try png.write(to: url, options: .atomic)
-
-    return [
-      "uri": url.absoluteString,
-      "width": Double(composed.size.width * composed.scale),
-      "height": Double(composed.size.height * composed.scale),
-    ]
+    return try Self.writePNG(composed, name: "clacko-long")
   }
 
-  // MARK: - Helpers
+  // MARK: - Slices
+
+  private func renderSplits(_ webView: WKWebView, contentHeight: CGFloat) {
+    let script = """
+    (function () {
+      var root = document.getElementById('kel-root');
+      if (!root) {
+        var body = document.body;
+        root = body && body.children.length === 1 ? body.firstElementChild : body;
+      }
+      if (!root) return [];
+      var out = [];
+      function add(el) {
+        if (!el) return;
+        var rect = el.getBoundingClientRect();
+        if (rect.height < 1) return;
+        var bottom = rect.bottom + window.scrollY;
+        if (bottom > 0) out.push(Math.round(bottom));
+      }
+      var children = root.children;
+      for (var i = 0; i < children.length; i++) add(children[i]);
+      var nested = root.querySelectorAll('li, tr');
+      for (var j = 0; j < nested.length; j++) add(nested[j]);
+      add(root);
+      out.sort(function (a, b) { return a - b; });
+      return out;
+    })();
+    """
+
+    webView.evaluateJavaScript(script) { [weak self] value, error in
+      guard let self else { return }
+      if error != nil {
+        self.finish(.failure(LongImageError.measureFailed))
+        return
+      }
+      let raw = ((value as? [Any]) ?? []).compactMap {
+        ($0 as? NSNumber)?.doubleValue
+      }
+      let target = self.splitTarget ?? 1200
+      var boundaries = raw
+        .map { CGFloat($0) }
+        .filter { $0 > 0 && $0 < contentHeight }
+      boundaries.append(contentHeight)
+      boundaries.sort()
+
+      var ranges: [(CGFloat, CGFloat)] = []
+      var start: CGFloat = 0
+      for boundary in boundaries where boundary > start {
+        if boundary - start >= target {
+          ranges.append((start, boundary))
+          start = boundary
+        }
+      }
+      if start < contentHeight {
+        ranges.append((start, contentHeight))
+      }
+      guard !ranges.isEmpty else {
+        self.finish(.failure(LongImageError.emptyContent))
+        return
+      }
+      self.renderSlice(webView, ranges: ranges, index: 0, results: [])
+    }
+  }
+
+  private func renderSlice(
+    _ webView: WKWebView,
+    ranges: [(CGFloat, CGFloat)],
+    index: Int,
+    results: [[String: Any]]
+  ) {
+    guard index < ranges.count else {
+      finish(.success(.slices(results)))
+      return
+    }
+    let range = ranges[index]
+    let configuration = WKPDFConfiguration()
+    configuration.rect = CGRect(
+      x: 0,
+      y: range.0,
+      width: width,
+      height: range.1 - range.0
+    )
+
+    webView.createPDF(configuration: configuration) { [weak self] result in
+      guard let self else { return }
+      switch result {
+      case .success(let data):
+        do {
+          let image = try self.composeSlice(data)
+          var next = results
+          next.append(image)
+          // Let the PDF completion stack unwind before the next print.
+          DispatchQueue.main.async {
+            self.renderSlice(webView, ranges: ranges, index: index + 1, results: next)
+          }
+        } catch {
+          self.finish(.failure(error))
+        }
+      case .failure(let error):
+        self.finish(.failure(LongImageError.pdfFailed(error.localizedDescription)))
+      }
+    }
+  }
+
+  private func composeSlice(_ data: Data) throws -> [String: Any] {
+    guard let document = PDFDocument(data: data), document.pageCount > 0 else {
+      throw LongImageError.pdfFailed("empty PDF")
+    }
+    let pages = (0..<document.pageCount).compactMap { document.page(at: $0) }
+    guard let first = pages.first else {
+      throw LongImageError.pdfFailed("empty PDF")
+    }
+    let firstBox = first.bounds(for: .mediaBox)
+    guard firstBox.width > 0 else {
+      throw LongImageError.pdfFailed("empty page")
+    }
+    let scaleX = width / firstBox.width
+    let pageHeights = pages.map { $0.bounds(for: .mediaBox).height * scaleX }
+    let contentHeight = pageHeights.reduce(0, +)
+    let outputWidth = width + frameInset * 2
+    let totalHeight = frameInset + contentHeight + bannerHeight
+
+    let renderScale = min(UIScreen.main.scale, maxPixelHeight / totalHeight)
+    guard renderScale >= 1.5 else {
+      throw LongImageError.tooTall
+    }
+
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = renderScale
+    format.opaque = true
+    let renderer = UIGraphicsImageRenderer(
+      size: CGSize(width: outputWidth, height: totalHeight),
+      format: format
+    )
+
+    let composed = renderer.image { context in
+      let cg = context.cgContext
+      UIColor.white.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: outputWidth, height: totalHeight))
+
+      var y: CGFloat = frameInset
+      for (index, page) in pages.enumerated() {
+        let pageHeight = pageHeights[index]
+        cg.saveGState()
+        cg.translateBy(x: frameInset, y: y + pageHeight)
+        cg.scaleBy(x: scaleX, y: -scaleX)
+        page.draw(with: .mediaBox, to: cg)
+        cg.restoreGState()
+        y += pageHeight
+      }
+
+      // A light border makes each slice read as a deliberate card instead of a
+      // screenshot cut at arbitrary edges.
+      UIColor(red: 0.86, green: 0.86, blue: 0.88, alpha: 1).setStroke()
+      cg.setLineWidth(1)
+      cg.stroke(
+        CGRect(
+          x: frameInset,
+          y: frameInset,
+          width: width,
+          height: contentHeight
+        )
+      )
+
+      Self.drawBanner(
+        context: context,
+        width: outputWidth,
+        top: frameInset + contentHeight,
+        height: bannerHeight,
+        text: bannerText
+      )
+    }
+
+    return try Self.writePNG(composed, name: "clacko-slice")
+  }
+
+  // MARK: - Drawing
+
+  private static func drawBanner(
+    context: UIGraphicsImageRendererContext,
+    width: CGFloat,
+    top: CGFloat,
+    height: CGFloat,
+    text: String
+  ) {
+    let bannerRect = CGRect(x: 0, y: top, width: width, height: height)
+    UIColor.white.setFill()
+    context.fill(bannerRect)
+
+    // A hairline keeps the banner legible when the document already ends on
+    // white; without it the text floats in an unexplained white band.
+    UIColor(red: 0.89, green: 0.89, blue: 0.91, alpha: 1).setFill()
+    context.fill(CGRect(x: 0, y: top, width: width, height: 1 / UIScreen.main.scale))
+
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = .right
+    let attributes: [NSAttributedString.Key: Any] = [
+      .font: UIFont.systemFont(ofSize: 13, weight: .medium),
+      .foregroundColor: UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1),
+      .kern: 0.2,
+      .paragraphStyle: paragraph,
+    ]
+    let value = text as NSString
+    let textHeight = value.size(withAttributes: attributes).height
+    let textRect = CGRect(
+      x: 20,
+      y: top + (height - textHeight) / 2,
+      width: width - 40,
+      height: textHeight
+    )
+    value.draw(in: textRect, withAttributes: attributes)
+  }
+
+  private static func writePNG(
+    _ image: UIImage,
+    name: String
+  ) throws -> [String: Any] {
+    guard let png = image.pngData() else {
+      throw LongImageError.encodeFailed
+    }
+    let filename = "\(name)-\(UUID().uuidString).png"
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+    try png.write(to: url, options: .atomic)
+    return [
+      "uri": url.absoluteString,
+      "width": Double(image.size.width * image.scale),
+      "height": Double(image.size.height * image.scale),
+    ]
+  }
 
   private static func javaScriptString(_ value: String) -> String {
     guard

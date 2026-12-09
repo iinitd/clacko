@@ -13,7 +13,13 @@ interface ClackoCaptureNativeModule {
     bannerText: string,
     settleMs: number,
   ): Promise<LongImageResult>;
-  sliceLongImage?(uri: string, maxSliceHeight: number): Promise<LongImageResult[]>;
+  captureSplitImages?(
+    html: string,
+    width: number,
+    bannerText: string,
+    settleMs: number,
+    targetHeight: number,
+  ): Promise<LongImageResult[]>;
   saveImagesToPhotoLibrary?(uris: string[]): Promise<void>;
   shareImages?(uris: string[]): Promise<void>;
 }
@@ -31,8 +37,8 @@ const nativeModule = requireOptionalNativeModule<ClackoCaptureNativeModule>(
 /** The native renderer is present in this build. */
 export const canExportLongImage = Boolean(nativeModule?.captureLongImage);
 
-/** The module can cut the rendered long image into chat-friendly slices. */
-export const canSliceLongImage = Boolean(nativeModule?.sliceLongImage);
+/** The module can print framed, block-aligned slices. */
+export const canSplitImages = Boolean(nativeModule?.captureSplitImages);
 
 /** The module owns the add-only photo-library write. */
 export const canSaveLongImages = Boolean(nativeModule?.saveImagesToPhotoLibrary);
@@ -41,7 +47,7 @@ export const canSaveLongImages = Boolean(nativeModule?.saveImagesToPhotoLibrary)
 export const canShareLongImages = Boolean(nativeModule?.shareImages);
 
 /** The banner text is part of the exported artifact, not a translated label. */
-export const LONG_IMAGE_BANNER = "Craft with Clacko";
+export const LONG_IMAGE_BANNER = "Crafted with Clacko";
 
 export async function renderLongImage(
   html: string,
@@ -59,14 +65,22 @@ export async function renderLongImage(
   );
 }
 
-export async function sliceLongImage(
-  result: LongImageResult,
-  maxSliceHeight = 4000,
+export async function renderSplitImages(
+  html: string,
+  width: number,
+  settleMs = 300,
+  targetHeight = 1200,
 ): Promise<LongImageResult[]> {
-  if (!nativeModule?.sliceLongImage) {
-    throw new Error("Slicing is not available in this build.");
+  if (!nativeModule?.captureSplitImages) {
+    throw new Error("Splitting is not available in this build.");
   }
-  return nativeModule.sliceLongImage(result.uri, maxSliceHeight);
+  return nativeModule.captureSplitImages(
+    html,
+    Math.round(width),
+    LONG_IMAGE_BANNER,
+    settleMs,
+    targetHeight,
+  );
 }
 
 /** Write one or more PNGs straight into the photo library. */
