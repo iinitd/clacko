@@ -27,28 +27,18 @@ public class ClackoCaptureModule: Module {
       (
         html: String,
         width: Double,
-        bannerText: String,
         settleMs: Double,
-        bannerHeight: Double,
-        bannerFontSize: Double,
+        styleJson: String,
         promise: Promise
       ) in
+      let style = ExportLongStyle.parse(styleJson)
       DispatchQueue.main.async {
         self.capturer?.cancel()
         let capturer = LongImageCapturer(
           html: html,
           width: CGFloat(max(240, width)),
-          bannerText: bannerText,
           settleMs: settleMs,
-          ranges: nil,
-          frameInset: 0,
-          frameBackgroundColor: .white,
-          bannerHeight: CGFloat(max(20, bannerHeight)),
-          bannerFontSize: CGFloat(max(8, bannerFontSize)),
-          borderColor: .clear,
-          cardWidth: 360,
-          cardHeight: 480,
-          cardScale: 3
+          mode: .long(style)
         ) { result in
           self.capturer = nil
           switch result {
@@ -69,43 +59,27 @@ public class ClackoCaptureModule: Module {
       (
         html: String,
         width: Double,
-        bannerText: String,
         settleMs: Double,
         flatRanges: [Double],
-        frameInset: Double,
-        frameBackgroundColor: String,
-        bannerHeight: Double,
-        bannerFontSize: Double,
-        borderColor: String,
-        cardWidth: Double,
-        cardHeight: Double,
-        cardScale: Double,
+        styleJson: String,
         promise: Promise
       ) in
+      let style = ExportCardStyle.parse(styleJson)
+      var ranges: [(CGFloat, CGFloat)] = []
+      var index = 0
+      while index + 1 < flatRanges.count {
+        let start = CGFloat(flatRanges[index])
+        let end = CGFloat(flatRanges[index + 1])
+        if end > start { ranges.append((start, end)) }
+        index += 2
+      }
       DispatchQueue.main.async {
-        var ranges: [(CGFloat, CGFloat)] = []
-        var index = 0
-        while index + 1 < flatRanges.count {
-          let start = CGFloat(flatRanges[index])
-          let end = CGFloat(flatRanges[index + 1])
-          if end > start { ranges.append((start, end)) }
-          index += 2
-        }
         self.capturer?.cancel()
         let capturer = LongImageCapturer(
           html: html,
           width: CGFloat(max(240, width)),
-          bannerText: bannerText,
           settleMs: settleMs,
-          ranges: ranges,
-          frameInset: CGFloat(max(0, frameInset)),
-          frameBackgroundColor: UIColor(clackoHex: frameBackgroundColor),
-          bannerHeight: CGFloat(max(20, bannerHeight)),
-          bannerFontSize: CGFloat(max(8, bannerFontSize)),
-          borderColor: UIColor(clackoHex: borderColor),
-          cardWidth: CGFloat(max(120, cardWidth)),
-          cardHeight: CGFloat(max(120, cardHeight)),
-          cardScale: CGFloat(max(1, cardScale))
+          mode: .split(style, ranges: ranges)
         ) { result in
           self.capturer = nil
           switch result {
@@ -209,6 +183,11 @@ private enum CaptureOutput {
   case slices([[String: Any]])
 }
 
+private enum CaptureMode {
+  case long(ExportLongStyle)
+  case split(ExportCardStyle, ranges: [(CGFloat, CGFloat)])
+}
+
 private enum LongImageError: LocalizedError {
   case loadFailed(String)
   case measureFailed
@@ -233,17 +212,8 @@ private enum LongImageError: LocalizedError {
 private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   private let html: String
   private let width: CGFloat
-  private let bannerText: String
   private let settleSeconds: Double
-  private let ranges: [(CGFloat, CGFloat)]?
-  private let frameInset: CGFloat
-  private let frameBackgroundColor: UIColor
-  private let bannerHeight: CGFloat
-  private let bannerFontSize: CGFloat
-  private let borderColor: UIColor
-  private let cardWidth: CGFloat
-  private let cardHeight: CGFloat
-  private let cardScale: CGFloat
+  private let mode: CaptureMode
   private let completion: (Result<CaptureOutput, Error>) -> Void
 
   private var webView: WKWebView?
@@ -255,34 +225,16 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   init(
     html: String,
     width: CGFloat,
-    bannerText: String,
     settleMs: Double,
-    ranges: [(CGFloat, CGFloat)]?,
-    frameInset: CGFloat,
-    frameBackgroundColor: UIColor,
-    bannerHeight: CGFloat,
-    bannerFontSize: CGFloat,
-    borderColor: UIColor,
-    cardWidth: CGFloat,
-    cardHeight: CGFloat,
-    cardScale: CGFloat,
+    mode: CaptureMode,
     completion: @escaping (Result<CaptureOutput, Error>) -> Void
   ) {
     self.html = html
     self.width = width
-    self.bannerText = bannerText
     // Give script-driven previews time to paint. Markdown only needs a beat;
     // web previews can mount a whole client-side app after `didFinish`.
     self.settleSeconds = max(0.1, min(5.0, settleMs / 1000))
-    self.ranges = ranges
-    self.frameInset = frameInset
-    self.frameBackgroundColor = frameBackgroundColor
-    self.bannerHeight = bannerHeight
-    self.bannerFontSize = bannerFontSize
-    self.borderColor = borderColor
-    self.cardWidth = cardWidth
-    self.cardHeight = cardHeight
-    self.cardScale = cardScale
+    self.mode = mode
     self.completion = completion
   }
 
@@ -415,9 +367,10 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         self.finish(.failure(LongImageError.emptyContent))
         return
       }
-      if self.ranges != nil {
+      switch self.mode {
+      case .split:
         self.renderSplits(webView, contentHeight: height)
-      } else {
+      case .long:
         self.renderSingle(webView, contentHeight: height)
       }
     }
@@ -446,6 +399,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 
   private func composeSingle(_ data: Data) throws -> [String: Any] {
+    guard case .long(let style) = mode else {
+      throw LongImageError.pdfFailed("wrong capture mode")
+    }
     guard let document = PDFDocument(data: data), document.pageCount > 0 else {
       throw LongImageError.pdfFailed("empty PDF")
     }
@@ -461,10 +417,12 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     let scaleX = width / firstBox.width
     let pageHeights = pages.map { $0.bounds(for: .mediaBox).height * scaleX }
     let contentHeight = pageHeights.reduce(0, +)
+    let bannerHeight = style.banner.enabled ? style.banner.height : 0
     let totalHeight = contentHeight + bannerHeight
 
-    let renderScale = min(UIScreen.main.scale, maxPixelHeight / totalHeight)
-    guard renderScale >= 1.5 else {
+    let targetScale = style.scale > 0 ? style.scale : UIScreen.main.scale
+    let renderScale = min(targetScale, maxPixelHeight / totalHeight)
+    guard renderScale >= 1 else {
       throw LongImageError.tooTall
     }
 
@@ -478,7 +436,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
     let composed = renderer.image { context in
       let cg = context.cgContext
-      UIColor.white.setFill()
+      style.background.setFill()
       context.fill(CGRect(x: 0, y: 0, width: width, height: totalHeight))
 
       var y: CGFloat = 0
@@ -492,14 +450,22 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         y += pageHeight
       }
 
-      Self.drawBanner(
-        context: context,
-        width: width,
-        top: contentHeight,
-        height: bannerHeight,
-        fontSize: bannerFontSize,
-        text: bannerText
-      )
+      if style.banner.enabled {
+        Self.drawBannerBackground(
+          context: context,
+          width: width,
+          top: contentHeight,
+          height: bannerHeight,
+          style: style.banner
+        )
+        Self.drawBannerText(
+          context: context,
+          width: width,
+          top: contentHeight,
+          height: bannerHeight,
+          style: style.banner
+        )
+      }
     }
 
     return try Self.writePNG(composed, name: "clacko-long")
@@ -511,7 +477,11 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     // The slice plan comes from JS (it knows where the live document's blocks
     // end). Clamp it to the height the print layout actually measured so a
     // slightly different reflow cannot ask for empty or out-of-range pages.
-    let planned = (ranges ?? []).compactMap { (start, end) -> (CGFloat, CGFloat)? in
+    guard case .split(_, let ranges) = mode else {
+      finish(.failure(LongImageError.emptyContent))
+      return
+    }
+    let planned = ranges.compactMap { (start, end) -> (CGFloat, CGFloat)? in
       let lower = max(0, min(start, contentHeight))
       let upper = max(0, min(end, contentHeight))
       return upper > lower ? (lower, upper) : nil
@@ -565,6 +535,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 
   private func composeSlice(_ data: Data) throws -> [String: Any] {
+    guard case .split(let style, _) = mode else {
+      throw LongImageError.pdfFailed("wrong capture mode")
+    }
     guard let document = PDFDocument(data: data), document.pageCount > 0 else {
       throw LongImageError.pdfFailed("empty PDF")
     }
@@ -576,26 +549,51 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     guard firstBox.width > 0 else {
       throw LongImageError.pdfFailed("empty page")
     }
-    let contentWidth = cardWidth - frameInset * 2
-    let contentHeight = cardHeight - frameInset * 2 - bannerHeight
+
+    let cardWidth = max(120, style.width)
+    let cardHeight = max(120, style.height)
+    let cardScale = max(1, style.scale)
+    let bannerHeight = style.banner.enabled ? style.banner.height : 0
+    let contentInset = style.contentInset
+    let contentWidth = cardWidth - contentInset * 2
+    let contentHeight = cardHeight - contentInset * 2 - bannerHeight
     guard contentWidth > 0, contentHeight > 0 else {
       throw LongImageError.pdfFailed("card is too small")
     }
 
-    // Fit the printed range into the card's content window. A short range stays
-    // at the top; a tall one is scaled down until it fits both dimensions.
+    // Fit the printed range into the card's content window. "contain" is the
+    // default; "width"/"height"/"cover" let a preset prefer a dimension and
+    // clip the overflow.
     let pageHeights = pages.map { $0.bounds(for: .mediaBox).height }
     let sourceHeight = pageHeights.reduce(0, +)
     guard sourceHeight > 0 else {
       throw LongImageError.pdfFailed("empty page")
     }
-    let fitScale = min(contentWidth / firstBox.width, contentHeight / sourceHeight)
+    let widthScale = contentWidth / firstBox.width
+    let heightScale = contentHeight / sourceHeight
+    let fitScale: CGFloat
+    switch style.contentFit.lowercased() {
+    case "width":
+      fitScale = widthScale
+    case "height":
+      fitScale = heightScale
+    case "cover":
+      fitScale = max(widthScale, heightScale)
+    default:
+      fitScale = min(widthScale, heightScale)
+    }
     let drawnWidth = firstBox.width * fitScale
-    let drawnX = frameInset + (contentWidth - drawnWidth) / 2
+    let drawnX = contentInset + (contentWidth - drawnWidth) / 2
+    let contentRect = CGRect(
+      x: contentInset,
+      y: contentInset,
+      width: contentWidth,
+      height: contentHeight
+    )
 
     let format = UIGraphicsImageRendererFormat.default()
     format.scale = cardScale
-    format.opaque = true
+    format.opaque = style.radius <= 0
     let renderer = UIGraphicsImageRenderer(
       size: CGSize(width: cardWidth, height: cardHeight),
       format: format
@@ -603,10 +601,21 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
     let composed = renderer.image { context in
       let cg = context.cgContext
-      frameBackgroundColor.setFill()
-      context.fill(CGRect(x: 0, y: 0, width: cardWidth, height: cardHeight))
+      let cardRect = CGRect(x: 0, y: 0, width: cardWidth, height: cardHeight)
 
-      var y: CGFloat = frameInset
+      if style.radius > 0 {
+        cg.saveGState()
+        UIBezierPath(roundedRect: cardRect, cornerRadius: style.radius).addClip()
+        style.background.setFill()
+        cg.fill(cardRect)
+      } else {
+        style.background.setFill()
+        cg.fill(cardRect)
+      }
+
+      cg.saveGState()
+      cg.clip(to: contentRect)
+      var y = contentInset
       for (index, page) in pages.enumerated() {
         let pageHeight = pageHeights[index] * fitScale
         cg.saveGState()
@@ -616,30 +625,56 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         cg.restoreGState()
         y += pageHeight
       }
+      cg.restoreGState()
 
-      // A light border makes each slice read as a deliberate card instead of a
-      // screenshot cut at arbitrary edges.
-      if frameInset > 0, borderColor.cgColor.alpha > 0 {
-        borderColor.setStroke()
-        cg.setLineWidth(1)
-        cg.stroke(
-          CGRect(
-            x: frameInset,
-            y: frameInset,
-            width: contentWidth,
-            height: contentHeight
-          )
+      if style.banner.enabled {
+        Self.drawBannerBackground(
+          context: context,
+          width: cardWidth,
+          top: cardHeight - bannerHeight,
+          height: bannerHeight,
+          style: style.banner
         )
       }
 
-      Self.drawBanner(
-        context: context,
-        width: cardWidth,
-        top: frameInset + contentHeight + frameInset,
-        height: bannerHeight,
-        fontSize: bannerFontSize,
-        text: bannerText
-      )
+      // Borders come after the banner background so a whole-card border stays
+      // visible, and before the banner text so it never covers the words.
+      for border in style.borders where border.width > 0 {
+        let bottomInset = border.bottomInset ?? (contentInset + bannerHeight)
+        let rect = CGRect(
+          x: border.inset,
+          y: border.inset,
+          width: cardWidth - border.inset * 2,
+          height: cardHeight - border.inset - bottomInset
+        )
+        guard rect.width > 0, rect.height > 0 else { continue }
+        border.color.setStroke()
+        cg.setLineWidth(border.width)
+        if !border.dash.isEmpty {
+          cg.setLineDash(phase: 0, lengths: border.dash)
+        }
+        cg.addPath(
+          UIBezierPath(roundedRect: rect, cornerRadius: border.radius).cgPath
+        )
+        cg.strokePath()
+        if !border.dash.isEmpty {
+          cg.setLineDash(phase: 0, lengths: [])
+        }
+      }
+
+      if style.banner.enabled {
+        Self.drawBannerText(
+          context: context,
+          width: cardWidth,
+          top: cardHeight - bannerHeight,
+          height: bannerHeight,
+          style: style.banner
+        )
+      }
+
+      if style.radius > 0 {
+        cg.restoreGState()
+      }
     }
 
     return try Self.writePNG(composed, name: "clacko-slice")
@@ -647,37 +682,45 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
   // MARK: - Drawing
 
-  private static func drawBanner(
+  private static func drawBannerBackground(
     context: UIGraphicsImageRendererContext,
     width: CGFloat,
     top: CGFloat,
     height: CGFloat,
-    fontSize: CGFloat,
-    text: String
+    style: ExportBannerStyle
   ) {
     let bannerRect = CGRect(x: 0, y: top, width: width, height: height)
-    UIColor.white.setFill()
+    style.background.setFill()
     context.fill(bannerRect)
 
-    // A hairline keeps the banner legible when the document already ends on
-    // white; without it the text floats in an unexplained white band.
+    // A hairline keeps the banner legible when the card already ends on the
+    // same colour; without it the words float in an unexplained band.
     UIColor(red: 0.89, green: 0.89, blue: 0.91, alpha: 1).setFill()
     context.fill(CGRect(x: 0, y: top, width: width, height: 1 / UIScreen.main.scale))
+  }
 
+  private static func drawBannerText(
+    context: UIGraphicsImageRendererContext,
+    width: CGFloat,
+    top: CGFloat,
+    height: CGFloat,
+    style: ExportBannerStyle
+  ) {
+    guard style.enabled else { return }
     let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = .right
+    paragraph.alignment = style.align
     let attributes: [NSAttributedString.Key: Any] = [
-      .font: UIFont.systemFont(ofSize: fontSize, weight: .medium),
-      .foregroundColor: UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1),
-      .kern: 0.2,
+      .font: UIFont.systemFont(ofSize: style.fontSize, weight: style.fontWeight),
+      .foregroundColor: style.color,
+      .kern: style.letterSpacing,
       .paragraphStyle: paragraph,
     ]
-    let value = text as NSString
+    let value = style.text as NSString
     let textHeight = value.size(withAttributes: attributes).height
     let textRect = CGRect(
-      x: 20,
+      x: style.paddingHorizontal,
       y: top + (height - textHeight) / 2,
-      width: width - 40,
+      width: width - style.paddingHorizontal * 2,
       height: textHeight
     )
     value.draw(in: textRect, withAttributes: attributes)
@@ -712,18 +755,3 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 }
 
-private extension UIColor {
-  convenience init(clackoHex hex: String) {
-    let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-    guard digits.count == 6, let value = UInt64(digits, radix: 16) else {
-      self.init(red: 0.86, green: 0.86, blue: 0.88, alpha: 1)
-      return
-    }
-    self.init(
-      red: CGFloat((value & 0xFF0000) >> 16) / 255,
-      green: CGFloat((value & 0x00FF00) >> 8) / 255,
-      blue: CGFloat(value & 0x0000FF) / 255,
-      alpha: 1
-    )
-  }
-}

@@ -11,25 +11,15 @@ interface ClackoCaptureNativeModule {
   captureLongImage?(
     html: string,
     width: number,
-    bannerText: string,
     settleMs: number,
-    bannerHeight: number,
-    bannerFontSize: number,
+    styleJson: string,
   ): Promise<LongImageResult>;
   captureSplitImages?(
     html: string,
     width: number,
-    bannerText: string,
     settleMs: number,
     ranges: number[],
-    frameInset: number,
-    frameBackgroundColor: string,
-    bannerHeight: number,
-    bannerFontSize: number,
-    borderColor: string,
-    cardWidth: number,
-    cardHeight: number,
-    cardScale: number,
+    styleJson: string,
   ): Promise<LongImageResult[]>;
   saveImagesToPhotoLibrary?(uris: string[]): Promise<void>;
   shareImages?(uris: string[]): Promise<void>;
@@ -40,6 +30,87 @@ export interface LongImageResult {
   width: number;
   height: number;
 }
+
+/** One border, drawn at `inset` from the card edges. */
+export interface ExportBorderStyle {
+  /** Top/left/right inset in points. */
+  inset: number;
+  /** Bottom inset in points; defaults to the content area's bottom. */
+  bottomInset?: number;
+  color: string;
+  width: number;
+  radius?: number;
+  /** Dash lengths in points, e.g. [4, 4]. */
+  dash?: number[];
+}
+
+export interface ExportBannerStyle {
+  enabled?: boolean;
+  text: string;
+  height: number;
+  background: string;
+  color: string;
+  fontSize: number;
+  fontWeight?: "regular" | "medium" | "semibold" | "bold";
+  align?: "left" | "center" | "right";
+  paddingHorizontal?: number;
+  letterSpacing?: number;
+}
+
+/** A split card: fixed output size, one content window, N borders, banner. */
+export interface ExportCardStyle {
+  width: number;
+  height: number;
+  scale: number;
+  background: string;
+  contentInset: number;
+  radius?: number;
+  contentFit?: "contain" | "cover" | "width" | "height";
+  borders: ExportBorderStyle[];
+  banner: ExportBannerStyle;
+}
+
+/** The single long image: full-width content plus the same banner treatment. */
+export interface ExportLongStyle {
+  scale: number;
+  background: string;
+  banner: ExportBannerStyle;
+}
+
+export const DEFAULT_BANNER: ExportBannerStyle = {
+  enabled: true,
+  text: "Crafted with Clacko",
+  height: 48,
+  background: "#FFFFFF",
+  color: "#17171B",
+  fontSize: 13,
+  fontWeight: "medium",
+  align: "right",
+  paddingHorizontal: 20,
+  letterSpacing: 0.2,
+};
+
+/**
+ * 360 × 480 points at 3x is 1080 × 1440. Presets can replace any of these
+ * numbers from JS without touching the native method signature.
+ */
+export const SPLIT_CARD_STYLE: ExportCardStyle = {
+  width: 360,
+  height: 480,
+  scale: 3,
+  background: "#FFFFFF",
+  contentInset: 16,
+  radius: 0,
+  contentFit: "contain",
+  borders: [{ inset: 16, color: "#DBDBE0", width: 1, radius: 0 }],
+  banner: DEFAULT_BANNER,
+};
+
+export const LONG_IMAGE_STYLE: ExportLongStyle = {
+  scale: 3,
+  background: "#FFFFFF",
+  banner: DEFAULT_BANNER,
+};
 
 const nativeModule = requireOptionalNativeModule<ClackoCaptureNativeModule>(
   "ClackoCapture",
@@ -57,42 +128,11 @@ export const canSaveLongImages = Boolean(nativeModule?.saveImagesToPhotoLibrary)
 /** The module can present a multi-file share sheet. */
 export const canShareLongImages = Boolean(nativeModule?.shareImages);
 
-/** The banner text is part of the exported artifact, not a translated label. */
-export const LONG_IMAGE_BANNER = "Crafted with Clacko";
-
-export interface LongImageStyle {
-  bannerHeight: number;
-  bannerFontSize: number;
-  frameInset: number;
-  frameBackgroundColor: string;
-  borderColor: string;
-  /** Card size in points; split output is cardWidth × cardHeight × cardScale. */
-  cardWidth: number;
-  cardHeight: number;
-  cardScale: number;
-}
-
-/**
- * Visual parameters live in JS: changing the banner, frame or page colour is a
- * hot reload, not a native rebuild.
- */
-export const LONG_IMAGE_STYLE: LongImageStyle = {
-  bannerHeight: 48,
-  bannerFontSize: 13,
-  frameInset: 16,
-  frameBackgroundColor: "#FFFFFF",
-  borderColor: "#DBDBE0",
-  // 360 × 480 points at 3x is the requested 1080 × 1440 vertical card.
-  cardWidth: 360,
-  cardHeight: 480,
-  cardScale: 3,
-};
-
 export async function renderLongImage(
   html: string,
   width: number,
   settleMs = 300,
-  style: LongImageStyle = LONG_IMAGE_STYLE,
+  style: ExportLongStyle = LONG_IMAGE_STYLE,
 ): Promise<LongImageResult> {
   if (!nativeModule?.captureLongImage) {
     throw new Error("Long-image export is not available in this build.");
@@ -100,10 +140,8 @@ export async function renderLongImage(
   return nativeModule.captureLongImage(
     html,
     Math.round(width),
-    LONG_IMAGE_BANNER,
     settleMs,
-    style.bannerHeight,
-    style.bannerFontSize,
+    JSON.stringify(style),
   );
 }
 
@@ -112,7 +150,7 @@ export async function renderSplitImages(
   width: number,
   ranges: SliceRange[],
   settleMs = 300,
-  style: LongImageStyle = LONG_IMAGE_STYLE,
+  style: ExportCardStyle = SPLIT_CARD_STYLE,
 ): Promise<LongImageResult[]> {
   if (!nativeModule?.captureSplitImages) {
     throw new Error("Splitting is not available in this build.");
@@ -120,17 +158,9 @@ export async function renderSplitImages(
   return nativeModule.captureSplitImages(
     html,
     Math.round(width),
-    LONG_IMAGE_BANNER,
     settleMs,
     flattenRanges(ranges),
-    style.frameInset,
-    style.frameBackgroundColor,
-    style.bannerHeight,
-    style.bannerFontSize,
-    style.borderColor,
-    style.cardWidth,
-    style.cardHeight,
-    style.cardScale,
+    JSON.stringify(style),
   );
 }
 

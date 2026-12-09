@@ -15,7 +15,9 @@ import { useI18n } from "../i18n";
 import { THEME } from "../styles/theme";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 import {
+  DEFAULT_BANNER,
   LONG_IMAGE_STYLE,
+  SPLIT_CARD_STYLE,
   canExportLongImage,
   canSplitImages,
   renderLongImage,
@@ -52,10 +54,18 @@ export function ExportSheet({
   const theme = useTheme();
   const { t } = useI18n();
   const { width: screenWidth } = useWindowDimensions();
-  const exportStyle = useMemo(
+  const longStyle = useMemo(
     () => ({
       ...LONG_IMAGE_STYLE,
-      frameBackgroundColor: theme.colors.background,
+      background: theme.colors.background,
+    }),
+    [theme.colors.background],
+  );
+  const cardStyle = useMemo(
+    () => ({
+      ...SPLIT_CARD_STYLE,
+      background: theme.colors.background,
+      banner: DEFAULT_BANNER,
     }),
     [theme.colors.background],
   );
@@ -96,7 +106,7 @@ export function ExportSheet({
     }
     let cancelled = false;
     setLoading(true);
-    void renderLongImage(html, width, settleMs, exportStyle)
+    void renderLongImage(html, width, settleMs, longStyle)
       .then((result) => {
         if (!cancelled) setLongImage(result);
       })
@@ -109,7 +119,7 @@ export function ExportSheet({
     return () => {
       cancelled = true;
     };
-  }, [exportStyle, html, settleMs, t, visible, width]);
+  }, [html, longStyle, settleMs, t, visible, width]);
 
   useEffect(() => {
     if (!visible || mode !== "split" || slices || !longImage || !html) return;
@@ -126,7 +136,7 @@ export function ExportSheet({
         throw new Error("No document metrics");
       }
       const ranges = planSlices(metrics, SLICE_CONTENT_HEIGHT);
-      return renderSplitImages(html, width, ranges, settleMs, exportStyle);
+      return renderSplitImages(html, width, ranges, settleMs, cardStyle);
     })()
       .then((result) => {
         if (!cancelled) setSlices(result);
@@ -140,7 +150,7 @@ export function ExportSheet({
     return () => {
       cancelled = true;
     };
-  }, [exportStyle, getMetrics, html, longImage, mode, settleMs, slices, t, visible, width]);
+  }, [cardStyle, getMetrics, html, longImage, mode, settleMs, slices, t, visible, width]);
 
   const results = useMemo<LongImageResult[]>(
     () => (mode === "split" ? slices ?? [] : longImage ? [longImage] : []),
