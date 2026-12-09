@@ -94,6 +94,12 @@ interface SessionStore {
   restoreAgentById: (agentId: string, workspaceKey: string) => Promise<boolean>;
   catchUpAgent: () => Promise<void>;
   sendMessage: (text: string, attachments?: BackendAttachment[]) => Promise<void>;
+  /**
+   * Re-run the newest user turn in place. Backends that keep the model history
+   * themselves (the local harness) use this instead of sending the prompt
+   * again, so the agent never sees the same message twice.
+   */
+  retryTurn: (text?: string) => Promise<void>;
   editQueued: (id: string, text: string) => void;
   removeQueued: (id: string) => void;
   prioritizeQueued: (id: string) => void;
@@ -1337,6 +1343,28 @@ export const useSessionStore = create<SessionStore>()(
           };
         });
       }
+    },
+
+    retryTurn: async (text?: string) => {
+      const { agentId, isStreaming, _restoreGeneration } = get();
+      if (!agentId || isStreaming) return;
+      const client = getClient();
+      if (client.retryAgentTurn) {
+        // Re-runs the prompt already in history: no second user bubble and no
+        // second copy of the prompt in the model context.
+        set({ agentStatus: "running", isStreaming: true });
+        try {
+          await client.retryAgentTurn(agentId, text);
+          watchFirstStreamStep(agentId, get);
+        } catch {
+          if (get().agentId !== agentId || get()._restoreGeneration !== _restoreGeneration) return;
+          set({ agentStatus: "idle", isStreaming: false });
+        }
+        return;
+      }
+      // Backends that keep history on their side have no in-place retry; the
+      // old resend is the only option there.
+      if (text) await get().sendMessage(text);
     },
 
     editQueued: (id: string, text: string) => {

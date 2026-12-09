@@ -17,6 +17,7 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 
 interface Props {
   item: StreamItem;
+  onRetry?: (text: string) => void;
 }
 
 // A collapsed activity row for a run of tool calls: shows only how many steps
@@ -555,7 +556,36 @@ const UserBubble = memo(function UserBubble({
   );
 });
 
-export const ChatMessageItem = memo(function ChatMessageItem({ item }: Props) {
+const InterruptedNotice = memo(function InterruptedNotice({
+  item,
+  onRetry,
+}: {
+  item: Extract<StreamItem, { kind: "error" }>;
+  onRetry?: (text: string) => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
+  const canRetry = Boolean(item.retryText && onRetry);
+  return (
+    <View style={styles.notice}>
+      <Text style={styles.noticeText}>{t("chat.turnInterrupted")}</Text>
+      {canRetry ? (
+        <PressableRow
+          style={styles.noticeRetry}
+          onPress={() => onRetry?.(item.retryText!)}
+          haptic="light"
+          scale={false}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.retryTurn")}
+        >
+          <Text style={styles.noticeRetryText}>{t("chat.retryTurn")}</Text>
+        </PressableRow>
+      ) : null}
+    </View>
+  );
+});
+
+export const ChatMessageItem = memo(function ChatMessageItem({ item, onRetry }: Props) {
   const styles = useThemedStyles(makeStyles);
   switch (item.kind) {
     case "user_message":
@@ -585,6 +615,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({ item }: Props) {
         </View>
       );
     case "error":
+      if (item.interrupted) return <InterruptedNotice item={item} onRetry={onRetry} />;
       return (
         <View style={[styles.message, styles.errorMessage]}>
           <Text style={styles.errorText} selectable>⚠ {item.message}</Text>
@@ -727,6 +758,36 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.error,
     fontSize: 15,
     lineHeight: 22,
+  },
+  // A turn the system cut short: a calm surface note with one action, not an
+  // error bubble. Same visual weight as the activity rows around it.
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginVertical: 6,
+    marginHorizontal: THEME.spacing.md,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 9,
+    borderRadius: THEME.radii.lg,
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    color: theme.colors.textMuted,
+  },
+  noticeRetry: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: THEME.radii.full,
+    backgroundColor: theme.colors.surface,
+  },
+  noticeRetryText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: theme.colors.text,
   },
   stepDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,

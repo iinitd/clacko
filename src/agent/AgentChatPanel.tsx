@@ -212,9 +212,11 @@ const LoadingRow = memo(function LoadingRow() {
 const DisplayRowItem = memo(function DisplayRowItem({
   row,
   streaming,
+  onRetry,
 }: {
   row: DisplayRow;
   streaming: boolean;
+  onRetry?: (text: string) => void;
 }) {
   if (row.type === "activity") {
     return <ActivityRow items={row.items} streaming={streaming} />;
@@ -225,7 +227,7 @@ const DisplayRowItem = memo(function DisplayRowItem({
   if (row.type === "loading") {
     return <LoadingRow />;
   }
-  return <ChatMessageItem item={row.item} />;
+  return <ChatMessageItem item={row.item} onRetry={onRetry} />;
 });
 
 function AgentTranscript() {
@@ -360,13 +362,27 @@ function AgentTranscript() {
     }
     return list;
   }, [activeRows, committedRows, isStreaming, head.length, tail.length, timelineLoading]);
+  const retryInterruptedTurn = useCallback((text: string) => {
+    const store = useSessionStore.getState();
+    if (store.isStreaming) return;
+    hapticTap("light");
+    // The backend re-runs the prompt already in history, so this does not add a
+    // second user bubble or a duplicate message to the model's context.
+    void store.retryTurn(text).catch(() => {});
+  }, []);
   const renderItem = useCallback(
     // The list is inverted, so index 0 is the newest row. Only that row may
     // animate: older activity in the transcript is history, not progress.
     ({ item, index }: { item: DisplayRow; index: number }) => (
-      <DisplayRowItem row={item} streaming={isStreaming && index === 0} />
+      <DisplayRowItem
+        row={item}
+        streaming={isStreaming && index === 0}
+        // Only the newest row may retry: an older interruption has newer turns
+        // after it, and rerunning it out of order would rewrite the context.
+        onRetry={!isStreaming && index === 0 ? retryInterruptedTurn : undefined}
+      />
     ),
-    [isStreaming],
+    [isStreaming, retryInterruptedTurn],
   );
 
   return (

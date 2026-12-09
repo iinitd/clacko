@@ -4,8 +4,12 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppState, Appearance, StyleSheet, Platform } from "react-native";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { usePreferencesStore, type AppearancePreference } from "../src/stores/preferences-store";
+import { useSessionStore } from "../src/stores/session-store";
+import { useAgentActivityStore } from "../src/stores/agent-activity-store";
 import { useTheme } from "../src/styles/use-appearance";
+import { beginBackgroundRun, endBackgroundRun } from "../modules/clacko-background";
 import { flushCatalogCache } from "../src/stores/backend-catalog-store";
 import { flushDocumentCache } from "../src/stores/document-cache-store";
 import { flushFilesPreview } from "../src/stores/files-store";
@@ -209,6 +213,30 @@ function installMobileOverscrollGuard(): () => void {
 
 export default function RootLayout() {
   const theme = useTheme();
+  // A run streams from inside this process, and iOS suspends a backgrounded
+  // app within seconds. Hold the screen awake while any session is working, and
+  // keep a background task open so a turn that is nearly done gets its ~30
+  // second tail instead of being cut the moment the app leaves the foreground.
+  // Neither keeps a multi-minute run alive; that has to live on a server.
+  const activeStreaming = useSessionStore((state) => state.isStreaming);
+  const runningSessions = useAgentActivityStore((state) => state.running);
+  const anyTurnRunning = activeStreaming || Object.keys(runningSessions).length > 0;
+  useEffect(() => {
+    if (Platform.OS === "web" || !anyTurnRunning) return;
+    void activateKeepAwakeAsync("clacko-agent-run");
+    beginBackgroundRun();
+    // Re-request at the moment the app actually leaves: iOS spends the window
+    // from the transition, and a fresh task is the cleanest way to guarantee
+    // the full grace period rather than whatever remained of an older one.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") beginBackgroundRun();
+    });
+    return () => {
+      subscription.remove();
+      void deactivateKeepAwake("clacko-agent-run");
+      endBackgroundRun();
+    };
+  }, [anyTurnRunning]);
   // iOS hands documents opened from other apps to `Documents/Inbox`. Move them
   // into the workspace before the file tree loads, so the document the user
   // just tapped is already there.

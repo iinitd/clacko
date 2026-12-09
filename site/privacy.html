@@ -20,17 +20,18 @@
       </header>
 
       <h1>Privacy policy</h1>
-      <p class="meta">Effective 11 November 2026</p>
+      <p class="meta">Effective 5 December 2026</p>
 
       <p>
         Clacko is a client app. It stores your workspace on your device and talks only to
-        the servers you configure. The developer does not operate a service that receives
-        your documents, conversations, or connection credentials.
+        the servers and model endpoints you configure. The developer does not operate a
+        service that receives your documents, conversations, or connection credentials.
       </p>
 
       <h2>What Clacko stores on your device</h2>
       <ul>
         <li>Connection profiles, including server addresses, passwords, and tokens you enter.</li>
+        <li>Model API keys you add for the built-in agent.</li>
         <li>Preferences, such as prompts, recent projects, document positions, and preview state.</li>
         <li>Places where you left off, so the app can restore the same view next time.</li>
       </ul>
@@ -46,14 +47,19 @@
           file content, and commands you ask the app to send.
         </li>
         <li>
+          Requests to the model provider you configure for the built-in agent: the prompt,
+          the file content the agent reads, and any images you attach, sent so the model
+          can answer. These go directly to the endpoint you entered, with your key.
+        </li>
+        <li>
           The connection handshake, including the password or token and, for OpenClaw, a
           device identity key that proves this device to that gateway.
         </li>
         <li>Images you attach to a message, sent to the server handling that conversation.</li>
       </ul>
       <p>
-        Those servers are run by you or by someone you chose. Their handling of your data
-        is governed by their configuration and policies, not by this one.
+        Those servers and endpoints are run by you or by someone you chose. Their handling
+        of your data is governed by their configuration and policies, not by this one.
       </p>
 
       <h2>Photos</h2>

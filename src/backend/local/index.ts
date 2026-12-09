@@ -1,4 +1,5 @@
 import { toByteArray } from "base64-js";
+import { AppState } from "react-native";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import {
@@ -109,6 +110,26 @@ const MODEL_CONTEXT_MAX_MESSAGES = 80;
 // leave room for the answer.
 const MODEL_CONTEXT_MAX_TOKENS = 96_000;
 const TOKENS_PER_IMAGE = 1_600;
+
+// When the app last left the foreground. A run that fails after this moment
+// was cut by the system going to the background, not by the provider rejecting
+// the request, so it should read as an interruption with a retry rather than as
+// a red failure.
+let leftForegroundAt = 0;
+AppState.addEventListener("change", (state) => {
+  if (state !== "active") leftForegroundAt = Date.now();
+});
+
+// Transport failures can also happen without the app ever backgrounding (a
+// dropped Wi-Fi handoff, a gateway reset). They are still retryable and worth
+// the same calm notice.
+const TRANSPORT_INTERRUPTION =
+  /network connection was lost|network request failed|connection (?:was )?(?:lost|reset|closed)|fetch failed|socket|stream (?:ended|closed|aborted)|timed? out/i;
+
+function interruptedDuringRun(message: string, startedAt: number): boolean {
+  if (leftForegroundAt >= startedAt) return true;
+  return TRANSPORT_INTERRUPTION.test(message);
+}
 
 // Images are the only attachment a model can read directly; anything else is
 // named in the text so the agent can open it with the file tools.
@@ -236,8 +257,12 @@ function recentMessages(messages: ModelMessage[]): {
     return { messages, omitted: 0, opening };
   }
 
-  // Walk back from the newest message, then start on a user turn so a tool call
-  // and its result stay together.
+  // Walk back from the newest message until the cap is reached, then move the
+  // start back to the user turn that owns the oldest kept message. It must go
+  // backwards: walking forward to the *next* user turn skips the assistant
+  // reply the user is answering, so a bare follow-up like "put it in the
+  // workspace" arrives with nothing to refer to. Long, tool-heavy turns hit
+  // this first because their tool output is what exhausts the budget.
   let start = messages.length;
   let kept = 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -249,8 +274,7 @@ function recentMessages(messages: ModelMessage[]): {
     kept += size;
     start = index;
   }
-  while (start < messages.length && messages[start]?.role !== "user") start += 1;
-  if (start >= messages.length) start = Math.max(0, messages.length - 1);
+  while (start > 0 && messages[start]?.role !== "user") start -= 1;
 
   let window = messages.slice(start);
   let budget = window.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
@@ -396,7 +420,9 @@ function usageFrom(total: {
   inputTokens?: number;
   outputTokens?: number;
   inputTokenDetails?: { cacheReadTokens?: number };
-}): BackendUsage | undefined {
+} | undefined): BackendUsage | undefined {
+  // A stream cut off before the finish part can report no usage at all.
+  if (!total) return undefined;
   if (total.inputTokens === undefined && total.outputTokens === undefined) return undefined;
   return {
     inputTokens: total.inputTokens,
@@ -552,6 +578,23 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     }, 500));
   };
 
+  const lastUserText = (entries: BackendTimelineEntry[]): string | undefined => {
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      const item = entries[index]?.item;
+      if (item?.type === "user_message" && item.text.trim()) return item.text;
+    }
+    return undefined;
+  };
+
+  const userMessageText = (message: ModelMessage): string => {
+    if (typeof message.content === "string") return message.content.trim();
+    return message.content
+      .filter((part): part is { type: "text"; text: string } => part.type === "text")
+      .map((part) => part.text)
+      .join("\n")
+      .trim();
+  };
+
   const loadPersistedSessions = async (): Promise<void> => {
     if (!root) return;
     const directory = sessionDirectory();
@@ -599,6 +642,33 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           seq: typeof parsed.seq === "number" ? parsed.seq : parsed.entries.length,
           controller: null,
         });
+
+        // A session that was still running when the process went away cannot
+        // resume: its request died with the app. Leave a calm, retryable note
+        // at the end of the transcript instead of a dangling streaming turn.
+        if (parsed.agent.status === "running") {
+          const restored = sessions.get(parsed.agent.id)!;
+          const lastItem = restored.entries[restored.entries.length - 1]?.item;
+          if (!(lastItem?.type === "error" && lastItem.interrupted)) {
+            const retryText = lastUserText(restored.entries);
+            const seq = restored.seq + 1;
+            restored.seq = seq;
+            restored.entries.push({
+              item: {
+                type: "error",
+                message: "The last turn was interrupted before it finished.",
+                interrupted: true,
+                ...(retryText ? { retryText } : {}),
+              },
+              timestamp: now(),
+              seqStart: seq,
+              seqEnd: seq,
+              sourceSeqRanges: [{ startSeq: seq, endSeq: seq }],
+            });
+          }
+          scheduleSave(restored);
+        }
+
       } catch {
         // Ignore a corrupt/partial session file.
       }
@@ -920,6 +990,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     session: LocalSession,
     userText: string,
     attachments?: BackendAttachment[],
+    options?: { reuseUserMessage?: boolean },
   ) => {
     session.agent.status = "running";
     session.agent.updatedAt = now();
@@ -930,11 +1001,6 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     publishAgent(session);
     emitEvent(session, { type: "turn_started" });
 
-    const files = await stageAttachments(session, attachments);
-    session.messages.push({
-      role: "user",
-      content: userContent(userText, files.images, files.paths),
-    });
     const controller = new AbortController();
     session.controller = controller;
 
@@ -943,7 +1009,21 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       model: session.agent.model,
       messages: session.messages.length,
     });
+    const startedAt = Date.now();
+    // The stream can report a failure as an `error` part and then also throw;
+    // one row is enough.
+    let errorEmitted = false;
     try {
+      // Attachments are staged into the workspace before the model sees the
+      // turn. This used to sit outside the try, so a failed write rejected
+      // unhandled and left the session "running" with nothing to retry.
+      const files = await stageAttachments(session, attachments);
+      if (!options?.reuseUserMessage) {
+        session.messages.push({
+          role: "user",
+          content: userContent(userText, files.images, files.paths),
+        });
+      }
       if (!apiEnabled) {
         throw new Error("Model API is disabled for this workspace.");
       }
@@ -1105,6 +1185,14 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         stopWhen: stepCountIs(MAX_STEPS),
         abortSignal: controller.signal,
         maxRetries: 1,
+        // The provider default is `console.error`, which React Native's dev
+        // LogBox turns into a red toast for an error we already turn into a
+        // calm interrupted notice. Keep it in the log, not in the UI.
+        onError: ({ error }: { error: unknown }) => {
+          console.log("[local] provider error", {
+            message: error instanceof Error ? error.message : String(error),
+          });
+        },
         headers: provider.profile.chatHeaders(session.agent.id),
       });
 
@@ -1154,12 +1242,26 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
               input: part.input,
             });
             break;
-          case "error":
+          case "error": {
+            const streamMessage = part.error instanceof Error
+              ? part.error.message
+              : String(part.error);
+            const interrupted = interruptedDuringRun(streamMessage, startedAt);
+            // Keep the stack in the device log; the transcript only needs the
+            // message, but "undefined is not a function" alone names nothing.
+            console.log("[local] stream error", {
+              message: streamMessage,
+              interrupted,
+              stack: part.error instanceof Error ? part.error.stack : undefined,
+            });
+            errorEmitted = true;
             emit(session, {
               type: "error",
-              message: part.error instanceof Error ? part.error.message : String(part.error),
+              message: interrupted ? "The turn was interrupted before it finished." : streamMessage,
+              ...(interrupted ? { interrupted: true, retryText: userText } : {}),
             });
             break;
+          }
           case "finish": {
             finishReason = part.finishReason;
             const usage = usageFrom(part.totalUsage);
@@ -1194,13 +1296,29 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.log("[local] run failed", { agentId: session.agent.id, message });
-      emit(session, { type: "error", message });
+      const canceled = controller.signal.aborted;
+      const interrupted = !canceled && interruptedDuringRun(message, startedAt);
+      console.log("[local] run failed", {
+        agentId: session.agent.id,
+        message,
+        interrupted,
+        backgroundedSince: leftForegroundAt >= startedAt,
+        stack: error instanceof Error ? error.stack : undefined,
+      });
+      // A turn the reader stopped does not need an error row of its own; the
+      // turn_canceled event already ends it.
+      if (!canceled && !errorEmitted) {
+        emit(session, {
+          type: "error",
+          message: interrupted ? "The turn was interrupted before it finished." : message,
+          ...(interrupted ? { interrupted: true, retryText: userText } : {}),
+        });
+      }
       session.agent.status = "idle";
       session.agent.updatedAt = now();
       publishAgent(session);
       emitEvent(session, {
-        type: controller.signal.aborted ? "turn_canceled" : "turn_failed",
+        type: canceled ? "turn_canceled" : "turn_failed",
       });
     } finally {
       if (session.controller === controller) session.controller = null;
@@ -1414,6 +1532,40 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         messageId: sendOptions?.messageId,
       });
       void runTurn(session, text, sendOptions?.attachments);
+    },
+
+    async retryAgentTurn(agentId, expectedText?: string) {
+      const session = requireSession(agentId);
+      if (session.agent.status === "running" || session.controller) {
+        throw new Error("This session is already running.");
+      }
+      let index = session.messages.length - 1;
+      while (index >= 0 && session.messages[index]?.role !== "user") index -= 1;
+
+      let prompt: string | null = null;
+      if (index >= 0) {
+        const lastText = userMessageText(session.messages[index]!);
+        // An attached file appends a note to the saved text, so match on the
+        // original prefix rather than exact equality.
+        if (!expectedText || lastText === expectedText || lastText.startsWith(expectedText)) {
+          prompt = lastText;
+          // A failed attempt can leave an assistant fragment or tool call behind
+          // the prompt. Drop that debris so the retry starts from the prompt.
+          session.messages.splice(index + 1);
+        }
+      }
+      if (!prompt) {
+        // The prompt never made it into the saved history (the app died right
+        // after sending). Append it rather than rerunning an older turn.
+        const fallback = (expectedText ?? "").trim();
+        if (!fallback) throw new Error("There is no user message to retry.");
+        session.messages.push({ role: "user", content: fallback });
+        prompt = fallback;
+      }
+      console.log("[local] retry", { agentId, length: prompt.length });
+      // Keep the prompt that is already in history: appending another copy made
+      // the model think the reader had sent the same message several times.
+      void runTurn(session, prompt, undefined, { reuseUserMessage: true });
     },
 
     async fetchAgentTimeline(agentId, timelineOptions?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline> {

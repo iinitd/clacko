@@ -4,6 +4,10 @@ import { Pressable, View, Text, TouchableOpacity, StyleSheet, ScrollView } from 
 import type { DocumentHeading } from "./file-content";
 import { Icon } from "../components/Icon";
 import { hapticTap } from "../components/PressableRow";
+import {
+  LongImageActions,
+  type LongImageBusy,
+} from "../components/LongImageActions";
 import { THEME } from "../styles/theme";
 import { useEditorStore } from "../stores/editor-store";
 import { fileContentToHtml } from "./file-content";
@@ -24,6 +28,9 @@ export function DocumentToc({
   onToggle,
   onSelect,
   onOpenFiles,
+  onSaveLongImage,
+  onExportLongImage,
+  busy = null,
 }: {
   title: string;
   headings: DocumentHeading[];
@@ -32,6 +39,15 @@ export function DocumentToc({
   onSelect: (index: number) => void;
   /** Opens the file list. Omitted where there is no workspace behind the page. */
   onOpenFiles?: () => void;
+  /**
+   * Renders the document panel's action row and turns the right-hand trigger
+   * into a details button. Omitted for renderers that cannot produce a long
+   * image (EPUB, PDF, image), which keeps their title bar exactly as before.
+   */
+  onSaveLongImage?: () => void;
+  onExportLongImage?: () => void;
+  /** Which pill is currently rendering; the other pill is disabled meanwhile. */
+  busy?: LongImageBusy;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -84,6 +100,10 @@ export function DocumentToc({
     () => headings.some((h) => h.level > minLevel),
     [headings, minLevel],
   );
+  // A document panel always has the export action for Markdown/code. For
+  // renderers that only ever had an outline (EPUB, image, PDF), keep the old
+  // trigger and the old outline-only panel untouched.
+  const hasActions = Boolean(onExportLongImage);
 
   return (
     <View style={styles.wrap}>
@@ -132,8 +152,9 @@ export function DocumentToc({
         </View>
       </TouchableOpacity>
 
-      {hasToc ? (
-        // Tapping the title chooses the file; the outline lives on the right.
+      {hasToc || hasActions ? (
+        // Tapping the title chooses the file; the outline and document actions
+        // live on the right.
         <Pressable
           style={({ pressed }) => [styles.tocButton, pressed && styles.filesButtonPressed]}
           onPress={() => {
@@ -141,53 +162,76 @@ export function DocumentToc({
             onToggle();
           }}
           accessibilityRole="button"
-          accessibilityLabel="Toggle table of contents"
+          accessibilityLabel={
+            hasActions ? t("editor.documentInfo") : "Toggle table of contents"
+          }
           accessibilityState={{ expanded: open }}
         >
           <Icon
-            name="list"
+            name={hasActions ? "more" : "list"}
             size={19}
             color={open ? theme.colors.text : theme.colors.textMuted}
           />
         </Pressable>
       ) : null}
 
-      {open && hasToc ? (
-        <View style={styles.tocPanel}>
-          <ScrollView
-            style={styles.tocScroll}
-            contentContainerStyle={styles.tocContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            {headings.map((h) => (
-              <TouchableOpacity
-                key={h.index}
-                style={[
-                  styles.tocRow,
-                  { paddingLeft: THEME.spacing.lg + 8 + (h.level - minLevel) * 16 },
-                ]}
-                activeOpacity={0.6}
-                onPress={() => {
-                  hapticTap("selection");
-                  onSelect(h.index);
-                }}
+      {open && (hasToc || hasActions) ? (
+        <View style={[styles.tocPanel, hasActions && styles.documentPanel]}>
+          {hasToc ? (
+            <>
+              {hasActions ? (
+                <Text style={styles.sectionLabel}>{t("editor.outline")}</Text>
+              ) : null}
+              <ScrollView
+                style={styles.tocScroll}
+                contentContainerStyle={styles.tocContent}
+                keyboardShouldPersistTaps="handled"
               >
-                <Text
-                  style={[
-                    styles.tocText,
-                    h.level <= minLevel
-                      ? hasNesting
-                        ? styles.tocTextTop
-                        : styles.tocTextFlat
-                      : styles.tocTextNested,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {h.text}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
+                {headings.map((h) => (
+                  <TouchableOpacity
+                    key={h.index}
+                    style={[
+                      styles.tocRow,
+                      { paddingLeft: THEME.spacing.lg + 8 + (h.level - minLevel) * 16 },
+                    ]}
+                    activeOpacity={0.6}
+                    onPress={() => {
+                      hapticTap("selection");
+                      onSelect(h.index);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.tocText,
+                        h.level <= minLevel
+                          ? hasNesting
+                            ? styles.tocTextTop
+                            : styles.tocTextFlat
+                          : styles.tocTextNested,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {h.text}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </>
+          ) : hasActions ? (
+            <Text style={styles.emptyOutline}>{t("editor.noOutline")}</Text>
+          ) : null}
+
+          {hasActions ? (
+            <>
+              <View style={styles.panelDivider} />
+              <LongImageActions
+                onSave={onSaveLongImage}
+                onExport={onExportLongImage}
+                busy={busy}
+                style={styles.exportRow}
+              />
+            </>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -263,6 +307,43 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
     backgroundColor: theme.colors.background,
+  },
+  documentPanel: {
+    borderWidth: 0,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.xs,
+    shadowColor: theme.colors.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 8,
+  },
+  panelDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginTop: THEME.spacing.xs,
+    marginHorizontal: THEME.spacing.lg,
+    backgroundColor: theme.colors.borderSoft,
+  },
+  exportRow: {
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.xs,
+  },
+  sectionLabel: {
+    marginTop: THEME.spacing.sm,
+    paddingHorizontal: THEME.spacing.lg + 8,
+    paddingBottom: 2,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    color: theme.colors.textMuted,
+  },
+  emptyOutline: {
+    paddingHorizontal: THEME.spacing.lg + 8,
+    paddingVertical: THEME.spacing.md,
+    fontSize: 14,
+    color: theme.colors.textMuted,
   },
   tocScroll: {
     maxHeight: 260,

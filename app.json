@@ -16,6 +16,7 @@
           "NSAllowsArbitraryLoads": true
         },
         "NSLocalNetworkUsageDescription": "Clacko connects to agent servers running on your computer or local network, such as Paseo, OpenClaw, and OpenCode.",
+        "NSPhotoLibraryAddUsageDescription": "Clacko saves exported document images to your photo library.",
         "UIFileSharingEnabled": true,
         "LSSupportsOpeningDocumentsInPlace": true,
         "CFBundleDocumentTypes": [

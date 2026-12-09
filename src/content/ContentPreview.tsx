@@ -17,6 +17,7 @@ import { EditorView } from "../editor/EditorView";
 import { useContentStore } from "./content-store";
 import { getPlugin } from "../plugins";
 import type { PreviewRendererProps } from "../plugins";
+import { isWeb } from "../constants/platform";
 import { ContentActivityBanner } from "./ContentActivityBanner";
 import { useSessionStore } from "../stores/session-store";
 import { PressableRow } from "../components/PressableRow";
@@ -39,10 +40,15 @@ export const ContentPreview = memo(function ContentPreview(
   const isStreaming = useSessionStore((state) => state.isStreaming);
   const plugin = getPlugin(activePluginId) ?? getPlugin(DEFAULT_PLUGIN_ID);
   const Renderer = (plugin?.kind === "preview" ? plugin.Renderer : EditorView) as React.ComponentType<PreviewRendererProps>;
+  // Root-scope previews (the web preview) own a header with the page title and
+  // the long-image actions; showing this generic bar too would duplicate it.
+  // The web build keeps the generic bar because its renderer has no header.
+  const pluginOwnsHeader =
+    !isWeb && plugin?.kind === "preview" && plugin.scope === "root";
 
   return (
     <View style={styles.container}>
-      {props.hideHeader ? null : (
+      {props.hideHeader || pluginOwnsHeader ? null : (
       <View style={styles.header}>
         {props.onRequestFiles ? (
           <PressableRow
