@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import PDFKit
 import Photos
 import UIKit
 import WebKit
@@ -8,14 +9,15 @@ import WebKit
  *
  * The document renderer already produces a complete HTML page, including its
  * own CSS and inlined images. We load that page into an offscreen WKWebView,
- * let WebKit lay the whole thing out, snapshot the full content rect, and
- * append the white Clacko banner in the same pass. The result is written to
- * the temporary directory and handed back as a file URL so the JS side can
- * open the system share sheet without another native dependency.
+ * let WebKit lay the whole thing out, and print it to a PDF with a custom
+ * content rect. WebKit paginates the PDF at its 14,400-point page limit; the
+ * pages are continuous, so we rasterise them into one tall image and append the
+ * white Clacko banner in the same pass.
  *
- * The web view is mounted behind the app's root view while it renders. WebKit
- * only takes snapshots for a view that is attached to a window; parking it at
- * the back keeps it out of sight without a second UIWindow fighting the scene.
+ * PDF is used instead of `takeSnapshot` because a WKWebView that is not on
+ * screen can lay out but does not paint: snapshotting it produced a correctly
+ * sized but blank image. `createPDF` renders the page tree offscreen and is
+ * reliable without parking a web view over the app.
  */
 public class ClackoCaptureModule: Module {
   private var capturer: LongImageCapturer?
@@ -96,22 +98,20 @@ public class ClackoCaptureModule: Module {
 }
 
 private enum LongImageError: LocalizedError {
-  case noWindow
   case loadFailed(String)
   case measureFailed
   case emptyContent
   case tooTall
-  case snapshotFailed(String)
+  case pdfFailed(String)
   case encodeFailed
 
   var errorDescription: String? {
     switch self {
-    case .noWindow: return "No window is available to render the document."
     case .loadFailed(let message): return "Could not load the document: \(message)"
     case .measureFailed: return "Could not measure the document."
     case .emptyContent: return "The document has no content to export."
     case .tooTall: return "This document is too long to export as one image."
-    case .snapshotFailed(let message): return "Could not capture the document: \(message)"
+    case .pdfFailed(let message): return "Could not render the document: \(message)"
     case .encodeFailed: return "Could not encode the image."
     }
   }
@@ -151,11 +151,6 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 
   func start() {
-    guard let window = Self.keyWindow() else {
-      finish(.failure(LongImageError.noWindow))
-      return
-    }
-
     let configuration = WKWebViewConfiguration()
     let webView = WKWebView(
       frame: CGRect(x: 0, y: 0, width: width, height: 900),
@@ -166,9 +161,6 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     webView.backgroundColor = .white
     webView.isUserInteractionEnabled = false
     webView.scrollView.isScrollEnabled = false
-    // Behind every app surface: WebKit needs a window, the reader must not see
-    // the intermediate page.
-    window.insertSubview(webView, at: 0)
     self.webView = webView
 
     let timeout = DispatchWorkItem { [weak self] in
@@ -190,7 +182,6 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     timeout?.cancel()
     timeout = nil
     webView?.stopLoading()
-    webView?.removeFromSuperview()
     webView?.navigationDelegate = nil
     webView = nil
     completion(result)
@@ -228,7 +219,14 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     // For an export we want the document's natural height, so neutralise the
     // viewport-height rules the shell sets on html/body/#kel-flash/#kel-root.
     let css = """
-    html, body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; }
+    @page { margin: 0; }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     html, body, #kel-flash, #kel-root.tiptap {
       height: auto !important;
       min-height: 0 !important;
@@ -281,69 +279,55 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         self.finish(.failure(LongImageError.emptyContent))
         return
       }
-      let scale = UIScreen.main.scale
-      // Shrink the raster scale rather than refuse a long note. Below 1.5x the
-      // text stops being pleasant to read, so that is the hard floor.
-      let renderScale = max(1.5, min(scale, self.maxPixelHeight / (height + self.bannerHeight)))
-      if (height + self.bannerHeight) * renderScale > self.maxPixelHeight + 1 {
-        self.finish(.failure(LongImageError.tooTall))
-        return
-      }
-
-      webView.frame = CGRect(
-        x: webView.frame.origin.x,
-        y: webView.frame.origin.y,
-        width: self.width,
-        height: height
-      )
-      // Yield once so WebKit adopts the new bounds before it renders the
-      // snapshot.
-      DispatchQueue.main.async {
-        self.snapshot(webView, contentHeight: height, renderScale: renderScale)
-      }
+      self.renderPDF(webView, contentHeight: height)
     }
   }
 
-  private func snapshot(_ webView: WKWebView, contentHeight: CGFloat, renderScale: CGFloat) {
-    let configuration = WKSnapshotConfiguration()
+  private func renderPDF(_ webView: WKWebView, contentHeight: CGFloat) {
+    let configuration = WKPDFConfiguration()
     configuration.rect = CGRect(x: 0, y: 0, width: width, height: contentHeight)
-    configuration.afterScreenUpdates = true
 
-    webView.takeSnapshot(with: configuration) { [weak self] image, error in
+    webView.createPDF(configuration: configuration) { [weak self] result in
       guard let self else { return }
-      if let error {
-        self.finish(.failure(LongImageError.snapshotFailed(error.localizedDescription)))
-        return
-      }
-      guard let image else {
-        self.finish(.failure(LongImageError.snapshotFailed("empty snapshot")))
-        return
-      }
-      do {
-        let output = try self.compose(image, bannerText: self.bannerText, scale: renderScale)
-        self.finish(.success(output))
-      } catch {
-        self.finish(.failure(error))
+      switch result {
+      case .success(let data):
+        do {
+          let output = try self.composePDF(data)
+          self.finish(.success(output))
+        } catch {
+          self.finish(.failure(error))
+        }
+      case .failure(let error):
+        self.finish(.failure(LongImageError.pdfFailed(error.localizedDescription)))
       }
     }
   }
 
-  private func compose(
-    _ image: UIImage,
-    bannerText: String,
-    scale: CGFloat
-  ) throws -> [String: Any] {
-    let width = image.size.width
-    let contentHeight = image.size.height
-    let banner = bannerHeight
-    let totalHeight = contentHeight + banner
+  private func composePDF(_ data: Data) throws -> [String: Any] {
+    guard let document = PDFDocument(data: data), document.pageCount > 0 else {
+      throw LongImageError.pdfFailed("empty PDF")
+    }
+    let pages = (0..<document.pageCount).compactMap { document.page(at: $0) }
+    guard let first = pages.first else {
+      throw LongImageError.pdfFailed("empty PDF")
+    }
 
-    if totalHeight * scale > maxPixelHeight + 1 {
+    let firstBox = first.bounds(for: .mediaBox)
+    guard firstBox.width > 0 else {
+      throw LongImageError.pdfFailed("empty page")
+    }
+    let scaleX = width / firstBox.width
+    let pageHeights = pages.map { $0.bounds(for: .mediaBox).height * scaleX }
+    let contentHeight = pageHeights.reduce(0, +)
+    let totalHeight = contentHeight + bannerHeight
+
+    let renderScale = min(UIScreen.main.scale, maxPixelHeight / totalHeight)
+    guard renderScale >= 1.5 else {
       throw LongImageError.tooTall
     }
 
     let format = UIGraphicsImageRendererFormat.default()
-    format.scale = scale
+    format.scale = renderScale
     format.opaque = true
     let renderer = UIGraphicsImageRenderer(
       size: CGSize(width: width, height: totalHeight),
@@ -351,20 +335,33 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     )
 
     let composed = renderer.image { context in
+      let cg = context.cgContext
       // The page itself decides its background; paint white first so any
-      // transparency in the snapshot resolves to paper, not black.
+      // transparency in the PDF resolves to paper, not black.
       UIColor.white.setFill()
       context.fill(CGRect(x: 0, y: 0, width: width, height: totalHeight))
-      image.draw(in: CGRect(x: 0, y: 0, width: width, height: contentHeight))
 
-      let bannerRect = CGRect(x: 0, y: contentHeight, width: width, height: banner)
+      var y: CGFloat = 0
+      for (index, page) in pages.enumerated() {
+        let pageHeight = pageHeights[index]
+        cg.saveGState()
+        // PDF coordinates start at the bottom-left; flip into the UIKit
+        // context before drawing each page at its own vertical offset.
+        cg.translateBy(x: 0, y: y + pageHeight)
+        cg.scaleBy(x: scaleX, y: -scaleX)
+        page.draw(with: .mediaBox, to: cg)
+        cg.restoreGState()
+        y += pageHeight
+      }
+
+      let bannerRect = CGRect(x: 0, y: contentHeight, width: width, height: bannerHeight)
       UIColor.white.setFill()
       context.fill(bannerRect)
 
       // A hairline keeps the banner legible when the document already ends on
       // white; without it the text floats in an unexplained white band.
       UIColor(red: 0.89, green: 0.89, blue: 0.91, alpha: 1).setFill()
-      context.fill(CGRect(x: 0, y: contentHeight, width: width, height: 1 / scale))
+      context.fill(CGRect(x: 0, y: contentHeight, width: width, height: 1 / renderScale))
 
       let paragraph = NSMutableParagraphStyle()
       paragraph.alignment = .right
@@ -378,19 +375,19 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
       let textHeight = text.size(withAttributes: attributes).height
       let textRect = CGRect(
         x: 20,
-        y: contentHeight + (banner - textHeight) / 2,
+        y: contentHeight + (bannerHeight - textHeight) / 2,
         width: width - 40,
         height: textHeight
       )
       text.draw(in: textRect, withAttributes: attributes)
     }
 
-    guard let data = composed.pngData() else {
+    guard let png = composed.pngData() else {
       throw LongImageError.encodeFailed
     }
     let name = "clacko-long-\(UUID().uuidString).png"
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-    try data.write(to: url, options: .atomic)
+    try png.write(to: url, options: .atomic)
 
     return [
       "uri": url.absoluteString,
@@ -400,14 +397,6 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 
   // MARK: - Helpers
-
-  private static func keyWindow() -> UIWindow? {
-    let scenes = UIApplication.shared.connectedScenes
-      .compactMap { $0 as? UIWindowScene }
-    let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    let windows = active?.windows ?? UIApplication.shared.windows
-    return windows.first { $0.isKeyWindow } ?? windows.first
-  }
 
   private static func javaScriptString(_ value: String) -> String {
     guard
