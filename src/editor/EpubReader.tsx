@@ -19,6 +19,7 @@ import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appear
 import { THEME } from "../styles/theme";
 import { DocumentToc } from "./DocumentToc";
 import { bytesToBase64 } from "./resolve-doc-images";
+import { TapSurface, hasNativeTapSurface } from "./tap-surface";
 import type { BackendAttachment } from "../backend";
 
 /**
@@ -39,6 +40,11 @@ const READER_LIBRARY = require("../../assets/reader.epubjs") as number;
 const READER_JSZIP = require("../../assets/jszip.epubjs") as number;
 
 const CHUNK_SIZE = 32768;
+
+// Bumped whenever the page script below changes. It names the cache folder, so
+// a WebView can never come back with the previous page for the same book — the
+// URL itself changes — and the page reports it so a device can be checked.
+const PAGE_VERSION = 6;
 
 const PAGE_HTML = `<!DOCTYPE html>
 <html>
@@ -77,6 +83,8 @@ const PAGE_HTML = `<!DOCTYPE html>
       }
 
       var rendition = null;
+      // The last place the book actually landed; a rebuild resumes here.
+      var lastCfi = null;
       // The reader's own colours; the host injects the current theme after
       // load. Keeping a resolved pair here (rather than a dark flag) lets a
       // third theme reach the book without touching this script's logic.
@@ -84,6 +92,8 @@ const PAGE_HTML = `<!DOCTYPE html>
       var chunks = [];
       // "paged" turns columns on a tap; "scroll" stacks chapters and scrolls.
       var MODE = __EPUB_MODE__;
+      // Reported back so a device can be checked against the source.
+      var PAGE_VERSION = __PAGE_VERSION__;
       // Typography overrides, baked in so the first page already has them.
       var TYPOGRAPHY = __EPUB_TYPOGRAPHY__;
 
@@ -94,10 +104,15 @@ const PAGE_HTML = `<!DOCTYPE html>
         var size = Number(settings && settings.fontSize) || 17;
         var leading = Number(settings && settings.lineHeight) || 1.65;
         var align = settings && settings.align === "justify" ? "justify" : "left";
+        // In em, so the spacing scales with the text size. The fallback matches
+        // DEFAULT_EPUB_TYPOGRAPHY; the store fills the field on older installs.
+        var spacing = settings && typeof settings.letterSpacing === "number"
+          ? settings.letterSpacing
+          : 0.04;
         return [
           "html, body { font-size: " + size + "px !important; }",
           "body { text-align: " + align + " !important; }",
-          "body, body div, body p, body li, body dd, body blockquote { line-height: " + leading + " !important; }",
+          "body, body div, body p, body li, body dd, body blockquote { line-height: " + leading + " !important; letter-spacing: " + spacing + "em !important; }",
           "body p { margin: 0.55em 0 !important; text-indent: 2em !important; }",
           "body h1, body h2, body h3, body h4, body h5, body h6 { line-height: 1.3 !important; text-indent: 0 !important; }",
           "body img, body svg, body video { max-width: 100% !important; height: auto !important; }",
@@ -205,28 +220,21 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
-      // In paged mode epub.js only renders the visible column unless it is told
-      // to look ahead. One page of margin means the neighbouring column is
-      // ready, so a tap paints immediately instead of waiting for a layout.
-      function warmNeighbours() {
-        if (MODE !== "paged" || !rendition || !rendition.manager) return;
-        try {
-          var width = (rendition.layout && rendition.layout.width) || 0;
-          if (!width) return;
-          // Two columns of lookahead: one covers the next tap, the second
-          // covers the tap after that on a slow chapter.
-          var offset = width * 2;
-          if (rendition.manager.settings.offset === offset) return;
-          rendition.manager.settings.offset = offset;
-          rendition.manager.update();
-        } catch (error) {
-          // Prefetching is an optimisation; the reader works without it.
-        }
-      }
+      // epub.js already lays out one page beyond the visible column: after every
+      // turn it enqueues a check() that appends the next section when the
+      // readable window reaches its end. Do not raise that lookahead through
+      // manager.update(). currentLocation() resets the lookahead on every
+      // relocation, so an app-level override re-ran update() after every turn,
+      // and update() destroys and re-displays section views. A tap that crossed
+      // a section boundary then cleared views it was still waiting on, the
+      // queue never drained, and every later turn waited behind it.
 
-      function start(input, resumeCfi) {
+      var book = null;
+      var bookBuffer = null;
+
+      function openBook(input, resumeCfi) {
         try {
-          var book = ePub(input);
+          book = ePub(input);
           applyViewerMargin();
           rendition = book.renderTo("viewer", MODE === "paged"
             ? { width: "100%", height: "100%", flow: "paginated", spread: "none" }
@@ -241,23 +249,25 @@ const PAGE_HTML = `<!DOCTYPE html>
           try {
             rendition.hooks.content.register(function (contents) {
               injectTypography(contents);
+              watchTaps(contents);
             });
           } catch (error) {
             // The ready-time pass still styles the first chapter.
           }
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
+            rebuilding = false;
             post({ type: "ready" });
             if (pendingTheme) window.kelApplyTheme(pendingTheme);
-            warmNeighbours();
           }).catch(function (error) {
+            rebuilding = false;
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
           });
 
           rendition.on("relocated", function (location) {
             var start = (location && location.start) || {};
+            lastCfi = start.cfi || lastCfi;
             if (MODE === "paged") {
-              warmNeighbours();
               var displayed = start.displayed || {};
               post({
                 type: "location",
@@ -295,38 +305,62 @@ const PAGE_HTML = `<!DOCTYPE html>
           }).catch(function () {
             post({ type: "toc", items: [] });
           });
-
-          // epub.js renders each spine item into its own iframe; the polling
-          // loop below reads the selection from whichever one is current.
-
-          // Events inside the iframes proved unreliable, so also sample the
-          // selection: one cheap read every 400ms while a book is open.
-          var lastSelection = "";
-          setInterval(function () {
-            if (!rendition) return;
-            var list = rendition.getContents();
-            if (!list) return;
-            var views = Array.isArray(list) ? list : [list];
-            var text = "";
-            views.forEach(function (contents) {
-              try {
-                var selection = contents.window.getSelection();
-                var value = selection ? String(selection).trim() : "";
-                if (value) text = value;
-              } catch (error) {
-                // A view can be mid-teardown.
-              }
-            });
-            if (text && text !== lastSelection) {
-              lastSelection = text;
-              post({ type: "selection", text: text.slice(0, 600) });
-            } else if (!text) {
-              lastSelection = "";
-            }
-          }, 400);
         } catch (error) {
+          rebuilding = false;
           post({ type: "error", message: "open: " + (error && error.message ? error.message : error) });
         }
+      }
+
+      function start(input, resumeCfi) {
+        bookBuffer = input;
+        openBook(input, resumeCfi);
+        // The strip outside the chapter iframe — the page margin — belongs to
+        // this document, so taps there need the same handler.
+        watchTaps({ window: window, document: document });
+
+        // epub.js renders each spine item into its own iframe; the polling loop
+        // below reads the selection from whichever one is current. Registered
+        // once per page, not per rendition: a rebuild must not stack another.
+        // Events inside the iframes proved unreliable, so also sample the
+        // selection: one cheap read every 400ms while a book is open.
+        var lastSelection = "";
+        setInterval(function () {
+          if (!rendition) return;
+          var list = null;
+          try {
+            list = rendition.getContents();
+          } catch (error) {
+            // A rebuild can take the contents away mid-read.
+            return;
+          }
+          if (!list) return;
+          var views = Array.isArray(list) ? list : [list];
+          // Registering here as well as in the content hook covers a view whose
+          // hook ran before its document was in place. Idempotent per document.
+          views.forEach(watchTaps);
+          var text = "";
+          views.forEach(function (contents) {
+            try {
+              var selection = contents.window.getSelection();
+              var value = selection ? String(selection).trim() : "";
+              if (value) text = value;
+            } catch (error) {
+              // A view can be mid-teardown.
+            }
+          });
+          if (text && text !== lastSelection) {
+            lastSelection = text;
+            post({ type: "selection", text: text.slice(0, 600) });
+          } else if (!text && lastSelection) {
+            // Tell the host the passage is no longer selected, so the context
+            // chip clears itself when the selection goes away — including when
+            // a tap dismissed it.
+            lastSelection = "";
+            post({ type: "selection", text: "" });
+          } else if (!text) {
+            lastSelection = "";
+          }
+        }, 400);
       }
 
       window.kelApplyTheme = function (colors) {
@@ -346,6 +380,7 @@ const PAGE_HTML = `<!DOCTYPE html>
       // taps made the reader look frozen.
       var turnQueue = [];
       var turning = false;
+      var rebuilding = false;
 
       // In a continuous book there are no discrete columns, so a tap moves
       // roughly one screen. A dragged scroll is left to the browser.
@@ -363,36 +398,120 @@ const PAGE_HTML = `<!DOCTYPE html>
         return true;
       }
 
+      function handOff() {
+        turning = false;
+        var queued = turnQueue.shift();
+        if (queued !== undefined) runTurn(queued);
+      }
+
+      // epub.js runs displays one at a time through its own queue, so a task
+      // that never settles leaves every later turn waiting behind it: taps keep
+      // arriving and the page never changes. A turn still pending after a second
+      // is either a slow section or that stall. Probing the queue tells them
+      // apart — a live queue still runs the probe; a stalled one does not.
+      function watchStall(isDone, abandon, attempt) {
+        if (isDone()) return;
+        var current = rendition;
+        var drained = false;
+        try {
+          if (current && current.q && typeof current.q.enqueue === "function") {
+            current.q.enqueue(function () { drained = true; });
+          } else {
+            drained = true;
+          }
+        } catch (error) {
+          drained = true;
+        }
+        setTimeout(function () {
+          if (isDone() || rendition !== current) return;
+          if (drained) {
+            // The queue still runs, so this is a slow section, not a stall.
+            // Keep waiting, and past the probes let the next tap try again
+            // instead of leaving the turn guard closed for good.
+            if (attempt < 2) {
+              watchStall(isDone, abandon, attempt + 1);
+              return;
+            }
+            abandon();
+            return;
+          }
+          rebuildAt(lastCfi);
+        }, 600 + attempt * 400);
+      }
+
+      // Throw the stalled rendition away and start a fresh one from the same
+      // book at the last page that actually landed. The book bytes are kept, so
+      // this costs a re-layout, not a re-read of the file.
+      function rebuildAt(cfi) {
+        if (rebuilding || !bookBuffer) return;
+        rebuilding = true;
+        turnQueue = [];
+        turning = false;
+        post({ type: "diag", message: "turn queue stalled; rebuilding the page" });
+        try {
+          if (rendition) rendition.destroy();
+        } catch (error) {
+          // A stalled rendition can fail to tear itself down.
+        }
+        var viewer = document.getElementById("viewer");
+        if (viewer) viewer.innerHTML = "";
+        rendition = null;
+        openBook(bookBuffer, cfi);
+      }
+
       function runTurn(delta) {
         turning = true;
+        var owner = rendition;
         var startedAt = Date.now();
-        var released = false;
-        function release() {
-          if (released) return;
-          released = true;
-          turning = false;
+        var before = lastCfi;
+        var settled = false;
+        function isDone() { return settled; }
+        function settle() {
+          if (settled) return;
+          settled = true;
           var took = Date.now() - startedAt;
           if (took > 1200) post({ type: "diag", message: "turn took " + took + "ms" });
+          // The turn resolved without moving the location: the reader accepted
+          // it and did nothing, which is the difference between "slow" and
+          // "paging is broken". Checked a beat later, because the location is
+          // reported just after the promise settles.
+          setTimeout(function () {
+            if (lastCfi === before && rendition === owner) {
+              post({ type: "diag", message: "turn moved nothing" });
+            }
+          }, 400);
+          // A rebuilt rendition has its own queue; a turn from the old one must
+          // not hand off into it.
+          if (rendition === owner) handOff();
+        }
+        // Give the guard back without waiting for the turn: the reader may still
+        // finish it in the background, but it must not be handed off twice.
+        function abandon() {
+          if (settled) return;
+          settled = true;
+          turning = false;
           var queued = turnQueue.shift();
-          if (queued === undefined) return;
-          setTimeout(function () { runTurn(queued); }, 0);
+          if (queued !== undefined) runTurn(queued);
         }
         try {
           var moved = delta > 0 ? rendition.next() : rendition.prev();
-          if (moved && moved.then) moved.then(release, release);
-          else release();
+          if (moved && moved.then) moved.then(settle, settle);
+          else settle();
         } catch (error) {
-          release();
+          settle();
           post({ type: "error", message: "turn: " + (error && error.message ? error.message : error) });
         }
-        // The promise can stay pending across a chapter boundary; this keeps the
-        // guard from latching without dropping the queued taps.
-        setTimeout(release, 1500);
+        // Fast turns never reach the probe: only a turn that is still pending
+        // after this delay is checked for a stalled queue.
+        setTimeout(function () { watchStall(isDone, abandon, 0); }, 900);
       }
 
       window.kelTurn = function (delta) {
         if (MODE !== "paged" && scrollByScreen(delta)) return;
-        if (!rendition || !rendition.manager) return;
+        if (!rendition || !rendition.manager || rebuilding) {
+          post({ type: "diag", message: "turn ignored: " + (rebuilding ? "rebuilding" : "no rendition") });
+          return;
+        }
         if (turning) {
           // At most two queued taps: a burst should advance a page or two, not
           // run for seconds after the reader stopped.
@@ -402,18 +521,236 @@ const PAGE_HTML = `<!DOCTYPE html>
         runTurn(delta);
       };
 
-      window.kelClearSelection = function () {
-        if (!rendition) return;
-        var contents = rendition.getContents();
-        if (!contents) return;
-        var list = Array.isArray(contents) ? contents : [contents];
-        list.forEach(function (view) {
-          var selection = view.window && view.window.getSelection();
+      // Taps are also read from the page itself, so paging and text selection
+      // live in the same layer. On the iOS WebView this never fired (the page
+      // reported its version and zero taps), so the strips drawn over the
+      // WebView by the host are what actually page there; this path stays for a
+      // platform whose frames do deliver touch events.
+      var TAP_SLOP = 8;
+      var TAP_MS = 500;
+
+      function selectedText(win) {
+        try {
+          var selection = win.getSelection();
+          return selection ? String(selection).trim() : "";
+        } catch (error) {
+          return "";
+        }
+      }
+
+      function clearSelectedText(win) {
+        try {
+          var selection = win.getSelection();
           if (selection) selection.removeAllRanges();
+        } catch (error) {
+          // A view can be mid-teardown.
+        }
+      }
+
+      function sideFor(x) {
+        var width = window.innerWidth || document.documentElement.clientWidth || 0;
+        if (!width) return 0;
+        // The whole page pages, not just the outer strips: the left third goes
+        // back and everything to its right goes forward. Links and a tap on a
+        // selection are filtered before this is reached.
+        return x < width * 0.33 ? -1 : 1;
+      }
+
+      function isLink(target) {
+        try {
+          return !!(target && target.closest && target.closest("a"));
+        } catch (error) {
+          return false;
+        }
+      }
+
+      function watchTaps(contents) {
+        try {
+          registerTaps(contents);
+        } catch (error) {
+          // A frame whose document is out of reach simply keeps no taps.
+        }
+      }
+
+      // Which trigger actually delivered a tap, reported once so the log says
+      // whether frames hand touch events to the reader at all.
+      var tapPath = "";
+
+      function noteTapPath(path) {
+        if (tapPath) return;
+        tapPath = path;
+        post({ type: "diag", message: "tap via " + path });
+      }
+
+      // Chapters render in their own iframe; a tap has to be measured against
+      // the page, not the chapter's own box.
+      function pageX(win, x) {
+        try {
+          var frame = win.frameElement;
+          if (frame) return frame.getBoundingClientRect().left + x;
+        } catch (error) {
+          // Fall through to the unadjusted coordinate.
+        }
+        return x;
+      }
+
+      function turnFromTap(win, x, path) {
+        // The host's native surface may report the same press as well.
+        if (Date.now() - lastTapAt < 120) return;
+        lastTapAt = Date.now();
+        var side = sideFor(pageX(win, x));
+        if (!side) return;
+        noteTapPath(path);
+        post({ type: "tap", delta: side });
+        window.kelTurn(side);
+      }
+
+      function registerTaps(contents) {
+        var win = contents && contents.window;
+        var doc = contents && contents.document;
+        if (!win || !doc || doc.__clackoTaps) return;
+        doc.__clackoTaps = true;
+
+        var startX = 0;
+        var startY = 0;
+        var startedAt = 0;
+        // True until a touch proves to be a tap on text rather than a drag,
+        // a link, or the gesture that selects a passage.
+        var ignore = true;
+        var hadSelection = false;
+        // Set by the first completed touch in this document. A tap that never
+        // finishes (no touchend) therefore still falls through to the click
+        // path below, so a WebView that withholds one of the two events cannot
+        // leave the reader unable to turn at all.
+        var sawTouch = false;
+
+        doc.addEventListener("touchstart", function (event) {
+          var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+          ignore = !touch || isLink(event.target);
+          if (ignore) return;
+          startX = touch.clientX;
+          startY = touch.clientY;
+          startedAt = Date.now();
+          // A tap that dismisses a selection is not a page turn either.
+          hadSelection = !!selectedText(win);
+        }, true);
+
+        doc.addEventListener("touchmove", function (event) {
+          if (ignore) return;
+          var touch = event.touches && event.touches[0];
+          if (!touch) {
+            ignore = true;
+            return;
+          }
+          if (Math.abs(touch.clientX - startX) > TAP_SLOP || Math.abs(touch.clientY - startY) > TAP_SLOP) {
+            ignore = true;
+          }
+        }, true);
+
+        doc.addEventListener("touchcancel", function () { ignore = true; }, true);
+
+        doc.addEventListener("touchend", function (event) {
+          if (ignore) return;
+          ignore = true;
+          // A completed touch sequence proves this document delivers touch
+          // events, so the click that follows must not count as a second tap.
+          sawTouch = true;
+          if (Date.now() - startedAt > TAP_MS) return;
+          var touch = event.changedTouches && event.changedTouches[0];
+          if (!touch) return;
+          // A tap on a selection dismisses it and does nothing else. The next
+          // tap pages, so a selection the reader failed to clear can never
+          // leave the book unable to turn.
+          if (hadSelection) {
+            clearSelectedText(win);
+            return;
+          }
+          turnFromTap(win, touch.clientX, "touch");
+        }, true);
+
+        // Fallback only: a drag fires no click and a selection leaves the text
+        // selected, so the same guards hold. Once a touch arrives in this
+        // document the click path stays off, so no tap is ever counted twice.
+        doc.addEventListener("click", function (event) {
+          if (sawTouch || isLink(event.target)) return;
+          if (selectedText(win)) {
+            clearSelectedText(win);
+            return;
+          }
+          turnFromTap(win, event.clientX, "click");
+        }, true);
+      }
+
+      function contentsList() {
+        if (!rendition) return [];
+        var contents = null;
+        try {
+          contents = rendition.getContents();
+        } catch (error) {
+          return [];
+        }
+        if (!contents) return [];
+        return Array.isArray(contents) ? contents : [contents];
+      }
+
+      function hasAnySelection() {
+        var list = contentsList();
+        for (var i = 0; i < list.length; i += 1) {
+          var view = list[i];
+          if (view && view.window && selectedText(view.window)) return true;
+        }
+        return false;
+      }
+
+      window.kelClearSelection = function () {
+        contentsList().forEach(function (view) {
+          if (view && view.window) clearSelectedText(view.window);
         });
       };
 
-      post({ type: "ready-for-book" });
+      // The host's native tap surface reports the point instead of the event:
+      // iOS delivers no touch events to the chapter frames, and a recogniser
+      // that does not cancel touches is the only way to keep selection working.
+      var lastTapAt = 0;
+
+      window.kelTapAt = function (x, y) {
+        var now = Date.now();
+        // A native tap and the page's own listener can both report the same
+        // press; only one of them may turn the page.
+        if (now - lastTapAt < 120) return;
+        lastTapAt = now;
+
+        var frame = null;
+        try {
+          frame = document.elementFromPoint(x, y);
+        } catch (error) {
+          frame = null;
+        }
+        var win = window;
+        var target = frame;
+        if (frame && frame.tagName === "IFRAME") {
+          try {
+            var inner = frame.contentDocument;
+            var rect = frame.getBoundingClientRect();
+            win = frame.contentWindow;
+            target = inner ? inner.elementFromPoint(x - rect.left, y - rect.top) : null;
+          } catch (error) {
+            target = null;
+          }
+        }
+        // A link belongs to the book: let the web view follow it.
+        if (isLink(target)) return;
+        // A tap on a selection dismisses it; the next tap pages.
+        if (hasAnySelection()) {
+          window.kelClearSelection();
+          return;
+        }
+        var side = sideFor(x);
+        post({ type: "tap", delta: side });
+        window.kelTurn(side);
+      };
+
+      post({ type: "ready-for-book", v: PAGE_VERSION });
     })();
   </script>
 </body>
@@ -446,7 +783,7 @@ async function writePosition(path: string, cfi: string): Promise<void> {
 }
 
 function cacheDirectory(path: string, size: number): string {
-  return `${appCacheRoot()}/epub/${path.replace(/[^a-zA-Z0-9._-]/g, "_")}-${size}`;
+  return `${appCacheRoot()}/epub/v${PAGE_VERSION}/${path.replace(/[^a-zA-Z0-9._-]/g, "_")}-${size}`;
 }
 
 function fileUri(path: string): string {
@@ -473,6 +810,10 @@ export function EpubReader() {
   const [selection, setSelection] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [toc, setToc] = useState<Array<{ label: string; href: string; level: number }>>([]);
+  // Which page script is actually running, and how many taps it has reported.
+  // Shown in the page pill in development so a device can be checked at a glance.
+  const [pageVersion, setPageVersion] = useState<number | null>(null);
+  const [tapCount, setTapCount] = useState(0);
   const tocOpen = useEditorStore((state) => state.tocOpen);
   const setTocOpen = useEditorStore((state) => state.setTocOpen);
   const title = useEditorStore((state) => state.documentTitle);
@@ -503,21 +844,54 @@ export function EpubReader() {
 
   const readingMode = usePreferencesStore((state) => state.readingMode);
   const typography = usePreferencesStore((state) => state.epubTypography);
-  // Set when a tap is injected, cleared when the page reports where it landed.
+  // Set when the page reports a tap, cleared when it reports where it landed.
   const tapRef = useRef(0);
   const stallRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const turn = useCallback((delta: number) => {
+  // The last place the page reported; a reload resumes there.
+  const lastCfiRef = useRef<string | null>(null);
+  // Taps since the page last reported, and how many of those have gone
+  // unanswered overall. A reload is the last resort, so it needs a burst that
+  // produced nothing and a page that had several seconds to recover.
+  const pendingTapsRef = useRef(0);
+  const deadTapsRef = useRef(0);
+  const reloadsRef = useRef(0);
+  // The page turns itself on a tap; this only keeps the stall watchdog fed and
+  // makes the tap visible in the log.
+  const noteTurn = useCallback((delta: number) => {
     tapRef.current = Date.now();
+    pendingTapsRef.current += 1;
+    setTapCount((count) => count + 1);
     console.log("[epub] tap", delta > 0 ? "next" : "prev");
-    webviewRef.current?.injectJavaScript(`window.kelTurn(${delta}); true;`);
     if (stallRef.current) clearTimeout(stallRef.current);
     stallRef.current = setTimeout(() => {
-      console.log("[epub] turn stalled: no location after 2s");
-    }, 2000);
+      const dead = pendingTapsRef.current;
+      pendingTapsRef.current = 0;
+      deadTapsRef.current += dead;
+      console.log(`[epub] turn stalled: ${dead} tap(s), no location after 5s`);
+      // The page rebuilds its own rendition when the reader's queue stalls. A
+      // page that cannot answer at all has wedged its script, and only a reload
+      // clears that; one reload per burst, and never a third in a row.
+      if (deadTapsRef.current < 3 || reloadsRef.current >= 2) return;
+      reloadsRef.current += 1;
+      deadTapsRef.current = 0;
+      resumeRef.current = lastCfiRef.current;
+      sentRef.current = false;
+      console.log("[epub] reloading a stalled reader", lastCfiRef.current ?? "(from the start)");
+      webviewRef.current?.reload();
+    }, 5000);
   }, []);
   const polishAnnotation = useAnnotationStore((state) => state.polishAnnotation);
   const sendComment = useAnnotationStore((state) => state.sendComment);
   const setCommentBridge = useEditorStore((state) => state.setCommentBridge);
+
+  // A tap anywhere on the page pages it. On iOS the tap comes from the native
+  // surface (the chapter frames deliver no touch events to the page script, and
+  // a recogniser that leaves the touch alone keeps selection working); the page
+  // then decides direction, links and selection from the point.
+  const handleTap = useCallback((event: { nativeEvent: { x: number; y: number } }) => {
+    const { x, y } = event.nativeEvent;
+    webviewRef.current?.injectJavaScript(`window.kelTapAt(${x}, ${y}); true;`);
+  }, []);
 
   useEffect(() => {
     pathRef.current = path ?? null;
@@ -556,6 +930,7 @@ export function EpubReader() {
         `${directory}/index.html`,
         PAGE_HTML
           .split("__EPUB_MODE__").join(JSON.stringify(readingMode))
+          .split("__PAGE_VERSION__").join(String(PAGE_VERSION))
           // Only numbers and a fixed alignment word here, but escape anyway so
           // the value can never close the inline script.
           .split("__EPUB_TYPOGRAPHY__").join(
@@ -644,12 +1019,20 @@ export function EpubReader() {
         page?: number;
         total?: number;
         cfi?: string;
+        delta?: number;
+        v?: number;
         items?: Array<{ label: string; href: string; level: number }>;
         text?: string;
         message?: string;
       };
       if (message.type === "ready-for-book") {
+        setPageVersion(message.v ?? null);
         sendBook();
+        return;
+      }
+      if (message.type === "tap") {
+        // The page turned itself; this only tracks where the tap went.
+        noteTurn(message.delta ?? 0);
         return;
       }
       if (message.type === "diag") {
@@ -664,6 +1047,10 @@ export function EpubReader() {
       if (message.type === "location") {
         const startedAt = tapRef.current;
         tapRef.current = 0;
+        pendingTapsRef.current = 0;
+        deadTapsRef.current = 0;
+        reloadsRef.current = 0;
+        lastCfiRef.current = message.cfi ?? lastCfiRef.current;
         if (stallRef.current) {
           clearTimeout(stallRef.current);
           stallRef.current = null;
@@ -679,7 +1066,10 @@ export function EpubReader() {
           saveTimer.current = setTimeout(() => void writePosition(key, cfi), 800);
         }
       } else if (message.type === "selection") {
-        setSelection(message.text?.trim() ? message.text.trim() : null);
+        // Kept in a ref too: the side strips must see it before the next render.
+        const text = message.text?.trim() ? message.text.trim() : null;
+        selectionRef.current = text;
+        setSelection(text);
       } else if (message.type === "ready") {
         setReady(true);
       } else if (message.type === "error") {
@@ -688,7 +1078,7 @@ export function EpubReader() {
     } catch {
       // A malformed message must not break reading.
     }
-  }, [sendBook]);
+  }, [noteTurn, sendBook]);
 
   if (error) {
     return (
@@ -720,32 +1110,26 @@ export function EpubReader() {
         onSelect={handleChapterSelect}
         onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
       />
-      <WebView
-        ref={webviewRef}
-        style={styles.webview}
-        source={{ uri }}
-        originWhitelist={["*"]}
-        allowFileAccess
-        allowFileAccessFromFileURLs
-        allowUniversalAccessFromFileURLs
-        allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
-        onContentProcessDidTerminate={() => console.log("[epub] process terminated")}
-        onError={(event) => console.log("[epub] load error", event.nativeEvent.description)}
-        onMessage={onMessage}
-        javaScriptEnabled
-      />
-      {/* Swipes belong to the book's own scrolling, so tapping moves a screen. */}
-      <Pressable
-        style={[styles.zone, styles.zoneLeft]}
-        onPress={() => turn(-1)}
-      />
-      <Pressable
-        style={[styles.zone, styles.zoneRight]}
-        onPress={() => turn(1)}
-      />
+      <TapSurface style={styles.webview} {...(hasNativeTapSurface ? { onTap: handleTap } : {})}>
+        <WebView
+          ref={webviewRef}
+          style={styles.webview}
+          source={{ uri }}
+          originWhitelist={["*"]}
+          allowFileAccess
+          allowFileAccessFromFileURLs
+          allowUniversalAccessFromFileURLs
+          allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
+          onContentProcessDidTerminate={() => console.log("[epub] process terminated")}
+          onError={(event) => console.log("[epub] load error", event.nativeEvent.description)}
+          onMessage={onMessage}
+          javaScriptEnabled
+        />
+      </TapSurface>
       <View pointerEvents="none" style={styles.pagePill}>
         <Text style={styles.pageText}>
           {page} / {total}
+          {__DEV__ ? ` · v${pageVersion ?? "?"} t${tapCount}` : ""}
         </Text>
       </View>
 
@@ -756,9 +1140,6 @@ export function EpubReader() {
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1 },
   webview: { flex: 1, backgroundColor: theme.colors.background },
-  zone: { position: "absolute", top: 0, bottom: 0, width: "14%" },
-  zoneLeft: { left: 0 },
-  zoneRight: { right: 0 },
   tocOverlay: {
     position: "absolute",
     top: 0,

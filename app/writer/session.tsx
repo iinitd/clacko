@@ -744,6 +744,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             >
               <DocumentCommentBar
                 variant="embedded"
+                insetX={THEME.spacing.xl}
                 selectionText={commentBridge?.selectionText ?? null}
                 imageRef={commentBridge?.imageRef ?? null}
                 onSend={commentBridge?.onSend ?? NOOP_COMMENT_SEND}

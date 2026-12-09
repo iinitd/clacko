@@ -79,6 +79,8 @@ export interface EpubTypography {
   /** Unitless line height. */
   lineHeight: number;
   align: EpubAlign;
+  /** Space after each character, in em, so it scales with the text size. */
+  letterSpacing: number;
   /** Horizontal breathing room on each side, in points. */
   margin: number;
 }
@@ -87,6 +89,9 @@ export const DEFAULT_EPUB_TYPOGRAPHY: EpubTypography = {
   fontSize: 17,
   lineHeight: 1.65,
   align: "left",
+  // Chinese prose sets tight by default; a little air between characters makes
+  // a long page easier to scan.
+  letterSpacing: 0.04,
   margin: 20,
 };
 
@@ -454,6 +459,18 @@ export const usePreferencesStore = create<PreferencesStore>()(
       version: APP_DATA_SCHEMA_VERSION,
       // The old file had no explicit version; this only lifts the envelope.
       migrate: (persisted) => persisted as PreferencesStore,
+      // Typography gained fields after the first release. A stored object that
+      // predates one would otherwise read as undefined and fall back to the
+      // book's own value, so fill missing fields from the defaults instead of
+      // replacing the whole slice.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<PreferencesStore>;
+        return {
+          ...current,
+          ...saved,
+          epubTypography: { ...DEFAULT_EPUB_TYPOGRAPHY, ...(saved.epubTypography ?? {}) },
+        };
+      },
       onRehydrateStorage: () => (state) => {
         state?._setHydrated();
       },
