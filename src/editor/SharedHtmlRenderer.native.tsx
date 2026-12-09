@@ -9,6 +9,7 @@ import { SourceEditor } from "./SourceEditor";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
 import { canExportLongImage } from "./export-long-image";
+import type { ExportMetrics } from "./export-slices";
 import { ExportSheet } from "../components/ExportSheet";
 import { InstancePicker } from "../components/InstancePicker";
 import { useWatchOpenFile } from "./use-watch-open-file";
@@ -106,6 +107,12 @@ export function SharedHtmlRendererNative({
   const [changedCount, setChangedCount] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportHtml, setExportHtml] = useState<string | null>(null);
+  const metricsRequestsRef = useRef<
+    Map<
+      string,
+      { resolve: (metrics: ExportMetrics | null) => void; timer: ReturnType<typeof setTimeout> }
+    >
+  >(new Map());
   const [layoutWidth, setLayoutWidth] = useState(390);
   const isStreaming = useSessionStore((s) => s.isStreaming);
 
@@ -158,6 +165,61 @@ export function SharedHtmlRendererNative({
     injectCommand(webviewRef.current, "restoreScroll", { value: saved });
   }, [documentPath]);
 
+  const requestExportMetrics = useCallback(
+    () =>
+      new Promise<ExportMetrics | null>((resolve) => {
+        const webview = webviewRef.current;
+        if (!webview) {
+          resolve(null);
+          return;
+        }
+        const requestId = `metrics-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}`;
+        const timer = setTimeout(() => {
+          metricsRequestsRef.current.delete(requestId);
+          resolve(null);
+        }, 2000);
+        metricsRequestsRef.current.set(requestId, { resolve, timer });
+        const id = JSON.stringify(requestId).replace(/</g, "\\u003c");
+        webview.injectJavaScript(`
+          (function () {
+            var requestId = ${id};
+            function post(payload) {
+              if (!window.ReactNativeWebView) return;
+              window.ReactNativeWebView.postMessage(JSON.stringify(Object.assign({ type: 'exportMetrics', requestId: requestId }, payload)));
+            }
+            var root = document.getElementById('kel-root');
+            if (!root) {
+              var body = document.body;
+              root = body && body.children.length === 1 ? body.firstElementChild : body;
+            }
+            if (!root) { post({ height: 0, blocks: [] }); return true; }
+            var out = [];
+            function add(el) {
+              if (!el) return;
+              var rect = el.getBoundingClientRect();
+              if (rect.height < 1) return;
+              var bottom = rect.bottom + window.scrollY;
+              if (bottom > 0) out.push(Math.round(bottom));
+            }
+            var children = root.children;
+            for (var i = 0; i < children.length; i++) add(children[i]);
+            var nested = root.querySelectorAll('li, tr');
+            for (var j = 0; j < nested.length; j++) add(nested[j]);
+            var height = Math.max(
+              root.getBoundingClientRect().height,
+              document.body.scrollHeight,
+              document.documentElement.scrollHeight
+            );
+            post({ height: Math.ceil(height), blocks: out });
+            return true;
+          })();
+        `);
+      }),
+    [],
+  );
+
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
       let msg: {
@@ -171,6 +233,9 @@ export function SharedHtmlRendererNative({
         html?: string;
         blockIds?: string[];
         count?: number;
+        requestId?: string;
+        height?: number;
+        blocks?: number[];
       };
       try {
         msg = JSON.parse(event.nativeEvent.data);
@@ -257,6 +322,24 @@ export function SharedHtmlRendererNative({
             );
           }
           break;
+        case "exportMetrics": {
+          const requestId = typeof msg.requestId === "string" ? msg.requestId : "";
+          const pending = metricsRequestsRef.current.get(requestId);
+          if (!pending) return;
+          metricsRequestsRef.current.delete(requestId);
+          clearTimeout(pending.timer);
+          const blocks = Array.isArray(msg.blocks)
+            ? msg.blocks.filter(
+                (value): value is number =>
+                  typeof value === "number" && Number.isFinite(value),
+              )
+            : [];
+          pending.resolve({
+            height: typeof msg.height === "number" ? msg.height : 0,
+            blocks,
+          });
+          return;
+        }
         case "changedBlocks":
           if (typeof msg.count === "number") setChangedCount(msg.count);
           break;
@@ -478,6 +561,7 @@ export function SharedHtmlRendererNative({
         html={exportHtml}
         width={layoutWidth}
         settleMs={300}
+        getMetrics={requestExportMetrics}
       />
     </View>
   );

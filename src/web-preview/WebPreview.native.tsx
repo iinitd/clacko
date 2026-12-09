@@ -16,6 +16,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFilesStore } from "../stores/files-store";
 import { createPreviewStateScope, readPreviewState, writePreviewState } from "./preview-state";
 import { canExportLongImage } from "../editor/export-long-image";
+import type { ExportMetrics } from "../editor/export-slices";
 import { useSessionStore } from "../stores/session-store";
 import { useI18n } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
@@ -37,6 +38,7 @@ export function WebPreview({
   const [menuOpen,setMenuOpen]=useState(false);
   const [exportOpen,setExportOpen]=useState(false);
   const [layoutWidth,setLayoutWidth]=useState(390);
+  const metricsRequestsRef=useRef(new Map<string,{resolve:(metrics:ExportMetrics|null)=>void;timer:ReturnType<typeof setTimeout>}>());
   const isStreaming=useSessionStore(state=>state.isStreaming);
   // Dev keeps the entry visible before a native rebuild so the sheet can be
   // reviewed; it shows a rebuild hint instead of rendering.
@@ -49,7 +51,49 @@ export function WebPreview({
   const clearSelection=useCallback(()=>{setSelectionText(null);command("window.__kelPreviewClearSelection&&window.__kelPreviewClearSelection()")},[command]);
   const send=useCallback(async(comment:string,attachments?:BackendAttachment[])=>{await sendPreviewComment(comment,selectionText,attachments);clearSelection()},[clearSelection,selectionText]);
   const deliverState=useCallback((message:unknown)=>command(`window.__kelPreviewStateMessage&&window.__kelPreviewStateMessage(${JSON.stringify(message).replace(/</g,"\u003c")})`),[command]);
-  const onMessage=(event:WebViewMessageEvent)=>{try{const message=JSON.parse(event.nativeEvent.data);if(message.type==="external"&&typeof message.url==="string")void Linking.openURL(message.url);if(message.type==="selection"&&active)setSelectionText(typeof message.text==="string"?message.text:null);if(message.type==="preview-state-get"&&typeof message.requestId==="string"&&typeof message.key==="string")void readPreviewState(AsyncStorage,stateScope,message.key).then(value=>deliverState({command:"preview-state-value",requestId:message.requestId,value}));if(message.type==="preview-state-set"&&typeof message.requestId==="string"&&typeof message.key==="string")void writePreviewState(AsyncStorage,stateScope,message.key,message.value).then(ok=>deliverState({command:"preview-state-set-result",requestId:message.requestId,ok}))}catch{}};
+  const requestExportMetrics=useCallback(()=>new Promise<ExportMetrics|null>((resolve)=>{
+    const webview=webViewRef.current;
+    if(!webview){resolve(null);return}
+    const requestId=`metrics-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+    const timer=setTimeout(()=>{metricsRequestsRef.current.delete(requestId);resolve(null)},2000);
+    metricsRequestsRef.current.set(requestId,{resolve,timer});
+    const id=JSON.stringify(requestId).replace(/</g,"\\u003c");
+    webview.injectJavaScript(`
+      (function () {
+        var requestId = ${id};
+        function post(payload) {
+          if (!window.ReactNativeWebView) return;
+          window.ReactNativeWebView.postMessage(JSON.stringify(Object.assign({ type: 'exportMetrics', requestId: requestId }, payload)));
+        }
+        var root = document.getElementById('kel-root');
+        if (!root) {
+          var body = document.body;
+          root = body && body.children.length === 1 ? body.firstElementChild : body;
+        }
+        if (!root) { post({ height: 0, blocks: [] }); return true; }
+        var out = [];
+        function add(el) {
+          if (!el) return;
+          var rect = el.getBoundingClientRect();
+          if (rect.height < 1) return;
+          var bottom = rect.bottom + window.scrollY;
+          if (bottom > 0) out.push(Math.round(bottom));
+        }
+        var children = root.children;
+        for (var i = 0; i < children.length; i++) add(children[i]);
+        var nested = root.querySelectorAll('li, tr');
+        for (var j = 0; j < nested.length; j++) add(nested[j]);
+        var height = Math.max(
+          root.getBoundingClientRect().height,
+          document.body.scrollHeight,
+          document.documentElement.scrollHeight
+        );
+        post({ height: Math.ceil(height), blocks: out });
+        return true;
+      })();
+    `);
+  }),[]);
+  const onMessage=(event:WebViewMessageEvent)=>{try{const message=JSON.parse(event.nativeEvent.data);if(message.type==="external"&&typeof message.url==="string")void Linking.openURL(message.url);if(message.type==="exportMetrics"&&typeof message.requestId==="string"){const pending=metricsRequestsRef.current.get(message.requestId);if(pending){metricsRequestsRef.current.delete(message.requestId);clearTimeout(pending.timer);pending.resolve({height:typeof message.height==="number"?message.height:0,blocks:Array.isArray(message.blocks)?message.blocks.filter((value:unknown)=>typeof value==="number"&&Number.isFinite(value)):[]})}}if(message.type==="selection"&&active)setSelectionText(typeof message.text==="string"?message.text:null);if(message.type==="preview-state-get"&&typeof message.requestId==="string"&&typeof message.key==="string")void readPreviewState(AsyncStorage,stateScope,message.key).then(value=>deliverState({command:"preview-state-value",requestId:message.requestId,value}));if(message.type==="preview-state-set"&&typeof message.requestId==="string"&&typeof message.key==="string")void writePreviewState(AsyncStorage,stateScope,message.key,message.value).then(ok=>deliverState({command:"preview-state-set-result",requestId:message.requestId,ok}))}catch{}};
   useEffect(()=>{if(!hideInlineCommentBar)return;setCommentBridge({selectionText,onSend:send,onClearSelection:selectionText?clearSelection:undefined});return()=>setCommentBridge(null)},[clearSelection,hideInlineCommentBar,selectionText,send,setCommentBridge]);
   useEffect(()=>setSelectionText(null),[snapshot?.fingerprint]);
   return (
@@ -184,6 +228,7 @@ export function WebPreview({
         html={snapshot ? buildWebPreviewHtml(snapshot) : null}
         width={layoutWidth}
         settleMs={1200}
+        getMetrics={requestExportMetrics}
       />
     </View>
   );

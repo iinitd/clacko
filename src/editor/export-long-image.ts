@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Share } from "react-native";
+import { flattenRanges, type SliceRange } from "./export-slices";
 
 /**
  * Native rendering for preview exports. The module is optional so a JS bundle
@@ -12,13 +13,20 @@ interface ClackoCaptureNativeModule {
     width: number,
     bannerText: string,
     settleMs: number,
+    bannerHeight: number,
+    bannerFontSize: number,
   ): Promise<LongImageResult>;
   captureSplitImages?(
     html: string,
     width: number,
     bannerText: string,
     settleMs: number,
-    targetHeight: number,
+    ranges: number[],
+    frameInset: number,
+    frameBackgroundColor: string,
+    bannerHeight: number,
+    bannerFontSize: number,
+    borderColor: string,
   ): Promise<LongImageResult[]>;
   saveImagesToPhotoLibrary?(uris: string[]): Promise<void>;
   shareImages?(uris: string[]): Promise<void>;
@@ -49,10 +57,31 @@ export const canShareLongImages = Boolean(nativeModule?.shareImages);
 /** The banner text is part of the exported artifact, not a translated label. */
 export const LONG_IMAGE_BANNER = "Crafted with Clacko";
 
+export interface LongImageStyle {
+  bannerHeight: number;
+  bannerFontSize: number;
+  frameInset: number;
+  frameBackgroundColor: string;
+  borderColor: string;
+}
+
+/**
+ * Visual parameters live in JS: changing the banner, frame or page colour is a
+ * hot reload, not a native rebuild.
+ */
+export const LONG_IMAGE_STYLE: LongImageStyle = {
+  bannerHeight: 48,
+  bannerFontSize: 13,
+  frameInset: 16,
+  frameBackgroundColor: "#FFFFFF",
+  borderColor: "#DBDBE0",
+};
+
 export async function renderLongImage(
   html: string,
   width: number,
   settleMs = 300,
+  style: LongImageStyle = LONG_IMAGE_STYLE,
 ): Promise<LongImageResult> {
   if (!nativeModule?.captureLongImage) {
     throw new Error("Long-image export is not available in this build.");
@@ -62,14 +91,17 @@ export async function renderLongImage(
     Math.round(width),
     LONG_IMAGE_BANNER,
     settleMs,
+    style.bannerHeight,
+    style.bannerFontSize,
   );
 }
 
 export async function renderSplitImages(
   html: string,
   width: number,
+  ranges: SliceRange[],
   settleMs = 300,
-  targetHeight = 1200,
+  style: LongImageStyle = LONG_IMAGE_STYLE,
 ): Promise<LongImageResult[]> {
   if (!nativeModule?.captureSplitImages) {
     throw new Error("Splitting is not available in this build.");
@@ -79,7 +111,12 @@ export async function renderSplitImages(
     Math.round(width),
     LONG_IMAGE_BANNER,
     settleMs,
-    targetHeight,
+    flattenRanges(ranges),
+    style.frameInset,
+    style.frameBackgroundColor,
+    style.bannerHeight,
+    style.bannerFontSize,
+    style.borderColor,
   );
 }
 

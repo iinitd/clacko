@@ -656,6 +656,7 @@ export function buildSharedDocumentHtml(
   theme: ThemeName = "light",
   reader = false,
 ): string {
+  const pageBackground = theme === "dark" ? "#17171a" : "#fafafa";
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -716,6 +717,11 @@ export function buildSharedDocumentHtml(
     ${EDITOR_DOC_CSS}
     ${DOCUMENT_THEME_CSS[theme]}
     ${reader ? READER_CSS : ""}
+    /* The native exporter injects html, body { background: #ffffff !important }
+       so an offscreen page has paper under transparent areas. A two-element
+       selector wins that cascade and keeps the exported page on the theme's
+       own background. */
+    html body { background: ${pageBackground} !important; }
   </style>
 </head>
 <body>

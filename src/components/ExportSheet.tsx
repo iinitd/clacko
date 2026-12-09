@@ -13,8 +13,9 @@ import { RingSpinner } from "./RingSpinner";
 import { showToast } from "./Toast";
 import { useI18n } from "../i18n";
 import { THEME } from "../styles/theme";
-import { useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
+import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 import {
+  LONG_IMAGE_STYLE,
   canExportLongImage,
   canSplitImages,
   renderLongImage,
@@ -23,6 +24,7 @@ import {
   shareLongImages,
   type LongImageResult,
 } from "../editor/export-long-image";
+import { planSlices, type ExportMetrics } from "../editor/export-slices";
 
 type Mode = "long" | "split";
 
@@ -36,16 +38,27 @@ export function ExportSheet({
   html,
   width,
   settleMs = 300,
+  getMetrics,
 }: {
   visible: boolean;
   onClose: () => void;
   html: string | null;
   width: number;
   settleMs?: number;
+  /** Reads block bottoms from the live WebView so JS can plan the slices. */
+  getMetrics?: () => Promise<ExportMetrics | null>;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
   const { t } = useI18n();
   const { width: screenWidth } = useWindowDimensions();
+  const exportStyle = useMemo(
+    () => ({
+      ...LONG_IMAGE_STYLE,
+      frameBackgroundColor: theme.colors.background,
+    }),
+    [theme.colors.background],
+  );
   const previewWidth = Math.max(
     1,
     screenWidth - THEME.spacing.lg * 2 - THEME.spacing.sm * 2,
@@ -56,6 +69,16 @@ export function ExportSheet({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "export" | null>(null);
+
+  useEffect(() => {
+    if (visible) return;
+    // Drop the previous render on close so reopening never starts a split
+    // against images from the last document.
+    setMode("long");
+    setSlices(null);
+    setLongImage(null);
+    setError(null);
+  }, [visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -73,7 +96,7 @@ export function ExportSheet({
     }
     let cancelled = false;
     setLoading(true);
-    void renderLongImage(html, width, settleMs)
+    void renderLongImage(html, width, settleMs, exportStyle)
       .then((result) => {
         if (!cancelled) setLongImage(result);
       })
@@ -86,7 +109,7 @@ export function ExportSheet({
     return () => {
       cancelled = true;
     };
-  }, [html, settleMs, t, visible, width]);
+  }, [exportStyle, html, settleMs, t, visible, width]);
 
   useEffect(() => {
     if (!visible || mode !== "split" || slices || !longImage || !html) return;
@@ -97,7 +120,14 @@ export function ExportSheet({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void renderSplitImages(html, width, settleMs, SLICE_CONTENT_HEIGHT)
+    void (async () => {
+      const metrics = getMetrics ? await getMetrics() : null;
+      if (!metrics || metrics.height < 1) {
+        throw new Error("No document metrics");
+      }
+      const ranges = planSlices(metrics, SLICE_CONTENT_HEIGHT);
+      return renderSplitImages(html, width, ranges, settleMs, exportStyle);
+    })()
       .then((result) => {
         if (!cancelled) setSlices(result);
       })
@@ -110,7 +140,7 @@ export function ExportSheet({
     return () => {
       cancelled = true;
     };
-  }, [html, longImage, mode, settleMs, slices, t, visible, width]);
+  }, [exportStyle, getMetrics, html, longImage, mode, settleMs, slices, t, visible, width]);
 
   const results = useMemo<LongImageResult[]>(
     () => (mode === "split" ? slices ?? [] : longImage ? [longImage] : []),

@@ -29,6 +29,8 @@ public class ClackoCaptureModule: Module {
         width: Double,
         bannerText: String,
         settleMs: Double,
+        bannerHeight: Double,
+        bannerFontSize: Double,
         promise: Promise
       ) in
       DispatchQueue.main.async {
@@ -38,7 +40,12 @@ public class ClackoCaptureModule: Module {
           width: CGFloat(max(240, width)),
           bannerText: bannerText,
           settleMs: settleMs,
-          splitTarget: nil
+          ranges: nil,
+          frameInset: 0,
+          frameBackgroundColor: .white,
+          bannerHeight: CGFloat(max(20, bannerHeight)),
+          bannerFontSize: CGFloat(max(8, bannerFontSize)),
+          borderColor: .clear
         ) { result in
           self.capturer = nil
           switch result {
@@ -61,17 +68,35 @@ public class ClackoCaptureModule: Module {
         width: Double,
         bannerText: String,
         settleMs: Double,
-        targetHeight: Double,
+        flatRanges: [Double],
+        frameInset: Double,
+        frameBackgroundColor: String,
+        bannerHeight: Double,
+        bannerFontSize: Double,
+        borderColor: String,
         promise: Promise
       ) in
       DispatchQueue.main.async {
+        var ranges: [(CGFloat, CGFloat)] = []
+        var index = 0
+        while index + 1 < flatRanges.count {
+          let start = CGFloat(flatRanges[index])
+          let end = CGFloat(flatRanges[index + 1])
+          if end > start { ranges.append((start, end)) }
+          index += 2
+        }
         self.capturer?.cancel()
         let capturer = LongImageCapturer(
           html: html,
           width: CGFloat(max(240, width)),
           bannerText: bannerText,
           settleMs: settleMs,
-          splitTarget: CGFloat(max(200, targetHeight))
+          ranges: ranges,
+          frameInset: CGFloat(max(0, frameInset)),
+          frameBackgroundColor: UIColor(clackoHex: frameBackgroundColor),
+          bannerHeight: CGFloat(max(20, bannerHeight)),
+          bannerFontSize: CGFloat(max(8, bannerFontSize)),
+          borderColor: UIColor(clackoHex: borderColor)
         ) { result in
           self.capturer = nil
           switch result {
@@ -201,7 +226,12 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   private let width: CGFloat
   private let bannerText: String
   private let settleSeconds: Double
-  private let splitTarget: CGFloat?
+  private let ranges: [(CGFloat, CGFloat)]?
+  private let frameInset: CGFloat
+  private let frameBackgroundColor: UIColor
+  private let bannerHeight: CGFloat
+  private let bannerFontSize: CGFloat
+  private let borderColor: UIColor
   private let completion: (Result<CaptureOutput, Error>) -> Void
 
   private var webView: WKWebView?
@@ -209,15 +239,18 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   private var isFinished = false
 
   private let maxPixelHeight: CGFloat = 30_000
-  private let bannerHeight: CGFloat = 48
-  private let frameInset: CGFloat = 16
 
   init(
     html: String,
     width: CGFloat,
     bannerText: String,
     settleMs: Double,
-    splitTarget: CGFloat?,
+    ranges: [(CGFloat, CGFloat)]?,
+    frameInset: CGFloat,
+    frameBackgroundColor: UIColor,
+    bannerHeight: CGFloat,
+    bannerFontSize: CGFloat,
+    borderColor: UIColor,
     completion: @escaping (Result<CaptureOutput, Error>) -> Void
   ) {
     self.html = html
@@ -226,7 +259,12 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     // Give script-driven previews time to paint. Markdown only needs a beat;
     // web previews can mount a whole client-side app after `didFinish`.
     self.settleSeconds = max(0.1, min(5.0, settleMs / 1000))
-    self.splitTarget = splitTarget
+    self.ranges = ranges
+    self.frameInset = frameInset
+    self.frameBackgroundColor = frameBackgroundColor
+    self.bannerHeight = bannerHeight
+    self.bannerFontSize = bannerFontSize
+    self.borderColor = borderColor
     self.completion = completion
   }
 
@@ -359,7 +397,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         self.finish(.failure(LongImageError.emptyContent))
         return
       }
-      if self.splitTarget != nil {
+      if self.ranges != nil {
         self.renderSplits(webView, contentHeight: height)
       } else {
         self.renderSingle(webView, contentHeight: height)
@@ -441,6 +479,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         width: width,
         top: contentHeight,
         height: bannerHeight,
+        fontSize: bannerFontSize,
         text: bannerText
       )
     }
@@ -451,65 +490,20 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   // MARK: - Slices
 
   private func renderSplits(_ webView: WKWebView, contentHeight: CGFloat) {
-    let script = """
-    (function () {
-      var root = document.getElementById('kel-root');
-      if (!root) {
-        var body = document.body;
-        root = body && body.children.length === 1 ? body.firstElementChild : body;
-      }
-      if (!root) return [];
-      var out = [];
-      function add(el) {
-        if (!el) return;
-        var rect = el.getBoundingClientRect();
-        if (rect.height < 1) return;
-        var bottom = rect.bottom + window.scrollY;
-        if (bottom > 0) out.push(Math.round(bottom));
-      }
-      var children = root.children;
-      for (var i = 0; i < children.length; i++) add(children[i]);
-      var nested = root.querySelectorAll('li, tr');
-      for (var j = 0; j < nested.length; j++) add(nested[j]);
-      add(root);
-      out.sort(function (a, b) { return a - b; });
-      return out;
-    })();
-    """
-
-    webView.evaluateJavaScript(script) { [weak self] value, error in
-      guard let self else { return }
-      if error != nil {
-        self.finish(.failure(LongImageError.measureFailed))
-        return
-      }
-      let raw = ((value as? [Any]) ?? []).compactMap {
-        ($0 as? NSNumber)?.doubleValue
-      }
-      let target = self.splitTarget ?? 1200
-      var boundaries = raw
-        .map { CGFloat($0) }
-        .filter { $0 > 0 && $0 < contentHeight }
-      boundaries.append(contentHeight)
-      boundaries.sort()
-
-      var ranges: [(CGFloat, CGFloat)] = []
-      var start: CGFloat = 0
-      for boundary in boundaries where boundary > start {
-        if boundary - start >= target {
-          ranges.append((start, boundary))
-          start = boundary
-        }
-      }
-      if start < contentHeight {
-        ranges.append((start, contentHeight))
-      }
-      guard !ranges.isEmpty else {
-        self.finish(.failure(LongImageError.emptyContent))
-        return
-      }
-      self.renderSlice(webView, ranges: ranges, index: 0, results: [])
+    // The slice plan comes from JS (it knows where the live document's blocks
+    // end). Clamp it to the height the print layout actually measured so a
+    // slightly different reflow cannot ask for empty or out-of-range pages.
+    let planned = (ranges ?? []).compactMap { (start, end) -> (CGFloat, CGFloat)? in
+      let lower = max(0, min(start, contentHeight))
+      let upper = max(0, min(end, contentHeight))
+      return upper > lower ? (lower, upper) : nil
     }
+    let effective = planned.isEmpty ? [(0, contentHeight)] : planned
+    guard !effective.isEmpty else {
+      finish(.failure(LongImageError.emptyContent))
+      return
+    }
+    renderSlice(webView, ranges: effective, index: 0, results: [])
   }
 
   private func renderSlice(
@@ -585,7 +579,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
     let composed = renderer.image { context in
       let cg = context.cgContext
-      UIColor.white.setFill()
+      frameBackgroundColor.setFill()
       context.fill(CGRect(x: 0, y: 0, width: outputWidth, height: totalHeight))
 
       var y: CGFloat = frameInset
@@ -601,22 +595,25 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
 
       // A light border makes each slice read as a deliberate card instead of a
       // screenshot cut at arbitrary edges.
-      UIColor(red: 0.86, green: 0.86, blue: 0.88, alpha: 1).setStroke()
-      cg.setLineWidth(1)
-      cg.stroke(
-        CGRect(
-          x: frameInset,
-          y: frameInset,
-          width: width,
-          height: contentHeight
+      if frameInset > 0, borderColor.cgColor.alpha > 0 {
+        borderColor.setStroke()
+        cg.setLineWidth(1)
+        cg.stroke(
+          CGRect(
+            x: frameInset,
+            y: frameInset,
+            width: width,
+            height: contentHeight
+          )
         )
-      )
+      }
 
       Self.drawBanner(
         context: context,
         width: outputWidth,
         top: frameInset + contentHeight,
         height: bannerHeight,
+        fontSize: bannerFontSize,
         text: bannerText
       )
     }
@@ -631,6 +628,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     width: CGFloat,
     top: CGFloat,
     height: CGFloat,
+    fontSize: CGFloat,
     text: String
   ) {
     let bannerRect = CGRect(x: 0, y: top, width: width, height: height)
@@ -645,7 +643,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .right
     let attributes: [NSAttributedString.Key: Any] = [
-      .font: UIFont.systemFont(ofSize: 13, weight: .medium),
+      .font: UIFont.systemFont(ofSize: fontSize, weight: .medium),
       .foregroundColor: UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1),
       .kern: 0.2,
       .paragraphStyle: paragraph,
@@ -687,5 +685,21 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     }
     // JSONSerialization returns a one-element array: ["..."].
     return String(json.dropFirst().dropLast())
+  }
+}
+
+private extension UIColor {
+  convenience init(clackoHex hex: String) {
+    let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+    guard digits.count == 6, let value = UInt64(digits, radix: 16) else {
+      self.init(red: 0.86, green: 0.86, blue: 0.88, alpha: 1)
+      return
+    }
+    self.init(
+      red: CGFloat((value & 0xFF0000) >> 16) / 255,
+      green: CGFloat((value & 0x00FF00) >> 8) / 255,
+      blue: CGFloat(value & 0x0000FF) / 255,
+      alpha: 1
+    )
   }
 }
