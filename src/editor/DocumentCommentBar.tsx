@@ -39,6 +39,10 @@ interface DocumentCommentBarProps {
   // "embedded" drops the outer chrome so it can be stacked inside the mobile
   // floating dock directly above the tab bar.
   variant?: "standalone" | "embedded";
+  // Horizontal room the host already leaves beside the bar. The floating chip
+  // bleeds by this much so it joins the host's surface instead of hovering over
+  // the content above it as a loose translucent pill.
+  insetX?: number;
 }
 
 // A persistent bar for commenting on the document. It's always available: with
@@ -53,6 +57,7 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
   secondaryAction,
   onClearSelection,
   variant = "standalone",
+  insetX = 0,
 }: DocumentCommentBarProps) {
   const styles = useThemedStyles(makeStyles);
   // The draft lives in the editor store, not local state, so an AI revise that
@@ -126,31 +131,50 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
 
   return (
     <View style={variant === "embedded" ? styles.barEmbedded : styles.bar}>
-      {hasSelection ? (
-        <View style={styles.chipRow}>
-          <Text style={styles.chipQuote}>“</Text>
-          <Text style={styles.chipText} numberOfLines={1}>
-            {selectionText}
-          </Text>
-          {onClearSelection ? (
-            <PressableRow onPress={onClearSelection} hitSlop={8} haptic="light" scale={0.9}>
-              <Text style={styles.chipClear}>✕</Text>
-            </PressableRow>
-          ) : null}
-        </View>
-      ) : hasImageRef ? (
-        <View style={[styles.chipRow, styles.chipRowAsset]}>
-          <Text style={styles.chipAssetIcon}>
-            {imageRef!.kind === "whiteboard" ? "▧" : "▦"}
-          </Text>
-          <Text style={[styles.chipText, styles.chipTextAsset]} numberOfLines={1}>
-            {imageRef!.label}
-          </Text>
-          {onClearSelection ? (
-            <PressableRow onPress={onClearSelection} hitSlop={8} haptic="light" scale={0.9}>
-              <Text style={[styles.chipClear, styles.chipClearAsset]}>✕</Text>
-            </PressableRow>
-          ) : null}
+      {/*
+        The chip floats above the composer instead of taking a row inside it.
+        A row inside changes the dock's height, which resizes the document or
+        book behind it: a WebView renderer re-paginates at the current spot, and
+        in a paged EPUB that reads as the page turning by itself the moment a
+        selection starts or is cleared.
+      */}
+      {hasSelection || hasImageRef ? (
+        <View
+          style={[
+            styles.chipFloat,
+            insetX > 0
+              ? { left: -insetX, right: -insetX, paddingHorizontal: insetX }
+              : null,
+          ]}
+          pointerEvents="box-none"
+        >
+          {hasSelection ? (
+            <View style={styles.chipRow}>
+              <Text style={styles.chipQuote}>“</Text>
+              <Text style={styles.chipText} numberOfLines={1}>
+                {selectionText}
+              </Text>
+              {onClearSelection ? (
+                <PressableRow onPress={onClearSelection} hitSlop={8} haptic="light" scale={0.9}>
+                  <Text style={styles.chipClear}>✕</Text>
+                </PressableRow>
+              ) : null}
+            </View>
+          ) : (
+            <View style={[styles.chipRow, styles.chipRowAsset]}>
+              <Text style={styles.chipAssetIcon}>
+                {imageRef!.kind === "whiteboard" ? "▧" : "▦"}
+              </Text>
+              <Text style={[styles.chipText, styles.chipTextAsset]} numberOfLines={1}>
+                {imageRef!.label}
+              </Text>
+              {onClearSelection ? (
+                <PressableRow onPress={onClearSelection} hitSlop={8} haptic="light" scale={0.9}>
+                  <Text style={[styles.chipClear, styles.chipClearAsset]}>✕</Text>
+                </PressableRow>
+              ) : null}
+            </View>
+          )}
         </View>
       ) : null}
       <ComposerField
@@ -188,6 +212,20 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   // the input pill is flat (no shadow/border) since it shares the dock card.
   barEmbedded: {
     gap: THEME.spacing.xs,
+  },
+  // Anchored above the bar so the bar keeps one height whether or not a
+  // passage is selected. Nothing behind it may be resized by a selection.
+  // It carries the bar's own surface colour and bleeds to the host's edges
+  // (insetX), so it reads as part of that surface rather than a floating,
+  // see-through pill over the page.
+  chipFloat: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: "100%",
+    paddingTop: THEME.spacing.xs,
+    paddingBottom: THEME.spacing.xs,
+    backgroundColor: theme.colors.background,
   },
   chipRow: {
     flexDirection: "row",

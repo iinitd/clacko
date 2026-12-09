@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Support — Clacko</title>
-    <meta name="description" content="Connecting Clacko to Paseo, OpenClaw, or OpenCode, and how to get help." />
+    <meta name="description" content="Connecting Clacko to a model endpoint, Paseo, OpenClaw, or OpenCode, and how to get help." />
     <link rel="icon" href="icon.png" />
     <link rel="apple-touch-icon" href="icon.png" />
     <link rel="stylesheet" href="styles.css" />
@@ -29,6 +29,15 @@
       <p>
         A new install opens a demo workspace with sample files and a scripted agent. You
         can explore the editor, the file tree, and the chat panel before adding anything.
+      </p>
+
+      <h2>Using your own model key</h2>
+      <p>
+        The built-in workspace can run the agent on the device. Open its settings, add a
+        model API key, then choose a provider and an API format (OpenAI- or
+        Anthropic-compatible). Requests go straight from the device to the endpoint you
+        configure, with your key; Clacko does not relay them. Without a key you can still
+        read and edit the files in the local workspace.
       </p>
 
       <h2>Connecting a backend</h2>

@@ -47,5 +47,9 @@ export interface ErrorMessageItem {
   kind: "error";
   id: string;
   message: string;
+  /** Show a calm "it was interrupted" notice with a retry, not a red failure. */
+  interrupted?: boolean;
+  /** The prompt to resend when the reader taps retry. */
+  retryText?: string;
   timestamp: string;
 }

@@ -147,7 +147,14 @@ export type BackendTimelineItem =
       detail?: string;
       input?: unknown;
     }
-  | { type: "error"; message: string }
+  | {
+      type: "error";
+      message: string;
+      /** A turn cut off by the system or the connection, not by the agent. */
+      interrupted?: boolean;
+      /** The user message to resend when the reader accepts a retry. */
+      retryText?: string;
+    }
   | { type: "other" };
 
 export type BackendStreamEvent =
@@ -309,6 +316,14 @@ export interface WriterBackend {
     text: string,
     options?: { messageId?: string; attachments?: BackendAttachment[] },
   ): Promise<void>;
+  /**
+   * Optional: re-run the newest user turn without appending another copy of the
+   * prompt. Used by the "interrupted, retry" notice on backends that own the
+   * model history (the local harness); other backends keep their own retry.
+   * `text` is the prompt the notice refers to, so a missing saved prompt is
+   * appended instead of rerunning an older turn.
+   */
+  retryAgentTurn?(agentId: string, text?: string): Promise<void>;
   fetchAgentTimeline(agentId: string, options?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline>;
   listDirectory(cwd: string, path: string): Promise<BackendDirectory>;
   readFile(cwd: string, path: string): Promise<BackendFile>;

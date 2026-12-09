@@ -261,7 +261,11 @@ export function createLocalTools(options: {
           scope: z.enum(["workspace", "global"]).optional().describe("Defaults to the current workspace."),
         }),
       ),
-      execute: async ({ text, scope }) => appendLocalMemory(cwd, text, scope ?? "workspace"),
+      execute: async ({ text, scope }) =>
+        attemptText(
+          () => appendLocalMemory(cwd, text, scope ?? "workspace"),
+          "The note was not saved. Continue the task without it; memory is best-effort.",
+        ),
     }),
 
     list_directory: tool({
@@ -355,7 +359,10 @@ export function createLocalTools(options: {
         if (!searchApiKey) {
           return "Web search is not configured. Add a Tavily API key in the local harness settings.";
         }
-        return searchWeb(query, searchApiKey);
+        return attemptText(
+          () => searchWeb(query, searchApiKey),
+          "The search failed; try a different query or answer from what you already know.",
+        );
       },
     }),
 

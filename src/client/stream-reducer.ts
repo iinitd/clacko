@@ -118,6 +118,8 @@ function reduceTimelineEvent(
           kind: "error",
           id: `error-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           message: item.message,
+          ...(item.interrupted ? { interrupted: true } : {}),
+          ...(item.retryText ? { retryText: item.retryText } : {}),
           timestamp: new Date().toISOString(),
         } satisfies ErrorMessageItem,
       ];

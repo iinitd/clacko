@@ -494,6 +494,30 @@ export function SettingsPane() {
               })}
             </View>
 
+            <Text style={styles.typographyLabel}>{t("settings.epubSpacing")}</Text>
+            <View style={styles.chipRow}>
+              {([
+                [0, t("settings.epubSpacingCompact")],
+                [0.04, t("settings.epubSpacingNormal")],
+                [0.08, t("settings.epubSpacingLoose")],
+              ] as const).map(([value, label]) => {
+                const active = epubTypography.letterSpacing === value;
+                return (
+                  <PressableRow
+                    key={value}
+                    style={[styles.chip, active && styles.chipActive]}
+                    haptic="selection"
+                    scale={false}
+                    onPress={() => setEpubTypography({ letterSpacing: value })}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+                  </PressableRow>
+                );
+              })}
+            </View>
+
             <Text style={styles.typographyLabel}>{t("settings.epubAlign")}</Text>
             <View style={styles.chipRow}>
               {([
