@@ -80,6 +80,10 @@ interface EditorStore {
   // the document mid-typing can't discard the user's draft: at worst the
   // highlighted reference clears, but the typed text survives.
   commentDraft: string;
+  // The one phone composer's draft. The document page and the chat page share
+  // this box, so the text has to survive a page switch and a document switch —
+  // it is not aimed at the file that happens to be open.
+  composerDraft: string;
   // Published by whichever editor is mounted so an external comment bar (the
   // mobile dock) can render the bubble and route sends back to the editor.
   // Null when no editor is driving it (fall back to a doc-scoped bar).
@@ -148,6 +152,7 @@ interface EditorStore {
   setMode: (mode: "preview" | "edit") => void;
   setActiveSelection: (selection: ActiveSelection | null) => void;
   setCommentDraft: (draft: string) => void;
+  setComposerDraft: (draft: string) => void;
   setCommentBridge: (bridge: CommentBarBridge | null) => void;
   setTocOpen: (open: boolean) => void;
   // Set/clear the per-workspace revise target. Pass target=null to drop the
@@ -177,6 +182,7 @@ export const useEditorStore = create<EditorStore>()(
     editable: true,
     activeSelection: null,
     commentDraft: "",
+    composerDraft: "",
     commentBridge: null,
     tocOpen: false,
     filesSheetOpen: false,
@@ -277,6 +283,7 @@ export const useEditorStore = create<EditorStore>()(
     setMode: (mode) => set({ mode }),
     setActiveSelection: (activeSelection) => set({ activeSelection }),
     setCommentDraft: (commentDraft) => set({ commentDraft }),
+    setComposerDraft: (composerDraft) => set({ composerDraft }),
     setCommentBridge: (commentBridge) => set({ commentBridge }),
     setTocOpen: (tocOpen) => set({ tocOpen }),
     setReviseTargetForCwd: (cwd, target) =>

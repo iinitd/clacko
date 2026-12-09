@@ -1066,10 +1066,7 @@ export function EpubReader() {
           saveTimer.current = setTimeout(() => void writePosition(key, cfi), 800);
         }
       } else if (message.type === "selection") {
-        // Kept in a ref too: the side strips must see it before the next render.
-        const text = message.text?.trim() ? message.text.trim() : null;
-        selectionRef.current = text;
-        setSelection(text);
+        setSelection(message.text?.trim() ? message.text.trim() : null);
       } else if (message.type === "ready") {
         setReady(true);
       } else if (message.type === "error") {

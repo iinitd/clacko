@@ -25,13 +25,12 @@ import { THEME } from "../../src/styles/theme";
 import { HalfSheet } from "../../src/components/HalfSheet";
 import { useTheme, useThemedStyles, ThemeDefinition } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
-import { ChatInput } from "../../src/agent/ChatInput";
 import { ComposerModelBar } from "../../src/agent/ModelSwitcher";
 import { useComposerStatusHint } from "../../src/components/ComposerField";
 import { Icon } from "../../src/components/Icon";
 import { PressableRow } from "../../src/components/PressableRow";
 import { ContentPreview } from "../../src/content/ContentPreview";
-import { DocumentCommentBar } from "../../src/editor/DocumentCommentBar";
+import { SharedComposer } from "../../src/components/SharedComposer";
 import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
 import { SidebarPreviewSlots } from "../../src/editor/SidebarPreviewSlots";
@@ -90,9 +89,6 @@ function isPhonePortraitWeb(): boolean {
   return touch && shortSide > 0 && shortSide <= PHONE_PORTRAIT_MAX_SHORT_SIDE;
 }
 
-
-
-const NOOP_COMMENT_SEND = async () => {};
 
 
 /**
@@ -357,17 +353,15 @@ export default function WriterSessionScreen() {
 // Files and Workspace share one left navigation page sheet. The two pages can be
 // tapped or swiped horizontally; Settings stays a separate right-side sheet.
 //
-// Each page owns its composer: the document keeps the comment dock, the
-// conversation keeps its own input.
+// Each page keeps its own scroller; the composer is shared. It sits outside the
+// pager so the input stays put while the pages slide, and only its contents
+// change: a comment on the file, or a message to the conversation.
 function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset: number }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
-  // The editor publishes its live selection + send handlers here so the dock
-  // can render the comment bubble outside the editor and route sends back.
-  const commentBridge = useEditorStore((s) => s.commentBridge);
   const tocOpen = useEditorStore((s) => s.tocOpen);
   // A composer that cannot send says why when tapped, instead of silently
   // swallowing the touch.
@@ -644,6 +638,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const showBubble = activeScope === "file";
   const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
+  // The one dock follows the page: the document page keeps its comment box, the
+  // chat page its message input. The local workspace without a key shows its
+  // setup page instead of an input, so the dock steps aside on that page.
+  const dockVisible = page === 0 ? hasInput : !(localBackend && !apiReady);
   const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
   const navTitle = editingConnectionId
     ? t("workspace.editConnection")
@@ -734,41 +732,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               active
             />
           </View>
-          {hasInput ? (
-            <View
-              nativeID="kel-document-composer"
-              style={[
-                styles.composerDock,
-                { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },
-              ]}
-            >
-              <DocumentCommentBar
-                variant="embedded"
-                insetX={THEME.spacing.xl}
-                selectionText={commentBridge?.selectionText ?? null}
-                imageRef={commentBridge?.imageRef ?? null}
-                onSend={commentBridge?.onSend ?? NOOP_COMMENT_SEND}
-                onClearSelection={commentBridge?.onClearSelection}
-                secondaryAction={commentBridge?.secondaryAction}
-              />
-              {/* Same bar as the chat composer: the comment goes to the same
-                  session, so the model and thinking choice belongs here too,
-                  and the two docks stay the same height. Without a local key
-                  there is no model to choose, so the bar stays away. */}
-              {localBackend && !apiReady ? null : <ComposerModelBar />}
-              <DisabledComposerHint hint={disabledHint} />
-              {tocOpen ? (
-                <Pressable
-                  style={StyleSheet.absoluteFill}
-                  onPress={() => useEditorStore.getState().setTocOpen(false)}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("chat.closeOutline")}
-                >
-                  <View style={styles.dockScrim} />
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
         </View>
         <View style={[styles.page, { width: screenWidth }]}>
           <View style={styles.pageFill}>
@@ -781,43 +744,50 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               switcherControl={chatSwitcherControl}
             />
           </View>
-          {/* Same dock and same embedded composer as the document page. Hidden
-              when the local workspace has no key: the panel shows the setup page. */}
-          {localBackend && !apiReady ? null : (
-          <View
-            nativeID="kel-agent-composer"
-            style={[
-              styles.composerDock,
-              { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },
-            ]}
-          >
-            <ChatInput variant="embedded" />
-            <ComposerModelBar />
-            <DisabledComposerHint hint={disabledHint} />
-            {tocOpen ? (
-              <Pressable
-                style={StyleSheet.absoluteFill}
-                onPress={() => useEditorStore.getState().setTocOpen(false)}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.closeOutline")}
-              >
-                <View style={styles.dockScrim} />
-              </Pressable>
-            ) : null}
-            {chatSwitcherOpen ? (
-              <Pressable
-                style={StyleSheet.absoluteFill}
-                onPress={() => chatSwitcherControl.current?.()}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.closeSessionList")}
-              >
-                <View style={styles.dockScrim} />
-              </Pressable>
-            ) : null}
-          </View>
-          )}
         </View>
       </Animated.View>
+
+      {/* One composer for both pages, outside the pager: the input stays where
+          it is while the pages slide past it. Only what it sends changes — a
+          comment on the file on the document page, a message on the chat page.
+          The local workspace without a key shows its setup page instead of a
+          chat input, so the dock steps aside just as it did per page. */}
+      {dockVisible ? (
+        <View
+          nativeID={page === 0 ? "kel-document-composer" : "kel-agent-composer"}
+          style={[
+            styles.composerDock,
+            { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },
+          ]}
+        >
+          <SharedComposer page={page} insetX={THEME.spacing.xl} />
+          {/* Same bar on both pages: the comment and the chat message go to the
+              same session, so the model and thinking choice belongs here too.
+              Without a local key there is no model to choose, so it stays away. */}
+          {localBackend && !apiReady ? null : <ComposerModelBar />}
+          <DisabledComposerHint hint={disabledHint} />
+          {tocOpen ? (
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => useEditorStore.getState().setTocOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.closeOutline")}
+            >
+              <View style={styles.dockScrim} />
+            </Pressable>
+          ) : null}
+          {page === 1 && chatSwitcherOpen ? (
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => chatSwitcherControl.current?.()}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.closeSessionList")}
+            >
+              <View style={styles.dockScrim} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       {/* The left sheet is the workspace list. */}
       <Modal
