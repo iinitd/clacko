@@ -353,15 +353,17 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   preview: {
     flex: 1,
     minHeight: 0,
-    overflow: "hidden",
-    borderRadius: THEME.radii.lg,
-    backgroundColor: theme.colors.backgroundSecondary,
   },
   previewScroll: {
     flex: 1,
   },
+  // The padding is what keeps the scroll indicator off the images; the area
+  // itself paints nothing, so the page sits on the sheet's own background.
   previewContent: {
-    padding: THEME.spacing.sm,
+    paddingTop: THEME.spacing.xs,
+    paddingBottom: THEME.spacing.sm,
+    paddingLeft: THEME.spacing.sm,
+    paddingRight: THEME.spacing.md,
     gap: THEME.spacing.sm,
   },
   center: {
