@@ -167,8 +167,10 @@ public class ClackoCaptureModule: Module {
       guard let self else { return }
       self.renderer = nil
       switch result {
-      case .success(let value):
-        promise.resolve(value)
+      case .success(.height(let height)):
+        promise.resolve(height)
+      case .success(.images(let images)):
+        promise.resolve(images)
       case .failure(let error):
         promise.reject("E_RENDER", error.localizedDescription)
       }

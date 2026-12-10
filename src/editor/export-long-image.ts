@@ -5,7 +5,7 @@ import {
   makeDirectoryAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
-import { BANNER } from "./export-banner";
+import { BANNER, withBannerFooter } from "./export-banner";
 import {
   buildCardHtml,
   type ExportBorderStyle,
@@ -79,8 +79,11 @@ export async function renderLongImage(
   settleMs = 300,
   style: { scale: number } = LONG_IMAGE_STYLE,
 ): Promise<LongImageResult> {
+  // The banner is a footer in the document itself, so the renderer prints one
+  // page and never learns the export is branded.
+  const document = await withBannerFooter(html);
   const [image] = await renderHtml(
-    html,
+    document,
     width,
     [],
     style.scale,
@@ -146,6 +149,9 @@ async function composeCards(
 
 /** A scratch folder per export: slice PNGs and card pages live side by side. */
 async function workDirectory(): Promise<string> {
+  if (!cacheDirectory) {
+    throw new Error("No cache directory is available for the export.");
+  }
   const directory = `${cacheDirectory}clacko-export-${Date.now()}/`;
   await makeDirectoryAsync(directory, { intermediates: true });
   return directory;

@@ -62,6 +62,24 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/**
+ * In development the sheet shows the renderer's own reason: a bare "could not
+ * render" hides whether the page failed to load, the directory was rejected or
+ * the print threw.
+ */
+function previewFailure(
+  error: unknown,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  const base = t("editor.exportPreviewFailed");
+  const detail = error instanceof Error ? error.message : String(error);
+  if (__DEV__) {
+    console.warn("[export]", error instanceof Error ? error.stack : error);
+    return `${base}\n${detail}`;
+  }
+  return base;
+}
+
 export function ExportSheet({
   visible,
   onClose,
@@ -136,8 +154,8 @@ export function ExportSheet({
       .then((result) => {
         if (!cancelled) setLongImage(result);
       })
-      .catch(() => {
-        if (!cancelled) setError(t("editor.exportPreviewFailed"));
+      .catch((error: unknown) => {
+        if (!cancelled) setError(previewFailure(error, t));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -171,8 +189,8 @@ export function ExportSheet({
       .then((result) => {
         if (!cancelled) setSlices(result);
       })
-      .catch(() => {
-        if (!cancelled) setError(t("editor.exportPreviewFailed"));
+      .catch((error: unknown) => {
+        if (!cancelled) setError(previewFailure(error, t));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
