@@ -15,7 +15,6 @@ import { useI18n } from "../i18n";
 import { THEME } from "../styles/theme";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 import {
-  DEFAULT_BANNER,
   LONG_IMAGE_STYLE,
   SPLIT_CARD_STYLE,
   canExportLongImage,
@@ -26,6 +25,7 @@ import {
   shareLongImages,
   type LongImageResult,
 } from "../editor/export-long-image";
+import { BANNER } from "../editor/export-banner";
 import { planSlices, type ExportMetrics } from "../editor/export-slices";
 
 type Mode = "long" | "split";
@@ -39,7 +39,7 @@ const CARD_CONTENT_WIDTH =
 const CARD_CONTENT_HEIGHT =
   SPLIT_CARD_STYLE.height -
   SPLIT_CARD_STYLE.contentInset * 2 -
-  DEFAULT_BANNER.height;
+  BANNER.height;
 
 // How long the native share call may stay unanswered. Presenting a second
 // modal too early makes UIKit drop the request without calling back, and this
@@ -93,7 +93,6 @@ export function ExportSheet({
     () => ({
       ...SPLIT_CARD_STYLE,
       background: theme.colors.background,
-      banner: DEFAULT_BANNER,
     }),
     [theme.colors.background],
   );

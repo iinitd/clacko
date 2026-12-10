@@ -223,6 +223,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   private var webView: WKWebView?
   private var timeout: DispatchWorkItem?
   private var isFinished = false
+  /// Rendered banner strip, shared by every card in one export.
+  private var bannerImage: UIImage?
+  private var bannerPrinter: BannerPrinter?
 
   private let maxPixelHeight: CGFloat = 30_000
 
@@ -273,6 +276,8 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     isFinished = true
     timeout?.cancel()
     timeout = nil
+    bannerPrinter?.cancel()
+    bannerPrinter = nil
     webView?.stopLoading()
     webView?.navigationDelegate = nil
     webView = nil
@@ -372,8 +377,12 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         return
       }
       switch self.mode {
-      case .split:
-        self.renderSplits(webView, contentHeight: height)
+      case .split(let style, _):
+        // The banner is a page like any other: JS supplies its HTML, and this
+        // prints it once, then drops the same picture into every card.
+        self.prepareBanner(style) {
+          self.renderSplits(webView, contentHeight: height)
+        }
       case .long:
         self.renderSingle(webView, contentHeight: height)
       }
@@ -403,7 +412,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 
   private func composeSingle(_ data: Data) throws -> [String: Any] {
-    guard case .long(let style) = mode else {
+    guard case .long = mode else {
       throw LongImageError.pdfFailed("wrong capture mode")
     }
     guard let document = PDFDocument(data: data), document.pageCount > 0 else {
@@ -420,9 +429,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     }
     let scaleX = width / firstBox.width
     let pageHeights = pages.map { $0.bounds(for: .mediaBox).height * scaleX }
-    let contentHeight = pageHeights.reduce(0, +)
-    let bannerHeight = style.banner.enabled ? style.banner.height : 0
-    let totalHeight = contentHeight + bannerHeight
+    let totalHeight = pageHeights.reduce(0, +)
 
     let targetScale = style.scale > 0 ? style.scale : UIScreen.main.scale
     let renderScale = min(targetScale, maxPixelHeight / totalHeight)
@@ -453,29 +460,36 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         cg.restoreGState()
         y += pageHeight
       }
-
-      if style.banner.enabled {
-        Self.drawBannerBackground(
-          context: context,
-          width: width,
-          top: contentHeight,
-          height: bannerHeight,
-          style: style.banner
-        )
-        Self.drawBannerText(
-          context: context,
-          width: width,
-          top: contentHeight,
-          height: bannerHeight,
-          style: style.banner
-        )
-      }
     }
 
     return try Self.writePNG(composed, name: "clacko-long")
   }
 
   // MARK: - Slices
+
+  /// Prints the banner page at the card's width and keeps the picture. A
+  /// failure costs the banner, not the export: the cards fall back to the
+  /// card background.
+  private func prepareBanner(_ style: ExportCardStyle, then: @escaping () -> Void) {
+    guard style.banner.enabled, style.banner.height > 0, !style.banner.html.isEmpty
+    else {
+      then()
+      return
+    }
+    let printer = BannerPrinter(
+      html: style.banner.html,
+      width: max(120, style.width),
+      height: style.banner.height,
+      scale: max(1, style.scale)
+    ) { [weak self] image in
+      guard let self, !self.isFinished else { return }
+      self.bannerImage = image
+      self.bannerPrinter = nil
+      then()
+    }
+    bannerPrinter = printer
+    printer.start()
+  }
 
   private func renderSplits(_ webView: WKWebView, contentHeight: CGFloat) {
     // The slice plan comes from JS (it knows where the live document's blocks
@@ -631,18 +645,19 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
       }
       cg.restoreGState()
 
-      if style.banner.enabled {
-        Self.drawBannerBackground(
-          context: context,
-          width: cardWidth,
-          top: cardHeight - bannerHeight,
-          height: bannerHeight,
-          style: style.banner
+      if style.banner.enabled, let banner = bannerImage {
+        banner.draw(
+          in: CGRect(
+            x: 0,
+            y: cardHeight - bannerHeight,
+            width: cardWidth,
+            height: bannerHeight
+          )
         )
       }
 
-      // Borders come after the banner background so a whole-card border stays
-      // visible, and before the banner text so it never covers the words.
+      // Borders come after the banner so a whole-card border stays visible and
+      // never hides the strip's text.
       for border in style.borders where border.width > 0 {
         let bottomInset = border.bottomInset ?? (contentInset + bannerHeight)
         let rect = CGRect(
@@ -666,68 +681,12 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         }
       }
 
-      if style.banner.enabled {
-        Self.drawBannerText(
-          context: context,
-          width: cardWidth,
-          top: cardHeight - bannerHeight,
-          height: bannerHeight,
-          style: style.banner
-        )
-      }
-
       if style.radius > 0 {
         cg.restoreGState()
       }
     }
 
     return try Self.writePNG(composed, name: "clacko-slice")
-  }
-
-  // MARK: - Drawing
-
-  private static func drawBannerBackground(
-    context: UIGraphicsImageRendererContext,
-    width: CGFloat,
-    top: CGFloat,
-    height: CGFloat,
-    style: ExportBannerStyle
-  ) {
-    let bannerRect = CGRect(x: 0, y: top, width: width, height: height)
-    style.background.setFill()
-    context.fill(bannerRect)
-
-    // A hairline keeps the banner legible when the card already ends on the
-    // same colour; without it the words float in an unexplained band.
-    UIColor(red: 0.89, green: 0.89, blue: 0.91, alpha: 1).setFill()
-    context.fill(CGRect(x: 0, y: top, width: width, height: 1 / UIScreen.main.scale))
-  }
-
-  private static func drawBannerText(
-    context: UIGraphicsImageRendererContext,
-    width: CGFloat,
-    top: CGFloat,
-    height: CGFloat,
-    style: ExportBannerStyle
-  ) {
-    guard style.enabled else { return }
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = style.align
-    let attributes: [NSAttributedString.Key: Any] = [
-      .font: UIFont.systemFont(ofSize: style.fontSize, weight: style.fontWeight),
-      .foregroundColor: style.color,
-      .kern: style.letterSpacing,
-      .paragraphStyle: paragraph,
-    ]
-    let value = style.text as NSString
-    let textHeight = value.size(withAttributes: attributes).height
-    let textRect = CGRect(
-      x: style.paddingHorizontal,
-      y: top + (height - textHeight) / 2,
-      width: width - style.paddingHorizontal * 2,
-      height: textHeight
-    )
-    value.draw(in: textRect, withAttributes: attributes)
   }
 
   private static func writePNG(
@@ -756,6 +715,137 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     }
     // JSONSerialization returns a one-element array: ["..."].
     return String(json.dropFirst().dropLast())
+  }
+}
+
+/**
+ * Prints one HTML page at a fixed size and hands back the picture.
+ *
+ * The banner is just a page: its wording, font, colour and wordmark all come
+ * from JS, and this class only turns whatever it is given into pixels.
+ */
+@MainActor
+private final class BannerPrinter: NSObject, WKNavigationDelegate {
+  private let html: String
+  private let width: CGFloat
+  private let height: CGFloat
+  private let scale: CGFloat
+  private let completion: (UIImage?) -> Void
+
+  private var webView: WKWebView?
+  private var finished = false
+
+  init(
+    html: String,
+    width: CGFloat,
+    height: CGFloat,
+    scale: CGFloat,
+    completion: @escaping (UIImage?) -> Void
+  ) {
+    self.html = html
+    self.width = width
+    self.height = height
+    self.scale = scale
+    self.completion = completion
+  }
+
+  func start() {
+    let webView = WKWebView(
+      frame: CGRect(x: 0, y: 0, width: width, height: height),
+      configuration: WKWebViewConfiguration()
+    )
+    webView.navigationDelegate = self
+    webView.isOpaque = true
+    webView.backgroundColor = .white
+    webView.isUserInteractionEnabled = false
+    webView.scrollView.isScrollEnabled = false
+    self.webView = webView
+    webView.loadHTMLString(html, baseURL: nil)
+  }
+
+  func cancel() {
+    finish(nil)
+  }
+
+  private func finish(_ image: UIImage?) {
+    guard !finished else { return }
+    finished = true
+    webView?.stopLoading()
+    webView?.navigationDelegate = nil
+    webView = nil
+    completion(image)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // One beat for the inline wordmark to decode; it is a data URI, so there
+    // is no network wait to account for.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+      self?.render()
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    didFail navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    finish(nil)
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    finish(nil)
+  }
+
+  private func render() {
+    guard let webView else {
+      finish(nil)
+      return
+    }
+    let configuration = WKPDFConfiguration()
+    configuration.rect = CGRect(x: 0, y: 0, width: width, height: height)
+    webView.createPDF(configuration: configuration) { [weak self] result in
+      guard let self else { return }
+      guard
+        case .success(let data) = result,
+        let document = PDFDocument(data: data),
+        let page = document.page(at: 0)
+      else {
+        self.finish(nil)
+        return
+      }
+      self.finish(Self.rasterize(page, width: self.width, height: self.height, scale: self.scale))
+    }
+  }
+
+  private static func rasterize(
+    _ page: PDFPage,
+    width: CGFloat,
+    height: CGFloat,
+    scale: CGFloat
+  ) -> UIImage {
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = scale
+    format.opaque = true
+    let renderer = UIGraphicsImageRenderer(
+      size: CGSize(width: width, height: height),
+      format: format
+    )
+    return renderer.image { context in
+      let cg = context.cgContext
+      UIColor.white.setFill()
+      cg.fill(CGRect(x: 0, y: 0, width: width, height: height))
+      let box = page.bounds(for: .mediaBox)
+      guard box.width > 0, box.height > 0 else { return }
+      cg.saveGState()
+      cg.translateBy(x: 0, y: height)
+      cg.scaleBy(x: width / box.width, y: -height / box.height)
+      page.draw(with: .mediaBox, to: cg)
+      cg.restoreGState()
+    }
   }
 }
 

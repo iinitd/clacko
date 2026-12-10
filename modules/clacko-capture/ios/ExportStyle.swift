@@ -21,17 +21,12 @@ struct ExportBorderStyle {
   var dash: [CGFloat] = []
 }
 
+/// The banner slot on a card. The look lives in JS: this only carries the
+/// height the card reserves and the page that prints the strip.
 struct ExportBannerStyle {
   var enabled: Bool = true
-  var text: String = "Crafted with Clacko"
-  var height: CGFloat = 48
-  var background: UIColor = .white
-  var color: UIColor = UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1)
-  var fontSize: CGFloat = 13
-  var fontWeight: UIFont.Weight = .medium
-  var align: NSTextAlignment = .right
-  var paddingHorizontal: CGFloat = 20
-  var letterSpacing: CGFloat = 0.2
+  var height: CGFloat = 32
+  var html: String = ""
 }
 
 struct ExportCardStyle {
@@ -67,14 +62,12 @@ struct ExportCardStyle {
 struct ExportLongStyle {
   var scale: CGFloat = 3
   var background: UIColor = .white
-  var banner: ExportBannerStyle = ExportBannerStyle()
 
   static func parse(_ json: String) -> ExportLongStyle {
     var style = ExportLongStyle()
     let dict = styleObject(json)
     style.scale = styleNumber(dict, "scale", style.scale)
     style.background = styleColor(dict["background"], style.background)
-    style.banner = parseBanner(dict["banner"] as? [String: Any])
     return style
   }
 }
@@ -121,40 +114,12 @@ private func styleColor(_ value: Any?, _ fallback: UIColor) -> UIColor {
   return UIColor(clackoHex: hex)
 }
 
-private func styleWeight(_ value: Any?) -> UIFont.Weight {
-  switch (value as? String)?.lowercased() {
-  case "regular": return .regular
-  case "semibold": return .semibold
-  case "bold": return .bold
-  default: return .medium
-  }
-}
-
-private func styleAlign(_ value: Any?) -> NSTextAlignment {
-  switch (value as? String)?.lowercased() {
-  case "left": return .left
-  case "center": return .center
-  default: return .right
-  }
-}
-
 private func parseBanner(_ dict: [String: Any]?) -> ExportBannerStyle {
   var banner = ExportBannerStyle()
   guard let dict else { return banner }
   banner.enabled = styleBool(dict, "enabled", banner.enabled)
-  banner.text = styleString(dict, "text", banner.text)
   banner.height = styleNumber(dict, "height", banner.height)
-  banner.background = styleColor(dict["background"], banner.background)
-  banner.color = styleColor(dict["color"], banner.color)
-  banner.fontSize = styleNumber(dict, "fontSize", banner.fontSize)
-  banner.fontWeight = styleWeight(dict["fontWeight"])
-  banner.align = styleAlign(dict["align"])
-  banner.paddingHorizontal = styleNumber(
-    dict,
-    "paddingHorizontal",
-    banner.paddingHorizontal
-  )
-  banner.letterSpacing = styleNumber(dict, "letterSpacing", banner.letterSpacing)
+  banner.html = styleString(dict, "html", banner.html)
   return banner
 }
 

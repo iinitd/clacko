@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Share } from "react-native";
+import { BANNER, bannerStripDocument, withBannerFooter } from "./export-banner";
 import { flattenRanges, type SliceRange } from "./export-slices";
 
 /**
@@ -44,17 +45,16 @@ export interface ExportBorderStyle {
   dash?: number[];
 }
 
+/**
+ * The banner slot on a card. Its contents are HTML produced by
+ * `export-banner.ts`; the renderer prints that page and drops the picture into
+ * this slot, so it knows nothing about text, fonts or the wordmark.
+ */
 export interface ExportBannerStyle {
   enabled?: boolean;
-  text: string;
   height: number;
-  background: string;
-  color: string;
-  fontSize: number;
-  fontWeight?: "regular" | "medium" | "semibold" | "bold";
-  align?: "left" | "center" | "right";
-  paddingHorizontal?: number;
-  letterSpacing?: number;
+  /** Whole document that prints one banner strip at the card's width. */
+  html?: string;
 }
 
 /** A split card: fixed output size, one content window, N borders, banner. */
@@ -70,27 +70,11 @@ export interface ExportCardStyle {
   banner: ExportBannerStyle;
 }
 
-/** The single long image: full-width content plus the same banner treatment. */
+/** The single long image: the document already ends with the banner footer. */
 export interface ExportLongStyle {
   scale: number;
   background: string;
-  banner: ExportBannerStyle;
 }
-
-export const DEFAULT_BANNER: ExportBannerStyle = {
-  enabled: true,
-  text: "Crafted with Clacko",
-  // Kept low on purpose: every point of banner is a point of text the card
-  // cannot show.
-  height: 32,
-  background: "#FFFFFF",
-  color: "#17171B",
-  fontSize: 10,
-  fontWeight: "medium",
-  align: "right",
-  paddingHorizontal: 16,
-  letterSpacing: 0.2,
-};
 
 /**
  * 414 × 553.33 points at 3x is exactly 1242 × 1660. The card is a little wider
@@ -109,13 +93,12 @@ export const SPLIT_CARD_STYLE: ExportCardStyle = {
   radius: 0,
   contentFit: "contain",
   borders: [{ inset: 8, color: "#DBDBE0", width: 1, radius: 0 }],
-  banner: DEFAULT_BANNER,
+  banner: { enabled: BANNER.enabled, height: BANNER.height },
 };
 
 export const LONG_IMAGE_STYLE: ExportLongStyle = {
   scale: 3,
   background: "#FFFFFF",
-  banner: DEFAULT_BANNER,
 };
 
 const nativeModule = requireOptionalNativeModule<ClackoCaptureNativeModule>(
@@ -143,8 +126,11 @@ export async function renderLongImage(
   if (!nativeModule?.captureLongImage) {
     throw new Error("Long-image export is not available in this build.");
   }
+  // The banner is a footer in the document itself, so the native side prints
+  // one page and does not know the export is branded.
+  const document = await withBannerFooter(html);
   return nativeModule.captureLongImage(
-    html,
+    document,
     Math.round(width),
     settleMs,
     JSON.stringify(style),
@@ -161,12 +147,13 @@ export async function renderSplitImages(
   if (!nativeModule?.captureSplitImages) {
     throw new Error("Splitting is not available in this build.");
   }
+  const banner = await bannerStripDocument();
   return nativeModule.captureSplitImages(
     html,
     Math.round(width),
     settleMs,
     flattenRanges(ranges),
-    JSON.stringify(style),
+    JSON.stringify({ ...style, banner: { ...style.banner, html: banner } }),
   );
 }
 
