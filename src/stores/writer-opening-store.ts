@@ -195,14 +195,14 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           if (saved?.mode !== "local") {
             throw new Error("No AI provider is available to open this workspace.");
           }
-          await useSessionStore.getState().createAgent("local-0", cwd, "", {
+          await useSessionStore.getState().createAgent("local-0", cwd, {
             workspaceId: workspaceId ?? undefined,
           });
           return finish();
         }
         const model = chosen.models.some((entry) => entry.id === prefs.lastModel)
           ? prefs.lastModel : chosen.models.find((entry) => entry.isDefault)?.id;
-        await useSessionStore.getState().createAgent(chosen.provider, cwd, "", {
+        await useSessionStore.getState().createAgent(chosen.provider, cwd, {
           model: model ?? undefined, workspaceId: workspaceId ?? undefined,
         });
         return finish();

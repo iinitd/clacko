@@ -25,7 +25,6 @@ type ExportConnection = {
 };
 
 type ExportPreferences = {
-  agentPrompt: unknown;
   commentPrompt: unknown;
   sidebarTab: unknown;
   collapsedWorkspaceSources: unknown;
@@ -107,7 +106,6 @@ export function exportConfig(): string {
       activeConnectionId: c.activeConnectionId,
     },
     preferences: {
-      agentPrompt: p.agentPrompt,
       commentPrompt: p.commentPrompt,
       sidebarTab: p.sidebarTab,
       collapsedWorkspaceSources: p.collapsedWorkspaceSources,
@@ -207,7 +205,6 @@ export function importConfig(json: string): { ok: true } | { ok: false; error: s
 
   usePreferencesStore.setState((state) => {
     const base = {
-      agentPrompt: typeof preferences.agentPrompt === "string" ? preferences.agentPrompt : state.agentPrompt,
       commentPrompt: typeof preferences.commentPrompt === "string" ? preferences.commentPrompt : state.commentPrompt,
       sidebarTab: preferences.sidebarTab === "workspaces" || preferences.sidebarTab === "files" ? preferences.sidebarTab : state.sidebarTab,
       collapsedWorkspaceSources: isRecord(preferences.collapsedWorkspaceSources) ? (preferences.collapsedWorkspaceSources as Record<string, boolean>) : state.collapsedWorkspaceSources,

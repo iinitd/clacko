@@ -39,12 +39,11 @@ export class OpenClawBackend implements WriterBackend {
   fetchAgents(options?: FetchAgentsOptions) { return this.sessions.fetchAgents(options); }
   async fetchAgent(key: string) { const result = await this.sessions.fetchAgent(key); if (result) await this.events.track(key); return result; }
   async createAgent(options: CreateAgentOptions) {
+    // `systemPrompt` is intentionally dropped: an OpenClaw profile owns its
+    // personality in the agent workspace, and posting instructions as a user
+    // turn would show up in the transcript as something the reader said.
     const agent = await this.sessions.createAgent(options);
     await this.events.track(agent.id); this.events.publishAgent(agent.id);
-    if (options.initialPrompt) {
-      try { await this.sendAgentMessage(agent.id, options.initialPrompt); }
-      catch (error) { this.events.reportError(agent.id, error); }
-    }
     return this.sessions.getAgent(agent.id) ?? agent;
   }
   async archiveAgent(key: string): Promise<void> { await this.sessions.archiveAgent(key); this.events.publishAgent(key); }

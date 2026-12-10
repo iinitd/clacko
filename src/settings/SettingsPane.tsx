@@ -20,7 +20,6 @@ import Constants from "expo-constants";
 import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import {
-  DEFAULT_AGENT_PROMPT,
   DEFAULT_COMMENT_PROMPT,
   usePreferencesStore,
 } from "../stores/preferences-store";
@@ -38,6 +37,11 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 // Import replaces every connection and preference in one tap, and the exported
 // format is still settling. Keep the transfer code wired but out of the UI.
 const CONFIG_TRANSFER_VISIBLE: boolean = false;
+/**
+ * Hidden for now: the files prompt is rarely tuned, so its Settings entry stays
+ * out of the way. The preference, its editor and the comment pipeline are kept.
+ */
+const PROMPTS_VISIBLE: boolean = false;
 
 // A dev reset is a first install: every app-owned byte goes, including the
 // workspace files. The double confirmation is the only guard.
@@ -59,13 +63,11 @@ export function SettingsPane() {
   const theme = useTheme();
   const { t, language, preference: languagePreference } = useI18n();
   const setLanguage = usePreferencesStore((state) => state.setLanguage);
-  const agentPrompt = usePreferencesStore((state) => state.agentPrompt);
   const commentPrompt = usePreferencesStore((state) => state.commentPrompt);
-  const setAgentPrompt = usePreferencesStore((state) => state.setAgentPrompt);
   const setCommentPrompt = usePreferencesStore((state) => state.setCommentPrompt);
   // Where the caret sits in the files prompt editor, so a placeholder lands there.
   const filesCaretRef = useRef<{ start: number; end: number } | null>(null);
-  const [promptEditor, setPromptEditor] = useState<"agent" | "files" | null>(null);
+  const [promptEditor, setPromptEditor] = useState<"files" | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const appearance = usePreferencesStore((state) => state.appearance);
@@ -182,7 +184,6 @@ export function SettingsPane() {
     ]);
   }
 
-  const systemCustomized = agentPrompt.trim() !== DEFAULT_AGENT_PROMPT.trim();
   const filesCustomized = commentPrompt.trim() !== DEFAULT_COMMENT_PROMPT.trim();
   const version = Constants.expoConfig?.version ?? "";
 
@@ -193,56 +194,36 @@ export function SettingsPane() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.sectionLabel}>{t("settings.prompts")}</Text>
-      <View style={styles.card}>
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          pressTint={false}
-          onPress={() => setPromptEditor("agent")}
-          accessibilityRole="button"
-          accessibilityLabel={t("settings.editSystemPrompt")}
-        >
-          <View style={styles.rowGlyph}>
-            <Icon name="chat" size={16} color={theme.colors.textSecondary} />
+      {PROMPTS_VISIBLE ? (
+        <>
+          <Text style={styles.sectionLabel}>{t("settings.prompts")}</Text>
+          <View style={styles.card}>
+            <PressableRow
+              style={styles.actionRow}
+              haptic="light"
+              scale={false}
+              pressTint={false}
+              onPress={() => setPromptEditor("files")}
+              accessibilityRole="button"
+              accessibilityLabel={t("settings.editFilesPrompt")}
+            >
+              <View style={styles.rowGlyph}>
+                <Icon name="file" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>{t("settings.filesPrompt")}</Text>
+                <Text style={styles.rowHint}>{t("settings.filesPromptHint")}</Text>
+              </View>
+              <View style={styles.rowTrailing}>
+                <Text style={[styles.rowValue, filesCustomized && styles.rowValueCustom]}>
+                  {filesCustomized ? t("common.custom") : t("common.default")}
+                </Text>
+                <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
+              </View>
+            </PressableRow>
           </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>{t("settings.systemPrompt")}</Text>
-            <Text style={styles.rowHint}>{t("settings.systemPromptHint")}</Text>
-          </View>
-          <View style={styles.rowTrailing}>
-            <Text style={[styles.rowValue, systemCustomized && styles.rowValueCustom]}>
-              {systemCustomized ? t("common.custom") : t("common.default")}
-            </Text>
-            <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
-          </View>
-        </PressableRow>
-        <View style={styles.divider} />
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          pressTint={false}
-          onPress={() => setPromptEditor("files")}
-          accessibilityRole="button"
-          accessibilityLabel={t("settings.editFilesPrompt")}
-        >
-          <View style={styles.rowGlyph}>
-            <Icon name="file" size={16} color={theme.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>{t("settings.filesPrompt")}</Text>
-            <Text style={styles.rowHint}>{t("settings.filesPromptHint")}</Text>
-          </View>
-          <View style={styles.rowTrailing}>
-            <Text style={[styles.rowValue, filesCustomized && styles.rowValueCustom]}>
-              {filesCustomized ? t("common.custom") : t("common.default")}
-            </Text>
-            <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
-          </View>
-        </PressableRow>
-      </View>
+        </>
+      ) : null}
 
       {CONFIG_TRANSFER_VISIBLE ? (
         <>
@@ -742,41 +723,6 @@ export function SettingsPane() {
         </View>
       </Modal>
     </ScrollView>
-
-    <HalfSheet
-      visible={promptEditor === "agent"}
-      title={t("settings.promptEditor.agentTitle")}
-      onClose={() => setPromptEditor(null)}
-      headerActions={
-        agentPrompt.trim() !== DEFAULT_AGENT_PROMPT ? (
-          <PressableRow
-            style={styles.sheetAction}
-            haptic="light"
-            scale={false}
-            onPress={() => setAgentPrompt(DEFAULT_AGENT_PROMPT)}
-            accessibilityRole="button"
-            accessibilityLabel={t("settings.promptEditor.resetSystem")}
-          >
-            <Text style={styles.resetText}>{t("settings.promptEditor.reset")}</Text>
-          </PressableRow>
-        ) : undefined
-      }
-    >
-      <Text style={[styles.rowHint, styles.sheetHint]}>
-        {t("settings.promptEditor.systemHint")}
-      </Text>
-      <TextInput
-        style={styles.sheetPromptInput}
-        value={agentPrompt}
-        onChangeText={setAgentPrompt}
-        placeholder={DEFAULT_AGENT_PROMPT}
-        placeholderTextColor={theme.colors.textMuted}
-        multiline
-        autoCapitalize="sentences"
-        autoCorrect={false}
-        textAlignVertical="top"
-      />
-    </HalfSheet>
 
     <HalfSheet
       visible={promptEditor === "files"}

@@ -91,7 +91,13 @@ export interface CreateAgentOptions {
   cwd: string;
   model?: string;
   workspaceId?: string;
-  initialPrompt?: string;
+  /**
+   * Session-level instructions: the writing prompt, a persona, a carried-over
+   * summary. Backends that own a system prompt apply it when the conversation
+   * is created; backends without one ignore it, because posting instructions as
+   * a user message puts words in the reader's mouth.
+   */
+  systemPrompt?: string;
   /** Working mode for the new conversation, when the backend has modes. */
   mode?: string;
 }

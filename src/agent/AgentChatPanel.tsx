@@ -960,7 +960,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     setNewSessionError(null);
     setNewSessionBusy(true);
     try {
-      const creation = useSessionStore.getState().createAgent(selection.provider, cwd, "", {
+      const creation = useSessionStore.getState().createAgent(selection.provider, cwd, {
         model: selection.model ?? undefined,
         mode: selection.mode,
         workspaceId: workspaceId ?? undefined,

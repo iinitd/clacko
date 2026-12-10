@@ -1461,7 +1461,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         workspaceCwd,
         createOptions.model ?? defaultModel,
         provider?.id ?? "local-0",
-        createOptions.initialPrompt || SYSTEM_PROMPT,
+        createOptions.systemPrompt || SYSTEM_PROMPT,
       ).agent;
       console.log("[local] createAgent", { id: agent.id, cwd: agent.cwd, model: agent.model });
       return agent;

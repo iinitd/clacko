@@ -54,7 +54,7 @@ export interface RecentSession {
   updatedAt: string;
 }
 
-/** The system prompt sent as the first message when a new chat session starts; editable in Settings. */
+/** The built-in session instruction for backends that own a system prompt. */
 export const DEFAULT_AGENT_PROMPT =
   "You are a versatile agent in this workspace for coding, writing, and creating. Help with code, documents, ideas, and files as needed, and use the available context to give clear, practical results.";
 
@@ -189,11 +189,10 @@ interface PreferencesStore {
   modelReasoning: Record<string, { enabled: boolean; effort?: string }>;
   lastCwd: string;
   lastWorkspaceId: string | null;
-  // Prompts the user can tune. The agent prompt is sent when a session is
-  // created; the comment prompt is prepended to file and quote messages.
-  agentPrompt: string;
+  // Prompts the user can tune. The comment prompt is prepended to file and
+  // quote messages; the session instruction is built in, since only backends
+  // that own a system prompt can receive it.
   commentPrompt: string;
-  setAgentPrompt: (value: string) => void;
   setCommentPrompt: (value: string) => void;
   // Last opened document path (relative to cwd), keyed by workspace cwd.
   lastDocumentByCwd: Record<string, string>;
@@ -264,9 +263,7 @@ export const usePreferencesStore = create<PreferencesStore>()(
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       sidebarView: "list",
       setSidebarView: (sidebarView) => set({ sidebarView }),
-      agentPrompt: DEFAULT_AGENT_PROMPT,
       commentPrompt: DEFAULT_COMMENT_PROMPT,
-      setAgentPrompt: (agentPrompt) => set({ agentPrompt }),
       setCommentPrompt: (commentPrompt) => set({ commentPrompt }),
       collapsedWorkspaceSources: {},
       toggleWorkspaceSource: (connectionId) => set((state) => ({

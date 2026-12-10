@@ -43,7 +43,6 @@ interface SessionStore {
   workspaceId: string | null;
   /** Latest usage the active backend reported, merged from snapshots and events. */
   usage: BackendUsage | null;
-  initialPrompt: string;
   tail: StreamItem[];
   head: StreamItem[];
   /** Older history is available before `olderSeq`. */
@@ -74,7 +73,6 @@ interface SessionStore {
   createAgent: (
     provider: string,
     cwd: string,
-    initialPrompt: string,
     options?: {
       model?: string;
       /** Working mode for the new conversation, when the backend has modes. */
@@ -125,12 +123,11 @@ function getClient(): WriterBackend {
 // can be identified as the session system prompt.
 const SYSTEM_PROMPT_MARKER = "\u200b[clacko-system]";
 
-// The editable part of the prompt, sent as the first user message when a new
-// chat session starts.
+// The editable part of the prompt. It is session instructions, not a message:
+// backends with a system prompt apply it at creation, and the rest ignore it.
 function writingSystemPrompt(): string {
-  const configured = usePreferencesStore.getState().agentPrompt.trim();
   return `${SYSTEM_PROMPT_MARKER}
-${configured || DEFAULT_AGENT_PROMPT}`;
+${DEFAULT_AGENT_PROMPT}`;
 }
 
 /**
@@ -839,7 +836,6 @@ export const useSessionStore = create<SessionStore>()(
     cwd: null,
     workspaceId: null,
     usage: null,
-    initialPrompt: "",
     tail: [],
     head: [],
     hasOlder: false,
@@ -877,7 +873,6 @@ export const useSessionStore = create<SessionStore>()(
     createAgent: async (
       provider: string,
       cwd: string,
-      initialPrompt: string,
       options?: {
         model?: string;
         mode?: string;
@@ -929,10 +924,7 @@ export const useSessionStore = create<SessionStore>()(
 
       try {
         const systemPrompt =
-          options?.systemPromptOverride ??
-          (initialPrompt
-            ? `${writingSystemPrompt()}\n\n${initialPrompt}`
-            : writingSystemPrompt());
+          options?.systemPromptOverride ?? writingSystemPrompt();
 
         const agent = await client.createAgent({
           provider,
@@ -940,7 +932,7 @@ export const useSessionStore = create<SessionStore>()(
           model: options?.model,
           mode: options?.mode,
           workspaceId: options?.workspaceId,
-          initialPrompt: systemPrompt,
+          systemPrompt,
         });
 
         if (get()._restoreGeneration !== restoreGeneration) {
@@ -962,7 +954,6 @@ export const useSessionStore = create<SessionStore>()(
           cwd: agent.cwd,
           workspaceId: agent.workspaceId ?? options?.workspaceId ?? null,
           usage: agent.usage ?? null,
-          initialPrompt,
         });
         usePreferencesStore
           .getState()
@@ -1127,7 +1118,6 @@ export const useSessionStore = create<SessionStore>()(
         cwd: agent.cwd,
         workspaceId: agent.workspaceId ?? null,
         usage: agent.usage ?? null,
-        initialPrompt: "",
         tail: [],
         head: [],
         hasOlder: false,
@@ -1645,7 +1635,7 @@ export const useSessionStore = create<SessionStore>()(
       const transcript = serializeTranscript([...tail, ...head]);
       const systemPromptOverride = buildCarryoverPrompt(transcript);
 
-      await get().createAgent(provider, cwd, "", {
+      await get().createAgent(provider, cwd, {
         model: model ?? undefined,
         workspaceId: workspaceId ?? undefined,
         systemPromptOverride,
@@ -1677,7 +1667,6 @@ export const useSessionStore = create<SessionStore>()(
         cwd: null,
         workspaceId: null,
         usage: null,
-        initialPrompt: "",
         tail: [],
         head: [],
         hasOlder: false,

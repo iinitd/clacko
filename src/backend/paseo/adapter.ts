@@ -87,7 +87,6 @@ export class PaseoBackend implements WriterBackend {
       cwd: options.cwd,
       model: options.model,
       workspaceId: options.workspaceId,
-      initialPrompt: options.initialPrompt,
     }));
   }
 

@@ -67,16 +67,12 @@ export class OpenCodeBackend implements WriterBackend {
   }
 
   async createAgent(options: CreateAgentOptions) {
+    // `systemPrompt` is intentionally dropped: OpenCode takes its system prompt
+    // from the selected agent profile, and posting instructions as a user turn
+    // would show up in the transcript as something the reader said.
     const agent = await this.sessions.createAgent(options);
     this.events.track(agent.id);
     this.events.publishAgent(agent.id);
-    if (options.initialPrompt) {
-      try {
-        await this.events.sendMessage(agent.id, options.initialPrompt);
-      } catch (error) {
-        this.events.reportError(agent.id, error);
-      }
-    }
     return this.sessions.getAgent(agent.id) ?? agent;
   }
 
