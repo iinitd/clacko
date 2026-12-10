@@ -46,8 +46,10 @@ export function planSlices(
       end = boundary;
     }
     if (end < 0) {
-      // No boundary fits: the first block alone is taller than a card.
-      end = blocks[index] ?? height;
+      // Nothing ends inside the window: cut at the target anyway. A card that
+      // overruns its window has to shrink its type, which is worse than one
+      // block continuing on the next card.
+      end = Math.min(blocks[index] ?? height, start + target);
     }
     ranges.push({ start, end });
     start = end;

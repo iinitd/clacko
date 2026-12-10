@@ -205,7 +205,12 @@ export function SharedHtmlRendererNative({
             }
             var children = root.children;
             for (var i = 0; i < children.length; i++) add(children[i]);
-            var nested = root.querySelectorAll('li, tr');
+            // Every paragraph-sized box is a safe cut, not just list rows:
+            // nested documents otherwise offer only a handful of boundaries and
+            // a slice has to overrun the card window to reach one.
+            var nested = root.querySelectorAll(
+              'p, li, tr, h1, h2, h3, h4, h5, h6, pre, blockquote, table, figure, img, hr'
+            );
             for (var j = 0; j < nested.length; j++) add(nested[j]);
             var height = Math.max(
               root.getBoundingClientRect().height,
