@@ -147,6 +147,9 @@ public class ClackoCaptureModule: Module {
     }
   }
 
+  /// Main-actor: it builds the renderer and touches the module's reference to
+  /// it. Callers reach it from a main-queue hop.
+  @MainActor
   private func start(
     _ source: RenderSource,
     width: Double,
