@@ -182,13 +182,7 @@ const TreeRow = memo(function TreeRow({
             <Icon
               name={isDir ? (node.expanded ? "folder-open" : "folder") : "file"}
               size={16}
-              color={
-                isDir
-                  ? theme.colors.accent
-                  : openable
-                    ? theme.colors.textMuted
-                    : theme.colors.iconDisabled
-              }
+              color={openable || isDir ? theme.colors.textSecondary : theme.colors.iconDisabled}
             />
           </View>
           <Text
@@ -507,11 +501,9 @@ export const FileTree = memo(function FileTree({
                           name={isDir ? "folder" : "file"}
                           size={26}
                           color={
-                            isDir
-                              ? theme.colors.accent
-                              : openable
-                                ? theme.colors.textMuted
-                                : theme.colors.iconDisabled
+                            openable || isDir
+                              ? theme.colors.textSecondary
+                              : theme.colors.iconDisabled
                           }
                         />
                         <Text

@@ -223,13 +223,7 @@ export function DirectoryColumn({
                       <Icon
                         name={entry.kind === "directory" ? "folder" : "file"}
                         size={26}
-                        color={
-                          entry.kind === "directory"
-                            ? theme.colors.accent
-                            : active
-                              ? theme.colors.primary
-                              : theme.colors.textMuted
-                        }
+                        color={active ? theme.colors.primary : theme.colors.textSecondary}
                       />
                     )}
                     <Text
@@ -265,13 +259,7 @@ export function DirectoryColumn({
                     <Icon
                       name={entry.kind === "directory" ? "folder" : "file"}
                       size={16}
-                      color={
-                        active
-                          ? theme.colors.primary
-                          : entry.kind === "directory"
-                            ? theme.colors.accent
-                            : theme.colors.textSecondary
-                      }
+                      color={active ? theme.colors.primary : theme.colors.textSecondary}
                     />
                   )}
                   <Text style={[styles.name, active && styles.nameActive]} numberOfLines={1}>
