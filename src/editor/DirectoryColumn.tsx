@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { PressableRow } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
 import { useConnectionStore } from "../stores/connection-store";
+import { usePreferencesStore } from "../stores/preferences-store";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
@@ -63,6 +64,11 @@ export function DirectoryColumn({
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
+  // The grid is the same preference the desktop sidebar uses, so switching on
+  // one surface carries over to the other.
+  const storedView = usePreferencesStore((state) => state.sidebarView);
+  const setView = usePreferencesStore((state) => state.setSidebarView);
+  const isGrid = storedView === "grid";
   const client = useConnectionStore((state) => state.client);
   const connectionStatus = useConnectionStore((state) => state.connectionState.status);
   const [entries, setEntries] = useState<Entry[]>(() => cachedEntries ? sortEntries(cachedEntries) : []);
@@ -106,6 +112,18 @@ export function DirectoryColumn({
 
   // `""` is the workspace root, so a top-level folder still has a parent even
   // though the parent path itself is the empty string.
+  // Three columns: pad the last row so its tiles keep their width instead of a
+  // lone tile stretching across the sheet.
+  const gridData: Entry[] = isGrid
+    ? [
+        ...entries,
+        ...Array.from(
+          { length: (3 - (entries.length % 3)) % 3 },
+          (_, index) => ({ name: "", path: `__filler-${index}`, kind: "file" as const }),
+        ),
+      ]
+    : entries;
+
   const atRoot = path.length === 0;
   const parent = atRoot ? "" : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   const workspaceName = cwd.split("/").filter(Boolean).pop() || "Files";
@@ -126,38 +144,100 @@ export function DirectoryColumn({
 
   return (
     <View style={styles.container}>
-      <PressableRow
-        style={styles.header}
-        onPress={() => onNavigate(parent)}
-        disabled={atRoot}
-        haptic="light"
-        scale={false}
-        accessibilityLabel={atRoot ? title : t("files.upOneFolder")}
-      >
-        <View style={[styles.headerInner, !atRoot && styles.headerInnerNested]}>
-          <View style={[styles.back, atRoot && styles.backHidden]}>
-            <Icon name="chevron-right" size={15} color={theme.colors.textSecondary} />
+      <View style={styles.headerRow}>
+        <PressableRow
+          style={styles.header}
+          onPress={() => onNavigate(parent)}
+          disabled={atRoot}
+          haptic="light"
+          scale={false}
+          accessibilityLabel={atRoot ? title : t("files.upOneFolder")}
+        >
+          <View style={[styles.headerInner, !atRoot && styles.headerInnerNested]}>
+            <View style={[styles.back, atRoot && styles.backHidden]}>
+              <Icon name="chevron-right" size={15} color={theme.colors.textSecondary} />
+            </View>
+            <Text style={styles.title} numberOfLines={1}>
+              {title}
+            </Text>
+            {loading ? <RingSpinner size={14} tone="muted" /> : null}
           </View>
-          <Text style={styles.title} numberOfLines={1}>
-            {title}
-          </Text>
-          {loading ? <RingSpinner size={14} tone="muted" /> : null}
-        </View>
-      </PressableRow>
+        </PressableRow>
+        <PressableRow
+          style={styles.viewToggle}
+          onPress={() => setView(isGrid ? "list" : "grid")}
+          haptic="selection"
+          scale={false}
+          accessibilityRole="button"
+          accessibilityLabel={isGrid ? t("files.showAsList") : t("files.showAsGrid")}
+        >
+          <Icon
+            name={isGrid ? "list" : "grid"}
+            size={17}
+            color={theme.colors.textSecondary}
+          />
+        </PressableRow>
+      </View>
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : (
         <FlatList
-          key={path}
+          // numColumns cannot change in place; the key remounts the list when
+          // the view flips or the folder changes.
+          key={`${path}:${isGrid ? "grid" : "list"}`}
           style={styles.scroll}
-          contentContainerStyle={styles.list}
-          data={entries}
+          contentContainerStyle={isGrid ? styles.gridContent : styles.list}
+          numColumns={isGrid ? 3 : 1}
+          columnWrapperStyle={isGrid ? styles.gridRow : undefined}
+          data={gridData}
           keyExtractor={(entry) => entry.path}
           keyboardShouldPersistTaps="handled"
           initialNumToRender={20}
           maxToRenderPerBatch={20}
           windowSize={5}
           renderItem={({ item: entry }) => {
+            if (isGrid) {
+              if (entry.path.startsWith("__filler-")) {
+                return <View style={styles.tile} />;
+              }
+              const active = entry.kind === "file" && activePath === entry.path;
+              const opening = entry.kind === "file" && openingPath === entry.path;
+              return (
+                <PressableRow
+                  style={[styles.tile, active && styles.tileActive]}
+                  onPress={() =>
+                    entry.kind === "directory" ? onNavigate(entry.path) : void openFile(entry)
+                  }
+                  disabled={entry.kind === "file" && openingPath !== null}
+                  onLongPress={onEntryLongPress ? () => onEntryLongPress(entry) : undefined}
+                  delayLongPress={350}
+                  haptic="selection"
+                  scale={0.96}
+                >
+                  {opening ? (
+                    <RingSpinner size={22} tone="muted" />
+                  ) : (
+                    <Icon
+                      name={entry.kind === "directory" ? "folder" : "file"}
+                      size={26}
+                      color={
+                        entry.kind === "directory"
+                          ? theme.colors.textSecondary
+                          : active
+                            ? theme.colors.primary
+                            : theme.colors.textMuted
+                      }
+                    />
+                  )}
+                  <Text
+                    style={[styles.tileName, active && styles.tileNameActive]}
+                    numberOfLines={2}
+                  >
+                    {entry.name}
+                  </Text>
+                </PressableRow>
+              );
+            }
             const active = entry.kind === "file" && activePath === entry.path;
             const opening = entry.kind === "file" && openingPath === entry.path;
             return (
@@ -210,9 +290,46 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     minWidth: 0,
     backgroundColor: theme.colors.background,
   },
-  header: {
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.borderSoft,
+  },
+  header: {
+    flex: 1,
+  },
+  viewToggle: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: THEME.spacing.sm,
+  },
+  gridContent: {
+    padding: THEME.spacing.md,
+    gap: THEME.spacing.sm,
+  },
+  gridRow: {
+    gap: THEME.spacing.sm,
+  },
+  tile: {
+    flex: 1,
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: THEME.spacing.md,
+    paddingHorizontal: 4,
+    borderRadius: 12,
+  },
+  tileActive: {
+    backgroundColor: theme.colors.surface,
+  },
+  tileName: {
+    width: "100%",
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    color: theme.colors.text,
+  },
+  tileNameActive: {
+    color: theme.colors.primary,
   },
   // The whole header row is the touch target for going up one folder; the
   // arrow is only the visual affordance.
