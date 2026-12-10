@@ -579,6 +579,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const screenWidthRef = useRef(screenWidth);
   screenWidthRef.current = screenWidth;
   const dragPageStartRef = useRef(0);
+  const overlayFoldedRef = useRef(false);
   const goToPageRef = useRef(goToPage);
   goToPageRef.current = goToPage;
 
@@ -604,10 +605,23 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       onPanResponderGrant: () => {
         pageX.stopAnimation();
         dragPageStartRef.current = -pageRef.current * screenWidthRef.current;
+        overlayFoldedRef.current = false;
       },
       onPanResponderMove: (_evt, g) => {
         const width = screenWidthRef.current;
         pageX.setValue(Math.min(0, Math.max(-width, dragPageStartRef.current + g.dx)));
+        // Fold whichever overlay owns the page being left as soon as the swipe
+        // is clearly under way, so it closes with the gesture rather than
+        // snapping after the finger lifts.
+        if (overlayFoldedRef.current) return;
+        const fromDocument = dragPageStartRef.current === 0;
+        if (fromDocument && g.dx < -width * 0.08) {
+          overlayFoldedRef.current = true;
+          useEditorStore.getState().setTocOpen(false);
+        } else if (!fromDocument && g.dx > width * 0.08) {
+          overlayFoldedRef.current = true;
+          chatSwitcherControl.current?.();
+        }
       },
       onPanResponderRelease: (_evt, g) => {
         const width = screenWidthRef.current;
