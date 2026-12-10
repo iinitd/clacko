@@ -212,6 +212,22 @@ export function SharedHtmlRendererNative({
               'p, li, tr, h1, h2, h3, h4, h5, h6, pre, blockquote, table, figure, img, hr'
             );
             for (var j = 0; j < nested.length; j++) add(nested[j]);
+            // Line boxes are the only cut points inside a code block or any
+            // other single element taller than a card; cutting between lines
+            // never slices a glyph in half.
+            var walker = document.createTreeWalker(root, 4 /* SHOW_TEXT */, null);
+            var textNode;
+            while (out.length < 4000 && (textNode = walker.nextNode())) {
+              if (!textNode.nodeValue || !textNode.nodeValue.trim()) continue;
+              var range = document.createRange();
+              range.selectNodeContents(textNode);
+              var lines = range.getClientRects();
+              for (var k = 0; k < lines.length; k++) {
+                if (lines[k].height < 1) continue;
+                var lineBottom = lines[k].bottom + window.scrollY;
+                if (lineBottom > 0) out.push(Math.round(lineBottom) + 1);
+              }
+            }
             var height = Math.max(
               root.getBoundingClientRect().height,
               document.body.scrollHeight,

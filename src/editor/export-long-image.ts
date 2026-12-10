@@ -73,6 +73,18 @@ export function cardContentBox(style: ExportCardStyle): {
   };
 }
 
+/** Styles that apply to the export only: the reader's affordances stay out. */
+const EXPORT_STYLES =
+  `<style data-clacko-export="1">` +
+  `.kel-copy-button{display:none!important}` +
+  `</style>`;
+
+function withExportStyles(html: string): string {
+  return /<\/body>/i.test(html)
+    ? html.replace(/<\/body>/i, `${EXPORT_STYLES}</body>`)
+    : `${html}${EXPORT_STYLES}`;
+}
+
 export async function renderLongImage(
   html: string,
   width: number,
@@ -81,7 +93,7 @@ export async function renderLongImage(
 ): Promise<LongImageResult> {
   // The banner is a footer in the document itself, so the renderer prints one
   // page and never learns the export is branded.
-  const document = await withBannerFooter(html);
+  const document = withExportStyles(await withBannerFooter(html));
   const [image] = await renderHtml(
     document,
     width,
@@ -107,7 +119,7 @@ export async function renderSplitImages(
 ): Promise<LongImageResult[]> {
   const directory = await workDirectory();
   const slices = await renderHtml(
-    html,
+    withExportStyles(html),
     width,
     flattenRanges(ranges),
     style.scale,
