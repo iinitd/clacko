@@ -504,7 +504,7 @@ export const FileTree = memo(function FileTree({
                           the centring has to live on an inner view. */}
                       <View style={styles.tileInner}>
                         <Icon
-                          name={isDir ? "folder" : "file"}
+                          name={isDir ? "folder-filled" : "file"}
                           size={26}
                           color={
                             isDir

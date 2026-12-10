@@ -221,7 +221,7 @@ export function DirectoryColumn({
                       <RingSpinner size={22} tone="muted" />
                     ) : (
                       <Icon
-                        name={entry.kind === "directory" ? "folder" : "file"}
+                        name={entry.kind === "directory" ? "folder-filled" : "file"}
                         size={26}
                         color={
                           entry.kind === "directory"
