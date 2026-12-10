@@ -639,9 +639,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
   // The one dock follows the page: the document page keeps its comment box, the
-  // chat page its message input. The local workspace without a key shows its
-  // setup page instead of an input, so the dock steps aside on that page.
-  const dockVisible = page === 0 ? hasInput : !(localBackend && !apiReady);
+  // chat page its message input. A local workspace without a key still gets the
+  // same input on both pages, disabled with the "not configured" hint, so the
+  // two pages never disagree about whether there is somewhere to type.
+  const dockVisible = page === 0 ? hasInput : true;
   const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
   const navTitle = editingConnectionId
     ? t("workspace.editConnection")
@@ -750,8 +751,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       {/* One composer for both pages, outside the pager: the input stays where
           it is while the pages slide past it. Only what it sends changes — a
           comment on the file on the document page, a message on the chat page.
-          The local workspace without a key shows its setup page instead of a
-          chat input, so the dock steps aside just as it did per page. */}
+          Without a model key the same box stays put, disabled with the setup
+          hint, instead of disappearing on the chat page. */}
       {dockVisible ? (
         <View
           nativeID={page === 0 ? "kel-document-composer" : "kel-agent-composer"}
