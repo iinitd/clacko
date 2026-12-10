@@ -590,12 +590,11 @@ function activeSessionTitle(
   connectionId: string | null,
   activeId: string | null,
 ): string {
-  if (!connectionId || !activeId) return translate("chat.assistant");
+  if (!connectionId || !activeId) return translate("chat.newSessionTitle");
   const match = sources
     .find((source) => source.connectionId === connectionId)
     ?.sessions.find((entry) => entry.agent.id === activeId && !entry.agent.archivedAt);
-  const title = match?.agent.title?.trim();
-  return title || translate("chat.assistant");
+  return match?.agent.title?.trim() || translate("chat.newSessionTitle");
 }
 
 
@@ -819,7 +818,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   }
 
   function confirmDelete(item: CatalogSession) {
-    const title = item.agent.title?.trim() || t("chat.untitledSession");
+    const title = item.agent.title?.trim() || t("chat.newSessionTitle");
     const active = item.connectionId === activeConnectionId && item.agent.id === agentId;
     Alert.alert(
       t("chat.archiveTitle"),
@@ -1187,7 +1186,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 {section.data.map((item) => {
                   const { connectionId, agent } = item;
                   const active = connectionId === activeConnectionId && agent.id === agentId;
-                  const title = agent.title?.trim() || t("chat.untitledSession");
+                  const title = agent.title?.trim() || t("chat.newSessionTitle");
                   const activityKey = agentActivityKey(connectionId, agent.id);
                   const running = agent.status === "running" || Boolean(runningSessions[activityKey]);
                   // A finished turn the reader has not opened yet. The active

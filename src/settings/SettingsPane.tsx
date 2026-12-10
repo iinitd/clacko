@@ -281,6 +281,7 @@ export function SettingsPane() {
           pressTint={false}
           onPress={() => {
             hapticTap("light");
+            setLanguageOpen(false);
             setAppearanceOpen((open) => !open);
           }}
           accessibilityRole="button"
@@ -320,6 +321,73 @@ export function SettingsPane() {
                     hapticTap("selection");
                     setAppearance(value);
                     setAppearanceOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
+                    {label}
+                  </Text>
+                  {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
+                </PressableRow>
+              );
+            })}
+          </View>
+        ) : null}
+        <View style={styles.divider} />
+        <PressableRow
+          style={styles.actionRow}
+          haptic="light"
+          scale={false}
+          pressTint={false}
+          onPress={() => {
+            hapticTap("light");
+            setAppearanceOpen(false);
+            setLanguageOpen((open) => !open);
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: languageOpen }}
+        >
+          <View style={styles.rowGlyph}>
+            <Icon name="list" size={16} color={theme.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.languageTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.languageHint")}</Text>
+          </View>
+          <View style={styles.rowTrailing}>
+            <Text style={styles.rowValue}>
+              {languagePreference === "system"
+                ? t("settings.languageSystem")
+                : languagePreference === "en"
+                  ? t("settings.languageEnglish")
+                  : t("settings.languageChinese")}
+            </Text>
+            <Icon name={languageOpen ? "chevron-up" : "chevron-down"} size={16} color={theme.colors.textMuted} />
+          </View>
+        </PressableRow>
+        {languageOpen ? (
+          <View style={styles.dropdown}>
+            {([
+              ["system", t("settings.languageSystem")],
+              ["en", t("settings.languageEnglish")],
+              ["zh", t("settings.languageChinese")],
+            ] as const).map(([value, label]) => {
+              const active = languagePreference === value;
+              return (
+                <PressableRow
+                  key={value}
+                  style={styles.dropdownOption}
+                  haptic="light"
+                  scale={false}
+                  pressTint={false}
+                  onPress={() => {
+                    hapticTap("selection");
+                    setLanguage(value);
+                    setLanguageOpen(false);
+                    // CLACKO.md follows the interface language while it is
+                    // still the copy this app wrote.
+                    void refreshWorkspaceDocLanguage();
                   }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
@@ -545,75 +613,6 @@ export function SettingsPane() {
                 );
               })}
             </View>
-          </View>
-        ) : null}
-      </View>
-
-      <Text style={styles.sectionLabel}>{t("settings.language")}</Text>
-      <View style={styles.card}>
-        <PressableRow
-          style={styles.actionRow}
-          haptic="light"
-          scale={false}
-          pressTint={false}
-          onPress={() => {
-            hapticTap("light");
-            setLanguageOpen((open) => !open);
-          }}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: languageOpen }}
-        >
-          <View style={styles.rowGlyph}>
-            <Icon name="list" size={16} color={theme.colors.textSecondary} />
-          </View>
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>{t("settings.languageTitle")}</Text>
-            <Text style={styles.rowHint}>{t("settings.languageHint")}</Text>
-          </View>
-          <View style={styles.rowTrailing}>
-            <Text style={styles.rowValue}>
-              {languagePreference === "system"
-                ? t("settings.languageSystem")
-                : languagePreference === "en"
-                  ? t("settings.languageEnglish")
-                  : t("settings.languageChinese")}
-            </Text>
-            <Icon name={languageOpen ? "chevron-up" : "chevron-down"} size={16} color={theme.colors.textMuted} />
-          </View>
-        </PressableRow>
-        {languageOpen ? (
-          <View style={styles.dropdown}>
-            {([
-              ["system", t("settings.languageSystem")],
-              ["en", t("settings.languageEnglish")],
-              ["zh", t("settings.languageChinese")],
-            ] as const).map(([value, label]) => {
-              const active = languagePreference === value;
-              return (
-                <PressableRow
-                  key={value}
-                  style={styles.dropdownOption}
-                  haptic="light"
-                  scale={false}
-                  pressTint={false}
-                  onPress={() => {
-                    hapticTap("selection");
-                    setLanguage(value);
-                    setLanguageOpen(false);
-                    // CLACKO.md follows the interface language while it is
-                    // still the copy this app wrote.
-                    void refreshWorkspaceDocLanguage();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  <Text style={[styles.dropdownOptionText, active && styles.dropdownOptionTextActive]}>
-                    {label}
-                  </Text>
-                  {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
-                </PressableRow>
-              );
-            })}
           </View>
         ) : null}
       </View>

@@ -1273,6 +1273,15 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         }
       }
 
+      // A provider that stops at its output ceiling ends the stream cleanly, so
+      // the reply just stops mid-sentence and looks finished. Say it was cut.
+      if (!controller.signal.aborted && !errorEmitted && finishReason === "length") {
+        emit(session, {
+          type: "error",
+          message: "The reply reached the model's output limit and was cut off. Ask it to continue.",
+        });
+      }
+
       if (!controller.signal.aborted) {
         try {
           const responseMessages = await result.responseMessages;
@@ -1281,7 +1290,6 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           // The visible transcript is already complete; history can retry on the next turn.
         }
       }
-
       session.agent.updatedAt = now();
       session.agent.status = "idle";
       publishAgent(session);
