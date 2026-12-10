@@ -1,0 +1,300 @@
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » GroupPropertiesInterpolator.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » FilterStyleInterpolator.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » FilterOperationInterpolator.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » FilterOperation.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » FilterOp.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » FeatureFlags.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » EasingFunctions.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » EasingConfigs.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSValueVariant.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSTransitionsRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSTransitionConfig.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSTransition.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSPlatformTransitionProxy.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSNumber.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSLoopTransition.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSLoopAnimation.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSLengthVector.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSLengthArray.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSLength.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSKeyword.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSKeyframesRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSKeyframesConfig.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSDropShadow.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSDiscreteArray.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSColor.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSBoxShadow.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSBoolean.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSAnimationsRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSAnimationsGroup.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSAnimationConfig.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSAnimation.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » CSSAngle.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » ArrayPropertiesInterpolator.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » AnimationStyleInterpolatorFactory.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » AnimationStyleInterpolator.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » AnimationProgressProvider.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » AnimatedSensorModule.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » AnimatedPropsRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » ReanimatedSensorContainer.m
+[RUN_FASTLANE] › Compiling react-native-svg Pods/RNSVG » RNSVG-dummy.m
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » ReanimatedSensor.m
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » RCTUIView+Reanimated.m
+[RUN_FASTLANE] › Packaging react-native-svg Pods/RNSVG » libRNSVG.a
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNNativeViewHandler.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerRootViewComponentView.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerModule.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerManager.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerButtonManager.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerButtonComponentView.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerButton.mm
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandler.mm
+[RUN_FASTLANE] › Compiling @react-native-async-storage/async-storage Pods/RNCAsyncStorage » RNCAsyncStorage.mm
+[RUN_FASTLANE] › Compiling react-native-reanimated Pods/RNReanimated » RNReanimated-dummy.m
+[RUN_FASTLANE] › Packaging react-native-reanimated Pods/RNReanimated » libRNReanimated.a
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandler-dummy.m
+[RUN_FASTLANE] › Compiling @react-native-masked-view/masked-view Pods/RNCMaskedView » RNCMaskedViewManager.m
+[RUN_FASTLANE] › Compiling @react-native-masked-view/masked-view Pods/RNCMaskedView » RNCMaskedView.m
+[RUN_FASTLANE] › Compiling @react-native-masked-view/masked-view Pods/RNCMaskedView » RNCMaskedView-dummy.m
+[RUN_FASTLANE] › Compiling @react-native-async-storage/async-storage Pods/RNCAsyncStorage » RNCAsyncStorage-dummy.m
+[RUN_FASTLANE] › Packaging @react-native-masked-view/masked-view Pods/RNCMaskedView » libRNCMaskedView.a
+[RUN_FASTLANE] › Packaging @react-native-async-storage/async-storage Pods/RNCAsyncStorage » libRNCAsyncStorage.a
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNTapHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNRotationHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNRootViewGestureRecognizer.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNPinchHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNPanHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNManualHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNManualActivationRecognizer.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNLongPressHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNHoverHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerRegistry.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerPointerTracker.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGestureHandlerEvents.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGHVector.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNGHStylusData.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNForceTouchHandler.m
+[RUN_FASTLANE] › Compiling react-native-gesture-handler Pods/RNGestureHandler » RNFlingHandler.m
+[RUN_FASTLANE] › Packaging react-native-gesture-handler Pods/RNGestureHandler » libRNGestureHandler.a
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » UIThreadDispatcher.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » ThreadUtils.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » ThreadPool.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » RawPropsCompat.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » PropNameIDCache.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » Promise.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » NitroTypeInfo.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » NitroLogger.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » NativeNitroModules+OldArch.mm
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » NativeNitroModules+NewArch.mm
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » JSICache.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » InstallNitro.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » HybridObjectRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » HybridObjectPrototype.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » HybridObject.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » HybridNitroModulesProxy.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » Dispatcher.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » CommonGlobals.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » BoxedHybridObject.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » ArrayBuffer.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » AnyMap.cpp
+[RUN_FASTLANE] › Compiling react-native-nitro-modules Pods/NitroModules » NitroModules-dummy.m
+[RUN_FASTLANE] › Executing expo-modules-core Pods/ExpoModulesWorklets » [CP-User] [Expo] Resolve ExpoModulesWorklets dSYM source maps
+[RUN_FASTLANE] › Packaging react-native-nitro-modules Pods/NitroModules » libNitroModules.a
+[RUN_FASTLANE] › Executing expo-modules-core Pods/ExpoModulesWorklets » [CP-User] [Expo] Switch ExpoModulesWorklets XCFramework for build configuration
+[RUN_FASTLANE] › Executing react-native-nitro-modules Pods/NitroModules » Copy generated compatibility header
+[RUN_FASTLANE] › Executing expo-font Pods/ExpoFont » [CP-User] [Expo] Resolve ExpoFont dSYM source maps
+[RUN_FASTLANE] › Executing expo-file-system Pods/ExpoFileSystem » [CP-User] [Expo] Resolve ExpoFileSystem dSYM source maps
+[RUN_FASTLANE] › Executing expo-modules-core Pods/ExpoModulesWorklets » [CP] Copy XCFrameworks
+[RUN_FASTLANE] › Executing expo-font Pods/ExpoFont » [CP-User] [Expo] Switch ExpoFont XCFramework for build configuration
+[RUN_FASTLANE] › Executing [CP-User] [Expo] Switch ExpoFileSystem XCFramework for build configuration
+[RUN_FASTLANE] › Executing expo-font Pods/ExpoFont » [CP] Copy XCFrameworks
+[RUN_FASTLANE] › Executing expo-file-system Pods/ExpoFileSystem » [CP] Copy XCFrameworks
+[RUN_FASTLANE] › Compiling expo-symbols Pods/ExpoSymbols » ExpoSymbols-dummy.m
+[RUN_FASTLANE] › Packaging expo-symbols Pods/ExpoSymbols » libExpoSymbols.a
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » UnistylesState.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » UnistylesRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » UnistylesModuleOnLoad.mm
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » Unistyles-Swift-Cxx-Bridge.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » UnistyleWrapper.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » StyleSheetRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » ShadowTreeManager.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » Parser.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » MediaQueries.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridUnistylesStyleSheetSpec.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridUnistylesStatusBarSpec.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridUnistylesShadowRegistrySpec.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridUnistylesRuntimeSpec.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridUnistylesRuntime.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridUnistylesNavigationBarSpec.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridStyleSheet.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridStatusBar.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridShadowRegistry.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridNavigationBar.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridNativePlatformSpecSwift.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HybridNativePlatformSpec.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HostUnistyle.cpp
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » HashGenerator.cpp
+[RUN_FASTLANE] › Executing expo-symbols Pods/ExpoSymbols » Copy generated compatibility header
+[RUN_FASTLANE] › Compiling expo-router Pods/ExpoRouter » ExpoRouter-dummy.m
+[RUN_FASTLANE] › Packaging expo-router Pods/ExpoRouter » libExpoRouter.a
+[RUN_FASTLANE] › Compiling react-native-unistyles Pods/Unistyles » Unistyles-dummy.m
+[RUN_FASTLANE] › Packaging react-native-unistyles Pods/Unistyles » libUnistyles.a
+[RUN_FASTLANE] › Executing react-native-unistyles Pods/Unistyles » Copy generated compatibility header
+[RUN_FASTLANE] › Executing expo-router Pods/ExpoRouter » Copy generated compatibility header
+[RUN_FASTLANE] › Compiling @expo/ui Pods/ExpoUI » ExpoUITouchHandlerHelper.mm
+[RUN_FASTLANE] › Compiling @expo/ui Pods/ExpoUI » ExpoUI-dummy.m
+[RUN_FASTLANE] › Compiling expo-linking Pods/ExpoLinking » ExpoLinking-dummy.m
+[RUN_FASTLANE] › Packaging expo-linking Pods/ExpoLinking » libExpoLinking.a
+[RUN_FASTLANE] › Packaging @expo/ui Pods/ExpoUI » libExpoUI.a
+[RUN_FASTLANE] › Executing @expo/ui Pods/ExpoUI » Copy generated compatibility header
+[RUN_FASTLANE] › Compiling expo-modules-core Pods/ExpoModulesWorkletsAdapter » ExpoWorkletsBridgeProvider.mm
+[RUN_FASTLANE] › Compiling expo-modules-core Pods/ExpoModulesWorkletsAdapter » ExpoModulesWorkletsAdapter-dummy.m
+[RUN_FASTLANE] › Executing expo-linking Pods/ExpoLinking » Copy generated compatibility header
+[RUN_FASTLANE] › Compiling expo-keep-awake Pods/ExpoKeepAwake » ExpoKeepAwake-dummy.m
+[RUN_FASTLANE] › Packaging expo-keep-awake Pods/ExpoKeepAwake » libExpoKeepAwake.a
+[RUN_FASTLANE] › Executing expo-keep-awake Pods/ExpoKeepAwake » Copy generated compatibility header
+[RUN_FASTLANE] › Compiling expo-haptics Pods/ExpoHaptics » ExpoHaptics-dummy.m
+[RUN_FASTLANE] › Packaging expo-haptics Pods/ExpoHaptics » libExpoHaptics.a
+[RUN_FASTLANE] › Executing expo-haptics Pods/ExpoHaptics » Copy generated compatibility header
+[RUN_FASTLANE] › Compiling expo-image-picker Pods/ExpoImagePicker » ExpoImagePicker-dummy.m
+[RUN_FASTLANE] › Packaging expo-image-picker Pods/ExpoImagePicker » libExpoImagePicker.a
+[RUN_FASTLANE] › Compiling expo-glass-effect Pods/ExpoGlassEffect » ExpoGlassEffect-dummy.m
+[RUN_FASTLANE] › Packaging expo-glass-effect Pods/ExpoGlassEffect » libExpoGlassEffect.a
+[RUN_FASTLANE] › Executing expo-image-picker Pods/ExpoImagePicker » Copy generated compatibility header
+[RUN_FASTLANE] › Executing expo-glass-effect Pods/ExpoGlassEffect » Copy generated compatibility header
+[RUN_FASTLANE] › Packaging expo-modules-core Pods/ExpoModulesWorkletsAdapter » libExpoModulesWorkletsAdapter.a
+[RUN_FASTLANE] › Executing expo-constants Pods/EXConstants » [CP-User] Generate app.config for prebuilt Constants.manifest
+[RUN_FASTLANE] › Compiling ExpoDomWebView-dummy.m
+[RUN_FASTLANE] › Packaging @expo/dom-webview Pods/ExpoDomWebView » libExpoDomWebView.a
+[RUN_FASTLANE] 
+❌  (modules/clacko-capture/ios/ClackoCaptureModule.swift:157:15)
+
+  155 |     promise: Promise
+  156 |   ) {
+> 157 |     renderer?.cancel()
+      |               ^ call to main actor-isolated instance method 'cancel' in a synchronous nonisolated context
+  158 |     let renderer = PageRenderer(
+  159 |       source: source,
+  160 |       width: CGFloat(max(120, width)),
+
+[RUN_FASTLANE] 
+❌  (modules/clacko-capture/ios/ClackoCaptureModule.swift:158:20)
+
+  156 |   ) {
+  157 |     renderer?.cancel()
+> 158 |     let renderer = PageRenderer(
+      |                    ^ call to main actor-isolated initializer 'init' in a synchronous nonisolated context
+  159 |       source: source,
+  160 |       width: CGFloat(max(120, width)),
+  161 |       settleMs: settleMs,
+
+[RUN_FASTLANE] 
+❌  (modules/clacko-capture/ios/ClackoCaptureModule.swift:174:14)
+
+  172 |     }
+  173 |     self.renderer = renderer
+> 174 |     renderer.start()
+      |              ^ call to main actor-isolated instance method 'start' in a synchronous nonisolated context
+  175 |   }
+  176 |
+  177 |   private static func topViewController() -> UIViewController? {
+
+[RUN_FASTLANE] › Executing @expo/dom-webview Pods/ExpoDomWebView » Copy generated compatibility header
+[RUN_FASTLANE] ⚠️  Script has ambiguous dependencies causing it to run on every build.
+   To fix, go to: Xcode » ClackoDev/ClackoDev » Build Phases » '[Expo Dev Launcher] Strip Local Network Keys for Release'
+   Either: Uncheck "Based on dependency analysis", or select output files to trigger the script
+
+[RUN_FASTLANE] ▸ ** ARCHIVE FAILED **
+[RUN_FASTLANE] ▸ The following build commands failed:
+[RUN_FASTLANE] ▸ 	SwiftCompile normal arm64 /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/eas-build-local-nodejs/3933859a-2c12-4db0-b9d9-eb1329705ea8/build/modules/clacko-capture/ios/ClackoCaptureModule.swift (in target 'ClackoCapture' from project 'Pods')
+[RUN_FASTLANE] ▸ 	SwiftCompile normal arm64 Compiling\ ClackoCaptureModule.swift /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/eas-build-local-nodejs/3933859a-2c12-4db0-b9d9-eb1329705ea8/build/modules/clacko-capture/ios/ClackoCaptureModule.swift (in target 'ClackoCapture' from project 'Pods')
+[RUN_FASTLANE] ▸ 	Archiving workspace ClackoDev with scheme ClackoDev
+[RUN_FASTLANE] ▸ (3 failures)
+[RUN_FASTLANE] Exit status: 65
+[RUN_FASTLANE] 
+[RUN_FASTLANE] Maybe the error shown is caused by using the wrong version of Xcode
+[RUN_FASTLANE] Found multiple versions of Xcode in '/Applications/'
+[RUN_FASTLANE] Make sure you selected the right version for your project
+[RUN_FASTLANE] This build process was executed using '/Applications/Xcode_26.6.app'
+[RUN_FASTLANE] If you want to update your Xcode path, either
+[RUN_FASTLANE] 
+[RUN_FASTLANE] - Specify the Xcode version in your Fastfile
+[RUN_FASTLANE] ▸ xcversion(version: "8.1") # Selects Xcode 8.1.0
+[RUN_FASTLANE] 
+[RUN_FASTLANE] - Specify an absolute path to your Xcode installation in your Fastfile
+[RUN_FASTLANE] ▸ xcode_select "/Applications/Xcode8.app"
+[RUN_FASTLANE] 
+[RUN_FASTLANE] - Manually update the path using
+[RUN_FASTLANE] ▸ sudo xcode-select -s /Applications/Xcode.app
+[RUN_FASTLANE] 
+[RUN_FASTLANE] 
+[RUN_FASTLANE] +--------------------------------------------+
+[RUN_FASTLANE] |             Build environment              |
+[RUN_FASTLANE] +-------------+------------------------------+
+[RUN_FASTLANE] | xcode_path  | /Applications/Xcode_26.6.app |
+[RUN_FASTLANE] | gym_version | 2.242.0                      |
+[RUN_FASTLANE] | sdk         | iPhoneOS26.5.sdk             |
+[RUN_FASTLANE] +-------------+------------------------------+
+[RUN_FASTLANE] 
+[RUN_FASTLANE] Looks like fastlane ran into a build/archive error with your project
+[RUN_FASTLANE] It's hard to tell what's causing the error, so we wrote some guides on how
+[RUN_FASTLANE] to troubleshoot build and signing issues: https://docs.fastlane.tools/codesigning/getting-started/
+[RUN_FASTLANE] Before submitting an issue on GitHub, please follow the guide above and make
+[RUN_FASTLANE] sure your project is set up correctly.
+[RUN_FASTLANE] fastlane uses `xcodebuild` commands to generate your binary, you can see the
+[RUN_FASTLANE] the full commands printed out in yellow in the above log.
+[RUN_FASTLANE] Make sure to inspect the output above, as usually you'll find more error information there
+[RUN_FASTLANE] [!] Error building the application - see the log above
+[RUN_FASTLANE] 
+› 3 error(s), and 1 warning(s)
+
+[RUN_FASTLANE] Error: The "Run fastlane" step failed because of an error in the Xcode build process. We automatically detected following errors in your Xcode build logs:
+- call to main actor-isolated instance method 'cancel()' in a synchronous nonisolated context
+- call to main actor-isolated initializer 'init(source:width:settleMs:mode:completion:)' in a synchronous nonisolated context
+- call to main actor-isolated instance method 'start()' in a synchronous nonisolated context
+Refer to "Xcode Logs" below for additional, more detailed logs.
+[CLEAN_UP_CREDENTIALS] Destroying keychain - /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/eas-build-333235a1-01b0-4cd4-88ef-ef5124a86dfb.keychain
+[CLEAN_UP_CREDENTIALS] Removing provisioning profile
+
+Build failed
+The "Run fastlane" step failed because of an error in the Xcode build process. We automatically detected following errors in your Xcode build logs:
+- call to main actor-isolated instance method 'cancel()' in a synchronous nonisolated context
+- call to main actor-isolated initializer 'init(source:width:settleMs:mode:completion:)' in a synchronous nonisolated context
+- call to main actor-isolated instance method 'start()' in a synchronous nonisolated context
+Refer to "Xcode Logs" below for additional, more detailed logs.
+Error: The "Run fastlane" step failed because of an error in the Xcode build process. We automatically detected following errors in your Xcode build logs:
+- call to main actor-isolated instance method 'cancel()' in a synchronous nonisolated context
+- call to main actor-isolated initializer 'init(source:width:settleMs:mode:completion:)' in a synchronous nonisolated context
+- call to main actor-isolated instance method 'start()' in a synchronous nonisolated context
+Refer to "Xcode Logs" below for additional, more detailed logs.
+    at resolveBuildPhaseErrorAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/buildErrors/detectError.js:61:12)
+    at async BuildContext.handleBuildPhaseErrorAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/context.js:198:28)
+    at async BuildContext.runBuildPhase (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/context.js:143:35)
+    at async buildInnerAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/builders/ios.js:159:26)
+    at async buildAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/builders/ios.js:57:9)
+    at async runBuilderWithHooksAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/builders/common.js:14:13)
+    at async Object.iosBuilder (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/@expo/build-tools/dist/builders/ios.js:42:16)
+    at async buildIosAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/eas-cli-local-build-plugin/dist/ios.js:43:12)
+    at async buildAsync (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/eas-cli-local-build-plugin/dist/build.js:58:29)
+    at async main (/Users/runner/.npm/_npx/8be6ecf00d10593f/node_modules/eas-cli-local-build-plugin/dist/main.js:16:9)
+
+Build context (for debugging this failed local build):
+  Platform: ios
+  Build profile: development
+  Workflow: managed
+  Distribution: internal
+  Credentials source: remote
+  Project root directory: .
+  Required package manager: npm
+  eas-cli version: 28.2.0
+  SDK version: 57.0.0
+  React Native version: 0.86.3
+  Expo package version: 57.0.32
+  App version: 1.0.9
+  Fingerprint hash: a97a555870521c8f5eb208d348a72b571ae2ea9f
+  Git commit: a7f8ab72f433d0fea31249c2aa493a992f961986
+  Git working tree dirty: true
+  Build tracking ID: 425c92dd-2b45-4f19-8854-fba9dd0524ba
+  Project ID: dd2e1e62-5b9b-436d-903b-528991ecb27b
+npx -y eas-cli-local-build-plugin@28.2.0 exited with non-zero code: 1
+    Error: build command failed.
