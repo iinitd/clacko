@@ -297,7 +297,7 @@ export const EDITOR_DOC_CSS = `
     color: #18181b;
     border: 1px solid #e6e6e9;
     border-radius: 12px;
-    padding: 14px 16px;
+    padding: 22px 16px;
     font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
     font-size: 0.88em;
     line-height: 1.55;

@@ -42,8 +42,6 @@ export const SPLIT_CARD_STYLE: ExportCardStyle = {
   // The frame sits close to the edge and the text starts soon after it, so the
   // card spends its area on the document rather than on trim.
   contentInset: 12,
-  // A little more air above and below: the card reads as a page, not a crop.
-  contentInsetY: 20,
   radius: 0,
   // `contain` prints every normal slice at the same scale, because a slice no
   // taller than the window is only limited by width. The exceptions are single
