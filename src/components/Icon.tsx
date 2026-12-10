@@ -8,7 +8,6 @@ import { useTheme } from "../styles/use-appearance";
 export type IconName =
   | "folder"
   | "folder-open"
-  | "folder-filled"
   | "edit"
   | "check"
   | "stop"
@@ -72,13 +71,6 @@ export function Icon({
           <Path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V10H3z" {...common} />
           <Path d="M3 10h18l-2.2 7.6a2 2 0 0 1-1.9 1.4H6.1a2 2 0 0 1-1.9-1.4z" {...common} />
         </>
-      ) : null}
-      {name === "folder-filled" ? (
-        <Path
-          d="M3 6a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"
-          fill={tint}
-          stroke="none"
-        />
       ) : null}
       {name === "folder" ? (
         <Path

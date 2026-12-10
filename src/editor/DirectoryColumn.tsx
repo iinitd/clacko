@@ -221,11 +221,11 @@ export function DirectoryColumn({
                       <RingSpinner size={22} tone="muted" />
                     ) : (
                       <Icon
-                        name={entry.kind === "directory" ? "folder-filled" : "file"}
+                        name={entry.kind === "directory" ? "folder" : "file"}
                         size={26}
                         color={
                           entry.kind === "directory"
-                            ? theme.colors.textMuted
+                            ? theme.colors.accent
                             : active
                               ? theme.colors.primary
                               : theme.colors.textMuted
@@ -263,13 +263,13 @@ export function DirectoryColumn({
                     <RingSpinner size={14} tone="muted" />
                   ) : (
                     <Icon
-                      name={entry.kind === "directory" ? "folder-filled" : "file"}
+                      name={entry.kind === "directory" ? "folder" : "file"}
                       size={16}
                       color={
                         active
                           ? theme.colors.primary
                           : entry.kind === "directory"
-                            ? theme.colors.textMuted
+                            ? theme.colors.accent
                             : theme.colors.textSecondary
                       }
                     />

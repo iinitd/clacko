@@ -180,11 +180,11 @@ const TreeRow = memo(function TreeRow({
           </View>
           <View style={styles.rowIcon}>
             <Icon
-              name={isDir ? (node.expanded ? "folder-open" : "folder-filled") : "file"}
+              name={isDir ? (node.expanded ? "folder-open" : "folder") : "file"}
               size={16}
               color={
                 isDir
-                  ? theme.colors.textMuted
+                  ? theme.colors.accent
                   : openable
                     ? theme.colors.textMuted
                     : theme.colors.iconDisabled
@@ -504,11 +504,11 @@ export const FileTree = memo(function FileTree({
                           the centring has to live on an inner view. */}
                       <View style={styles.tileInner}>
                         <Icon
-                          name={isDir ? "folder-filled" : "file"}
+                          name={isDir ? "folder" : "file"}
                           size={26}
                           color={
                             isDir
-                              ? theme.colors.textMuted
+                              ? theme.colors.accent
                               : openable
                                 ? theme.colors.textMuted
                                 : theme.colors.iconDisabled
