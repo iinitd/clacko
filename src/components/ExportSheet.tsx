@@ -184,6 +184,17 @@ export function ExportSheet({
         Math.round(width * (CARD_CONTENT_HEIGHT / CARD_CONTENT_WIDTH)),
       );
       const ranges = planSlices(metrics, target);
+      if (__DEV__) {
+        console.log(
+          "[export] plan",
+          JSON.stringify({
+            width,
+            contentHeight: metrics.height,
+            target,
+            ranges: ranges.length,
+          }),
+        );
+      }
       return renderSplitImages(html, width, ranges, settleMs, cardStyle);
     })()
       .then((result) => {

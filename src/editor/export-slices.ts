@@ -57,7 +57,10 @@ export function planSlices(
   return ranges;
 }
 
-/** Native takes a flat [start, end, start, end, …] array over the bridge. */
+/**
+ * Native takes flat `y, height` pairs, one per slice. The range's `start` is
+ * where the print begins and `end - start` is how much of the page it covers.
+ */
 export function flattenRanges(ranges: SliceRange[]): number[] {
-  return ranges.flatMap((range) => [range.start, range.end]);
+  return ranges.flatMap((range) => [range.start, range.end - range.start]);
 }

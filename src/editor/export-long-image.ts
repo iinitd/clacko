@@ -117,6 +117,18 @@ export async function renderSplitImages(
     settleMs,
     directory,
   );
+  if (__DEV__) {
+    const box = cardContentBox(style);
+    console.log(
+      "[export] slices",
+      JSON.stringify({
+        width,
+        box,
+        heights: ranges.map((range) => Math.round(range.end - range.start)),
+        images: slices.map((slice) => `${slice.width}x${slice.height}`),
+      }),
+    );
+  }
   return composeCards(slices, style, settleMs, directory);
 }
 
