@@ -1437,10 +1437,13 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         <>
           <AgentTranscript />
           <PendingPermissionCard />
-
-          {showInput && <ChatInput />}
         </>
       )}
+
+      {/* The composer lives on both pages whether or not a model is set up:
+          without one it sits disabled with the "not configured" hint, exactly
+          as it does on the document page. */}
+      {showInput && <ChatInput />}
     </Wrapper>
   );
 });
