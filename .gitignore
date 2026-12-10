@@ -49,3 +49,8 @@ yarn-error.*
 # Per-task records and preview pages opened from the workspace pane; they live
 # with the working copy, not in the app history.
 /projects/
+
+# Local agent instructions; they describe how I work on this machine, not the
+# app itself.
+/AGENTS.md
+/CLAUDE.md
