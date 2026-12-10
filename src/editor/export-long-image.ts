@@ -73,10 +73,17 @@ export function cardContentBox(style: ExportCardStyle): {
   };
 }
 
-/** Styles that apply to the export only: the reader's affordances stay out. */
+/**
+ * Styles that apply to the export only. The code block's frame is dropped so a
+ * block that spans cards reads as continuous text instead of a box cut in half;
+ * only colour and radius change, so the layout stays identical to the one the
+ * page was measured in.
+ */
 const EXPORT_STYLES =
   `<style data-clacko-export="1">` +
   `.kel-copy-button{display:none!important}` +
+  `pre{background:transparent!important;border-color:transparent!important;` +
+  `border-radius:0!important;box-shadow:none!important}` +
   `</style>`;
 
 function withExportStyles(html: string): string {
