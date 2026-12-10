@@ -16,6 +16,8 @@ import { useFilesStore } from "../../stores/files-store";
 import { usePreferencesStore } from "../../stores/preferences-store";
 import { THEME } from "../../styles/theme";
 import { bytesToBase64 } from "../../editor/resolve-doc-images";
+import { DocumentToc } from "../../editor/DocumentToc";
+import { shareFileWithToast } from "../../editor/share-file";
 import { registerPlugin } from "../registry";
 import type { PreviewPlugin } from "../types";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../../styles/use-appearance";
@@ -418,6 +420,9 @@ function PdfRenderer() {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const path = useContentStore((state) => state.active.path);
+  const documentTitle = useEditorStore((state) => state.documentTitle);
+  const cwd = useFilesStore((state) => state.cwd);
+  const [tocOpen, setTocOpen] = useState(false);
   const webviewRef = useRef<WebView>(null);
   const sentRef = useRef(false);
   const bookRef = useRef<string | null>(null);
@@ -561,54 +566,75 @@ function PdfRenderer() {
     }
   }, [sendBook]);
 
+  const titleBar = documentTitle ? (
+    <DocumentToc
+      title={documentTitle}
+      headings={[]}
+      open={tocOpen}
+      onToggle={() => setTocOpen((value) => !value)}
+      onSelect={() => {}}
+      onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
+      onShare={() => shareFileWithToast(cwd, path ?? "")}
+    />
+  ) : null;
+
   if (error) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.error}>{error}</Text>
+      <View style={styles.container}>
+        {titleBar}
+        <View style={styles.center}>
+          <Text style={styles.error}>{error}</Text>
+        </View>
       </View>
     );
   }
   if (!uri) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator color={theme.colors.textMuted} />
+      <View style={styles.container}>
+        {titleBar}
+        <View style={styles.center}>
+          <ActivityIndicator color={theme.colors.textMuted} />
+        </View>
       </View>
     );
   }
   return (
     <View style={styles.container}>
-      <WebView
-        ref={webviewRef}
-        style={styles.webview}
-        source={{ uri }}
-        originWhitelist={["*"]}
-        allowFileAccess
-        allowFileAccessFromFileURLs
-        allowUniversalAccessFromFileURLs
-        allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
-        javaScriptEnabled
-        onMessage={onMessage}
-        onError={(event) => {
-          console.log("[pdf] webview error", JSON.stringify(event.nativeEvent));
-          setError("The PDF page could not be loaded.");
-        }}
-        onHttpError={(event) => {
-          console.log("[pdf] webview http error", JSON.stringify(event.nativeEvent));
-        }}
-        onLoadEnd={() => console.log("[pdf] webview loaded", uri)}
-      />
-      <Pressable
-        style={[styles.zone, styles.zoneLeft]}
-        onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(-1); true;")}
-      />
-      <Pressable
-        style={[styles.zone, styles.zoneRight]}
-        onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
-      />
-      <View pointerEvents="none" style={styles.pagePill}>
-        <Text style={styles.pageText}>
-          {page} / {total}
-        </Text>
+      {titleBar}
+      <View style={styles.body}>
+        <WebView
+          ref={webviewRef}
+          style={styles.webview}
+          source={{ uri }}
+          originWhitelist={["*"]}
+          allowFileAccess
+          allowFileAccessFromFileURLs
+          allowUniversalAccessFromFileURLs
+          allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
+          javaScriptEnabled
+          onMessage={onMessage}
+          onError={(event) => {
+            console.log("[pdf] webview error", JSON.stringify(event.nativeEvent));
+            setError("The PDF page could not be loaded.");
+          }}
+          onHttpError={(event) => {
+            console.log("[pdf] webview http error", JSON.stringify(event.nativeEvent));
+          }}
+          onLoadEnd={() => console.log("[pdf] webview loaded", uri)}
+        />
+        <Pressable
+          style={[styles.zone, styles.zoneLeft]}
+          onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(-1); true;")}
+        />
+        <Pressable
+          style={[styles.zone, styles.zoneRight]}
+          onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
+        />
+        <View pointerEvents="none" style={styles.pagePill}>
+          <Text style={styles.pageText}>
+            {page} / {total}
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -636,6 +662,7 @@ registerPlugin(pdfPlugin);
 
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1 },
+  body: { flex: 1 },
   webview: { flex: 1, backgroundColor: theme.colors.background },
   zone: { position: "absolute", top: 0, bottom: 0, width: "12%" },
   zoneLeft: { left: 0 },

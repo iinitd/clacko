@@ -13,10 +13,15 @@ export function ExportAction({
   onPress,
   disabled = false,
   style,
+  label,
+  accessibilityLabel,
 }: {
   onPress: () => void;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** Overrides the pill's copy; the sheet itself keeps the export wording. */
+  label?: string;
+  accessibilityLabel?: string;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
@@ -28,13 +33,13 @@ export function ExportAction({
       haptic="light"
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={t("editor.exportLongImage")}
+      accessibilityLabel={accessibilityLabel ?? t("editor.exportLongImage")}
       accessibilityState={{ disabled }}
       onPress={() => {
         if (!disabled) onPress();
       }}
     >
-      <Text style={styles.pillText}>{t("editor.export")}</Text>
+      <Text style={styles.pillText}>{label ?? t("editor.export")}</Text>
     </PressableRow>
   );
 }

@@ -206,7 +206,7 @@ export function ExportSheet({
   return (
     <HalfSheet
       visible={visible}
-      title={t("editor.export")}
+      title={t("editor.screenshot")}
       onClose={onClose}
       heightRatio={0.9}
       scrollable={false}

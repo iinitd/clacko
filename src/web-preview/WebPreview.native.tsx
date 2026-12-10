@@ -224,6 +224,8 @@ export function WebPreview({
             />
             <View style={styles.menu}>
               <ExportAction
+                label={t("editor.screenshot")}
+                accessibilityLabel={t("editor.screenshotDocument")}
                 onPress={() => {
                   setMenuOpen(false);
                   setExportOpen(true);

@@ -14,6 +14,7 @@ import { useEditorStore } from "../../stores/editor-store";
 import { useFilesStore } from "../../stores/files-store";
 import { bytesToBase64 } from "../../editor/resolve-doc-images";
 import { DocumentToc } from "../../editor/DocumentToc";
+import { shareFileWithToast } from "../../editor/share-file";
 import { IMAGE_EXTS } from "../../editor/image-formats";
 import { THEME } from "../../styles/theme";
 import { useI18n } from "../../i18n";
@@ -97,6 +98,7 @@ function ImageRenderer() {
   const [error, setError] = useState<string | null>(null);
   // Ratio measured on the fly for formats whose header we don't parse.
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
+  const [tocOpen, setTocOpen] = useState(false);
 
   useEffect(() => {
     setMeasured(null);
@@ -148,10 +150,11 @@ function ImageRenderer() {
         <DocumentToc
           title={documentTitle}
           headings={[]}
-          open={false}
-          onToggle={() => {}}
+          open={tocOpen}
+          onToggle={() => setTocOpen((value) => !value)}
           onSelect={() => {}}
           onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
+          onShare={() => shareFileWithToast(cwd, path ?? "")}
         />
       ) : null}
 

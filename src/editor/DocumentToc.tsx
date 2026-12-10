@@ -26,6 +26,7 @@ export function DocumentToc({
   onSelect,
   onOpenFiles,
   onExport,
+  onShare,
 }: {
   title: string;
   headings: DocumentHeading[];
@@ -38,9 +39,11 @@ export function DocumentToc({
    * Renders the document panel's action row and turns the right-hand trigger
    * into a details button. Omitted for renderers that cannot produce a long
    * image (EPUB, PDF, image), which keeps their title bar exactly as before.
+   * Opens the screenshot sheet, which is the image export flow.
    */
-  /** Opens the export sheet. Omitted where the renderer cannot export. */
   onExport?: () => void;
+  /** Hands the document to the system share sheet. */
+  onShare?: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -96,7 +99,7 @@ export function DocumentToc({
   // A document panel always has the export action for Markdown/code. For
   // renderers that only ever had an outline (EPUB, image, PDF), keep the old
   // trigger and the old outline-only panel untouched.
-  const hasActions = Boolean(onExport);
+  const hasActions = Boolean(onExport || onShare);
 
   return (
     <View style={styles.wrap}>
@@ -218,7 +221,20 @@ export function DocumentToc({
             <>
               <View style={styles.panelDivider} />
               <View style={styles.exportRow}>
-                <ExportAction onPress={() => onExport?.()} />
+                {onShare ? (
+                  <ExportAction
+                    label={t("editor.share")}
+                    accessibilityLabel={t("editor.shareDocument")}
+                    onPress={() => onShare()}
+                  />
+                ) : null}
+                {onExport ? (
+                  <ExportAction
+                    label={t("editor.screenshot")}
+                    accessibilityLabel={t("editor.screenshotDocument")}
+                    onPress={() => onExport()}
+                  />
+                ) : null}
               </View>
             </>
           ) : null}
@@ -315,7 +331,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.borderSoft,
   },
   exportRow: {
-    alignItems: "flex-end",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: 8,
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.sm,
     paddingBottom: THEME.spacing.xs,

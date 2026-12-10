@@ -18,6 +18,7 @@ import { usePreferencesStore } from "../stores/preferences-store";
 import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appearance";
 import { THEME } from "../styles/theme";
 import { DocumentToc } from "./DocumentToc";
+import { shareFileWithToast } from "./share-file";
 import { bytesToBase64 } from "./resolve-doc-images";
 import { TapSurface, hasNativeTapSurface } from "./tap-surface";
 import type { BackendAttachment } from "../backend";
@@ -1106,6 +1107,7 @@ export function EpubReader() {
         onToggle={() => setTocOpen(!tocOpen)}
         onSelect={handleChapterSelect}
         onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
+        onShare={() => shareFileWithToast(cwd, path ?? "")}
       />
       <TapSurface style={styles.webview} {...(hasNativeTapSurface ? { onTap: handleTap } : {})}>
         <WebView

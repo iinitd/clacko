@@ -5,6 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { DocumentCommentBar } from "./DocumentCommentBar";
 import { DocumentToc } from "./DocumentToc";
+import { shareFileWithToast } from "./share-file";
 import { SourceEditor } from "./SourceEditor";
 import { ChangedBlockCursor } from "./ChangedBlockCursor";
 import { extractHeadings, type DocumentHeading } from "./file-content";
@@ -462,6 +463,15 @@ export function SharedHtmlRendererNative({
     setExportOpen(true);
   }, [appearance, reader, setTocOpen]);
 
+  const shareDocument = useCallback(() => {
+    const { documentPath } = useEditorStore.getState();
+    if (!documentPath) {
+      showToast(t("editor.shareNothing"));
+      return;
+    }
+    shareFileWithToast(useFilesStore.getState().cwd, documentPath);
+  }, []);
+
   const applyNativeAssetPatch = useCallback((patch: DocumentAssetPatch) => {
     if (!readyRef.current) {
       pendingNativePatchesRef.current.push(patch);
@@ -522,6 +532,7 @@ export function SharedHtmlRendererNative({
           onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
           onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
+          onShare={shareDocument}
           onExport={
             (canExportLongImage || __DEV__) && documentView !== "source"
               ? openExport
