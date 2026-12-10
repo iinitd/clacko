@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
+  Animated,
+  Easing,
   Modal,
   Platform,
   Pressable,
@@ -8,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
@@ -58,6 +61,35 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
   const setSourceText = useEditorStore((state) => state.setSourceText);
   const cwd = useFilesStore((state) => state.cwd);
   const keyboardInset = useKeyboardInset();
+  const { height } = useWindowDimensions();
+  // The panel rises on its own animation and the dim layer fades separately.
+  // Modal's own "slide" drags the dim layer up with the panel, which reads as a
+  // dark sheet climbing the screen behind the editor.
+  const [mounted, setMounted] = useState(visible);
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    setMounted(true);
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [visible, progress]);
+
+  useEffect(() => {
+    if (visible || !mounted) return;
+    Animated.timing(progress, {
+      toValue: 0,
+      duration: 200,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
+  }, [visible, mounted, progress]);
   const [focused, setFocused] = useState(false);
   const [saving, setSaving] = useState(false);
   // A multiline input can settle at the end of a long value, leaving the top
@@ -124,10 +156,17 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
     }
   }
 
+  if (!mounted) return null;
+
+  const translateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [Math.round(height * 0.9), 0],
+  });
+
   return (
     <Modal
-      visible={visible}
-      animationType="slide"
+      visible
+      animationType="none"
       transparent
       onRequestClose={() => {
         void requestClose();
@@ -136,8 +175,18 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
       {/* The dim layer takes no press handler: tapping it does nothing, and
           there is no drag gesture, so the only ways out are × and ✓. */}
       <View style={styles.backdrop}>
-      <View
-        style={[styles.container, { paddingBottom: focused ? keyboardInset : 0 }]}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, styles.scrim, { opacity: progress }]}
+      />
+      <Animated.View
+        style={[
+          styles.container,
+          {
+            paddingBottom: focused ? keyboardInset : 0,
+            transform: [{ translateY }],
+          },
+        ]}
       >
         <View style={styles.header}>
           <Pressable
@@ -203,7 +252,7 @@ export function SourceEditSheet({ visible, onClose }: { visible: boolean; onClos
           accessibilityLabel={t("editor.editSource")}
           scrollEnabled
         />
-      </View>
+      </Animated.View>
       </View>
     </Modal>
   );
@@ -213,6 +262,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: "flex-end",
+  },
+  scrim: {
     backgroundColor: theme.colors.overlay,
   },
   container: {
