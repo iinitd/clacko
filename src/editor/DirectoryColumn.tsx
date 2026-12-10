@@ -78,6 +78,13 @@ export function DirectoryColumn({
   // A file open reads and renders the document; ignore repeat taps while that
   // is still in flight instead of stacking the same expensive work.
   const [openingPath, setOpeningPath] = useState<string | null>(null);
+  // Column count follows the pane width: a wider phone fits four tiles without
+  // making the names unreadable.
+  const [paneWidth, setPaneWidth] = useState(0);
+  const gridColumns =
+    paneWidth > 0
+      ? Math.max(3, Math.min(5, Math.floor((paneWidth - THEME.spacing.lg * 2) / 88)))
+      : 3;
 
   useEffect(() => {
     if (client && connectionStatus === "connected") return;
@@ -118,7 +125,7 @@ export function DirectoryColumn({
     ? [
         ...entries,
         ...Array.from(
-          { length: (3 - (entries.length % 3)) % 3 },
+          { length: (gridColumns - (entries.length % gridColumns)) % gridColumns },
           (_, index) => ({ name: "", path: `__filler-${index}`, kind: "file" as const }),
         ),
       ]
@@ -143,7 +150,10 @@ export function DirectoryColumn({
   }
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}
+    >
       <View style={styles.headerRow}>
         <PressableRow
           style={styles.header}
@@ -184,10 +194,10 @@ export function DirectoryColumn({
         <FlatList
           // numColumns cannot change in place; the key remounts the list when
           // the view flips or the folder changes.
-          key={`${path}:${isGrid ? "grid" : "list"}`}
+          key={`${path}:${isGrid ? `grid-${gridColumns}` : "list"}`}
           style={styles.scroll}
           contentContainerStyle={isGrid ? styles.gridContent : styles.list}
-          numColumns={isGrid ? 3 : 1}
+          numColumns={isGrid ? gridColumns : 1}
           columnWrapperStyle={isGrid ? styles.gridRow : undefined}
           data={gridData}
           keyExtractor={(entry) => entry.path}
