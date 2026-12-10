@@ -436,7 +436,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.textMuted,
   },
   image: {
-    borderRadius: THEME.radii.md,
     backgroundColor: "#ffffff",
   },
   slice: {
