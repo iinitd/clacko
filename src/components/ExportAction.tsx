@@ -6,8 +6,8 @@ import { useThemedStyles, type ThemeDefinition } from "../styles/use-appearance"
 
 /**
  * The single entry point into the export sheet. Both the document panel and the
- * web-preview header use this pill; the sheet itself owns Save/Export and the
- * long-vs-split choice.
+ * web-preview header use this pill; the sheet itself owns the long-vs-split
+ * choice and the save to Photos.
  */
 export function ExportAction({
   onPress,
@@ -34,7 +34,7 @@ export function ExportAction({
         if (!disabled) onPress();
       }}
     >
-      <Text style={styles.pillText}>Export</Text>
+      <Text style={styles.pillText}>{t("editor.export")}</Text>
     </PressableRow>
   );
 }
