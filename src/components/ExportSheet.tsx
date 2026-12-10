@@ -20,11 +20,11 @@ import {
   canExportLongImage,
   canSplitImages,
   renderLongImage,
+  cardContentBox,
   renderSplitImages,
   saveLongImages,
   type LongImageResult,
 } from "../editor/export-long-image";
-import { BANNER } from "../editor/export-banner";
 import { planSlices, type ExportMetrics } from "../editor/export-slices";
 
 type Mode = "long" | "split";
@@ -33,12 +33,7 @@ type Mode = "long" | "split";
 // CSS points wide, so the height that matches the window's aspect is the most
 // text the card can hold at full size. Measured per document rather than fixed,
 // because the same card is printed from different pane widths.
-const CARD_CONTENT_WIDTH =
-  SPLIT_CARD_STYLE.width - SPLIT_CARD_STYLE.contentInset * 2;
-const CARD_CONTENT_HEIGHT =
-  SPLIT_CARD_STYLE.height -
-  SPLIT_CARD_STYLE.contentInset * 2 -
-  BANNER.height;
+const CARD_BOX = cardContentBox(SPLIT_CARD_STYLE);
 
 function previewFailure(
   error: unknown,
@@ -154,7 +149,7 @@ export function ExportSheet({
       }
       const target = Math.max(
         200,
-        Math.round(width * (CARD_CONTENT_HEIGHT / CARD_CONTENT_WIDTH)),
+        Math.round(width * (CARD_BOX.height / CARD_BOX.width)),
       );
       const ranges = planSlices(metrics, target);
       if (__DEV__) {

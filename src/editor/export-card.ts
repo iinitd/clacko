@@ -19,7 +19,10 @@ export interface ExportCardStyle {
   height: number;
   scale: number;
   background: string;
+  /** Left/right padding of the content window. */
   contentInset: number;
+  /** Top/bottom padding of the content window; defaults to `contentInset`. */
+  contentInsetY?: number;
   radius?: number;
   contentFit?: "contain" | "cover" | "width" | "height";
   borders: ExportBorderStyle[];
@@ -32,14 +35,15 @@ export async function buildCardHtml(
   contentSrc: string,
 ): Promise<string> {
   const bannerHeight = style.banner.enabled ? style.banner.height : 0;
+  const insetY = style.contentInsetY ?? style.contentInset;
   const windowWidth = style.width - style.contentInset * 2;
-  const windowHeight = style.height - style.contentInset * 2 - bannerHeight;
+  const windowHeight = style.height - insetY * 2 - bannerHeight;
   const radius = style.radius ?? 0;
 
   const frames = style.borders
     .filter((border) => border.width > 0)
     .map((border) => {
-      const bottom = border.bottomInset ?? style.contentInset + bannerHeight;
+      const bottom = border.bottomInset ?? insetY + bannerHeight;
       const line = border.dash?.length ? "dashed" : "solid";
       const rounded = border.radius
         ? `border-radius:${px(border.radius)};`
@@ -70,7 +74,7 @@ export async function buildCardHtml(
     `${radius ? `border-radius:${px(radius)};` : ""}}` +
     `.clacko-window{position:absolute;display:flex;` +
     `align-items:flex-start;justify-content:center;overflow:hidden;` +
-    `left:${px(style.contentInset)};top:${px(style.contentInset)};` +
+    `left:${px(style.contentInset)};top:${px(insetY)};` +
     `width:${px(windowWidth)};height:${px(windowHeight)}}` +
     `.clacko-slice{display:block;${fitStyle(style.contentFit)}}` +
     `</style></head><body>` +
