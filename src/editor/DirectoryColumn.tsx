@@ -214,27 +214,31 @@ export function DirectoryColumn({
                   haptic="selection"
                   scale={0.96}
                 >
-                  {opening ? (
-                    <RingSpinner size={22} tone="muted" />
-                  ) : (
-                    <Icon
-                      name={entry.kind === "directory" ? "folder" : "file"}
-                      size={26}
-                      color={
-                        entry.kind === "directory"
-                          ? theme.colors.textSecondary
-                          : active
-                            ? theme.colors.primary
-                            : theme.colors.textMuted
-                      }
-                    />
-                  )}
-                  <Text
-                    style={[styles.tileName, active && styles.tileNameActive]}
-                    numberOfLines={2}
-                  >
-                    {entry.name}
-                  </Text>
+                  {/* PressableRow wraps children in an animated view, so the
+                      centring has to live on an inner view. */}
+                  <View style={styles.tileInner}>
+                    {opening ? (
+                      <RingSpinner size={22} tone="muted" />
+                    ) : (
+                      <Icon
+                        name={entry.kind === "directory" ? "folder" : "file"}
+                        size={26}
+                        color={
+                          entry.kind === "directory"
+                            ? theme.colors.textSecondary
+                            : active
+                              ? theme.colors.primary
+                              : theme.colors.textMuted
+                        }
+                      />
+                    )}
+                    <Text
+                      style={[styles.tileName, active && styles.tileNameActive]}
+                      numberOfLines={2}
+                    >
+                      {entry.name}
+                    </Text>
+                  </View>
                 </PressableRow>
               );
             }
@@ -318,11 +322,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   tile: {
     flex: 1,
-    alignItems: "center",
-    gap: 6,
     paddingVertical: THEME.spacing.md,
     paddingHorizontal: 4,
     borderRadius: 12,
+  },
+  tileInner: {
+    alignItems: "center",
+    gap: 6,
+    width: "100%",
   },
   tileActive: {
     backgroundColor: theme.colors.surface,

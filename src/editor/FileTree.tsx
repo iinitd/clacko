@@ -500,23 +500,27 @@ export const FileTree = memo(function FileTree({
                       haptic="selection"
                       scale={0.96}
                     >
-                      <Icon
-                        name={isDir ? "folder" : "file"}
-                        size={26}
-                        color={
-                          isDir
-                            ? theme.colors.textSecondary
-                            : openable
-                              ? theme.colors.textMuted
-                              : theme.colors.iconDisabled
-                        }
-                      />
-                      <Text
-                        style={[styles.tileName, isActive && styles.tileNameActive]}
-                        numberOfLines={2}
-                      >
-                        {node.name}
-                      </Text>
+                      {/* PressableRow wraps children in an animated view, so
+                          the centring has to live on an inner view. */}
+                      <View style={styles.tileInner}>
+                        <Icon
+                          name={isDir ? "folder" : "file"}
+                          size={26}
+                          color={
+                            isDir
+                              ? theme.colors.textSecondary
+                              : openable
+                                ? theme.colors.textMuted
+                                : theme.colors.iconDisabled
+                          }
+                        />
+                        <Text
+                          style={[styles.tileName, isActive && styles.tileNameActive]}
+                          numberOfLines={2}
+                        >
+                          {node.name}
+                        </Text>
+                      </View>
                     </PressableRow>
                   );
                 })}
@@ -675,11 +679,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   tile: {
     width: "31%",
-    alignItems: "center",
-    gap: 6,
     paddingVertical: THEME.spacing.md,
     paddingHorizontal: 4,
     borderRadius: 12,
+  },
+  tileInner: {
+    alignItems: "center",
+    gap: 6,
+    width: "100%",
   },
   tileActive: {
     backgroundColor: theme.colors.surface,
