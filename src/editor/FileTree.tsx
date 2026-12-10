@@ -14,7 +14,7 @@ import { THEME } from "../styles/theme";
 import { useRouter } from "expo-router";
 import { useContentStore } from "../content/content-store";
 import { Icon } from "../components/Icon";
-import { PressableRow } from "../components/PressableRow";
+import { PressableRow, hapticTap } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
 import { WorkspacePane } from "./WorkspacePane";
 import { openWorkspaceDocument } from "./open-document";
@@ -101,6 +101,24 @@ export function isOpenableFile(name: string): boolean {
 function extname(path: string): string {
   const dot = path.lastIndexOf(".");
   return dot >= 0 ? path.slice(dot).toLowerCase() : "";
+}
+
+
+/** The tree stores children in place; the grid walks the same structure. */
+function findNodeByPath(nodes: FileNode[], path: string): FileNode | null {
+  for (const node of nodes) {
+    if (node.path === path) return node;
+    if (node.children) {
+      const found = findNodeByPath(node.children, path);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function parentPath(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index > 0 ? path.slice(0, index) : "";
 }
 
 interface RowProps {
@@ -285,6 +303,13 @@ export const FileTree = memo(function FileTree({
   // Keep the selected tab across drawer remounts, workspaces and app restarts.
   const storedTab = usePreferencesStore((state) => state.sidebarTab);
   const setTab = usePreferencesStore((state) => state.setSidebarTab);
+  // Grid shows one folder at a time and walks into it; the tree and the grid
+  // read the same store, so switching between them never re-lists the workspace.
+  const storedView = usePreferencesStore((state) => state.sidebarView);
+  const setView = usePreferencesStore((state) => state.setSidebarView);
+  const view = storedView === "grid" ? "grid" : "list";
+  const toggleDirectory = useFilesStore((state) => state.toggleDirectory);
+  const [gridPath, setGridPath] = useState("");
   // Treat anything that is not "files" as the workspace tab, so a stored
   // preference from before the rename still lands somewhere valid.
   const tab = mode ?? (storedTab === "files" ? "files" : "workspaces");
@@ -296,6 +321,20 @@ export const FileTree = memo(function FileTree({
     if (showingPreview || !documentPath || !rootReady) return;
     expandToFile(documentPath);
   }, [documentPath, rootReady, expandToFile, showingPreview]);
+
+  // A different workspace starts back at its root.
+  useEffect(() => {
+    setGridPath("");
+  }, [cwd]);
+
+  // The grid needs the shown folder's children; the tree loads them lazily on
+  // expand, so reuse that and let the shared refresh keep the grid current.
+  useEffect(() => {
+    if (view !== "grid" || !gridPath || !rootReady || showingPreview) return;
+    const node = findNodeByPath(root, gridPath);
+    if (!node || node.kind !== "directory" || node.loaded || node.loading) return;
+    void toggleDirectory(gridPath);
+  }, [view, gridPath, root, rootReady, showingPreview, toggleDirectory]);
 
   // Keep the visible parts of the tree fresh so external file renames appear
   // without requiring the user to collapse/reopen directories or reconnect.
@@ -318,6 +357,11 @@ export const FileTree = memo(function FileTree({
     }
   }, [cwd, onFileOpened, showingPreview]);
 
+  // The grid shows one folder; the tree's own root is the top level.
+  const gridFolder = gridPath ? findNodeByPath(root, gridPath) : null;
+  const gridItems = gridPath ? (gridFolder?.children ?? []) : root;
+  const gridLoading = Boolean(gridFolder?.loading) || (Boolean(gridPath) && !gridFolder);
+
   return (
     <View style={styles.container}>
       {showHeader ? (
@@ -329,6 +373,25 @@ export const FileTree = memo(function FileTree({
             <RingSpinner size={14} />
           ) : (
             <View style={styles.headerActions}>
+              {tab === "files" ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticTap("selection");
+                    setView(view === "grid" ? "list" : "grid");
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    view === "grid" ? t("files.showAsList") : t("files.showAsGrid")
+                  }
+                >
+                  <Icon
+                    name={view === "grid" ? "list" : "grid"}
+                    size={18}
+                    color={theme.colors.textSecondary}
+                  />
+                </TouchableOpacity>
+              ) : null}
               {fileActions.canManage && tab === "files" ? (
                 <TouchableOpacity
                   onPress={() => fileActions.openNewFolder("")}
@@ -381,6 +444,86 @@ export const FileTree = memo(function FileTree({
           onEditConnection={onEditConnection}
           onChooseConnection={onChooseConnection}
         />
+      ) : view === "grid" ? (
+        <View style={styles.gridBody}>
+          {gridPath ? (
+            <PressableRow
+              style={styles.gridBack}
+              onPress={() => {
+                hapticTap("selection");
+                setGridPath(parentPath(gridPath));
+              }}
+              haptic="selection"
+              scale={false}
+              accessibilityRole="button"
+              accessibilityLabel={t("files.upOneLevel")}
+            >
+              <Icon name="chevron-left" size={16} color={theme.colors.textSecondary} />
+              <Text style={styles.gridBackText} numberOfLines={1}>
+                {gridFolder?.name ?? gridPath}
+              </Text>
+            </PressableRow>
+          ) : null}
+          <ScrollView style={styles.tree} contentContainerStyle={styles.gridContent}>
+            {gridLoading ? (
+              <View style={styles.gridLoading}>
+                <RingSpinner size={16} tone="muted" />
+              </View>
+            ) : gridItems.length === 0 ? (
+              <Text style={styles.empty}>{t("files.emptyFolder")}</Text>
+            ) : (
+              <View style={styles.grid}>
+                {gridItems.map((node) => {
+                  const isDir = node.kind === "directory";
+                  const openable = !isDir && OPENABLE.has(extname(node.name));
+                  const isActive = activeContent.path === node.path;
+                  return (
+                    <PressableRow
+                      key={node.path}
+                      style={[styles.tile, isActive && styles.tileActive]}
+                      onPress={() =>
+                        isDir
+                          ? onSelectFolder
+                            ? onSelectFolder(node.path)
+                            : setGridPath(node.path)
+                          : openable
+                            ? void handleOpenFile(node)
+                            : undefined
+                      }
+                      onLongPress={
+                        fileActions.canManage
+                          ? () => fileActions.openMenu(node)
+                          : undefined
+                      }
+                      delayLongPress={350}
+                      disabled={!isDir && !openable && !fileActions.canManage}
+                      haptic="selection"
+                      scale={0.96}
+                    >
+                      <Icon
+                        name={isDir ? "folder" : "file"}
+                        size={26}
+                        color={
+                          isDir
+                            ? theme.colors.textSecondary
+                            : openable
+                              ? theme.colors.textMuted
+                              : theme.colors.iconDisabled
+                        }
+                      />
+                      <Text
+                        style={[styles.tileName, isActive && styles.tileNameActive]}
+                        numberOfLines={2}
+                      >
+                        {node.name}
+                      </Text>
+                    </PressableRow>
+                  );
+                })}
+              </View>
+            )}
+          </ScrollView>
+        </View>
       ) : (
         <ScrollView style={styles.tree} contentContainerStyle={styles.treeContent}>
           {agentEditingPath ? (
@@ -499,6 +642,57 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   tabLabelActive: {
     color: theme.colors.text,
+  },
+  gridBody: {
+    flex: 1,
+  },
+  gridBack: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: THEME.spacing.sm,
+  },
+  gridBackText: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "600",
+    color: theme.colors.textSecondary,
+  },
+  gridContent: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingTop: THEME.spacing.xs,
+    paddingBottom: THEME.spacing.lg,
+  },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: THEME.spacing.sm,
+  },
+  gridLoading: {
+    paddingVertical: THEME.spacing.lg,
+    alignItems: "center",
+  },
+  tile: {
+    width: "31%",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: THEME.spacing.md,
+    paddingHorizontal: 4,
+    borderRadius: 12,
+  },
+  tileActive: {
+    backgroundColor: theme.colors.surface,
+  },
+  tileName: {
+    width: "100%",
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    color: theme.colors.text,
+  },
+  tileNameActive: {
+    color: theme.colors.textSecondary,
   },
   tree: {
     flex: 1,

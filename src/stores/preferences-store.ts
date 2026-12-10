@@ -173,6 +173,10 @@ interface PreferencesStore {
   setEpubTypography: (patch: Partial<EpubTypography>) => void;
   sidebarTab: "files" | "workspaces";
   setSidebarTab: (tab: "files" | "workspaces") => void;
+  // How the file pane lists a workspace: the expandable tree, or a grid of the
+  // folder you are in.
+  sidebarView: "list" | "grid";
+  setSidebarView: (view: "list" | "grid") => void;
   collapsedWorkspaceSources: Record<string, boolean>;
   toggleWorkspaceSource: (connectionId: string) => void;
   activeBackendKey: string | null;
@@ -258,6 +262,8 @@ export const usePreferencesStore = create<PreferencesStore>()(
         set((state) => ({ epubTypography: { ...state.epubTypography, ...patch } })),
       sidebarTab: "files",
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
+      sidebarView: "list",
+      setSidebarView: (sidebarView) => set({ sidebarView }),
       agentPrompt: DEFAULT_AGENT_PROMPT,
       commentPrompt: DEFAULT_COMMENT_PROMPT,
       setAgentPrompt: (agentPrompt) => set({ agentPrompt }),
