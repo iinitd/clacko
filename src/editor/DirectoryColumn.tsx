@@ -299,12 +299,18 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   header: {
     flex: 1,
   },
+  // Same box and same right inset as the sheet's close button, so the two
+  // icons line up on one column.
   viewToggle: {
-    paddingHorizontal: THEME.spacing.md,
-    paddingVertical: THEME.spacing.sm,
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: THEME.spacing.lg,
   },
   gridContent: {
-    padding: THEME.spacing.md,
+    paddingHorizontal: THEME.spacing.lg,
+    paddingVertical: THEME.spacing.md,
     gap: THEME.spacing.sm,
   },
   gridRow: {
@@ -339,8 +345,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minHeight: 44,
-    paddingLeft: THEME.spacing.md,
-    paddingRight: THEME.spacing.md,
+    paddingLeft: THEME.spacing.lg,
+    paddingRight: THEME.spacing.lg,
     paddingVertical: THEME.spacing.sm,
   },
   // Room for the back arrow, which is positioned absolutely.
