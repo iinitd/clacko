@@ -82,13 +82,7 @@ export function ExportSheet({
   const theme = useTheme();
   const { t } = useI18n();
   const { width: screenWidth } = useWindowDimensions();
-  const longStyle = useMemo(
-    () => ({
-      ...LONG_IMAGE_STYLE,
-      background: theme.colors.background,
-    }),
-    [theme.colors.background],
-  );
+  const longStyle = LONG_IMAGE_STYLE;
   const cardStyle = useMemo(
     () => ({
       ...SPLIT_CARD_STYLE,

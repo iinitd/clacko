@@ -74,7 +74,7 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function bannerMarkup(src: string | null): string {
+function bannerMarkupFor(src: string | null): string {
   const look = BANNER;
   const logo =
     look.logo.enabled && src
@@ -97,20 +97,13 @@ function bannerMarkup(src: string | null): string {
 }
 
 /**
- * A whole document that prints one banner strip, used by the card renderer:
- * it snapshots this page at the card's width and lays the result at the bottom
- * of every card.
+ * The banner as a markup fragment. Cards embed it at their bottom edge; the
+ * long image appends it to the document, so both are one print.
  */
-export async function bannerStripDocument(): Promise<string> {
+export async function bannerMarkup(): Promise<string> {
   if (!BANNER.enabled) return "";
   const logo = BANNER.logo.enabled ? await loadLogoDataUri() : null;
-  const look = BANNER;
-  return (
-    `<!doctype html><html><head><meta charset="utf-8">` +
-    `<style>@page{margin:0}html,body{margin:0;padding:0;` +
-    `background:${look.background};}` +
-    `</style></head><body>${bannerMarkup(logo)}</body></html>`
-  );
+  return bannerMarkupFor(logo);
 }
 
 /**
@@ -118,9 +111,8 @@ export async function bannerStripDocument(): Promise<string> {
  * print with the strip already in it.
  */
 export async function withBannerFooter(html: string): Promise<string> {
-  if (!BANNER.enabled) return html;
-  const logo = BANNER.logo.enabled ? await loadLogoDataUri() : null;
-  const footer = bannerMarkup(logo);
+  const footer = await bannerMarkup();
+  if (!footer) return html;
   return /<\/body>/i.test(html)
     ? html.replace(/<\/body>/i, `${footer}</body>`)
     : `${html}${footer}`;

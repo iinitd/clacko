@@ -1,98 +1,79 @@
 import ExpoModulesCore
-import ImageIO
 import PDFKit
 import Photos
 import UIKit
-import UniformTypeIdentifiers
 import WebKit
 
 /**
- * Renders an HTML document into one tall PNG, or into a series of framed
- * slices.
+ * A headless page renderer.
  *
- * `takeSnapshot` is not used: a WKWebView that is not on screen lays out but
- * does not paint, so snapshotting it produced a correctly sized blank image.
- * Instead we print the page tree to a PDF. For a single image, WebKit paginates
- * at its 14,400-point limit and the continuous pages are stitched back
- * together. For slices, each range is printed separately, then framed and given
- * its own banner.
+ * Everything about the exported image lives in JS: how the document is cut,
+ * what a card looks like, its borders, its banner. This module only turns a
+ * page into pixels — it loads markup or a local file, measures it, prints the
+ * rectangles it is asked for, and writes PNGs into the directory it is handed.
  */
 public class ClackoCaptureModule: Module {
-  private var capturer: LongImageCapturer?
+  private var renderer: PageRenderer?
 
   public func definition() -> ModuleDefinition {
     Name("ClackoCapture")
 
-    AsyncFunction("captureLongImage") {
-      (
-        html: String,
-        width: Double,
-        settleMs: Double,
-        styleJson: String,
-        promise: Promise
-      ) in
-      let style = ExportLongStyle.parse(styleJson)
+    AsyncFunction("measureHtml") {
+      (html: String, width: Double, settleMs: Double, promise: Promise) in
       DispatchQueue.main.async {
-        self.capturer?.cancel()
-        let capturer = LongImageCapturer(
-          html: html,
-          width: CGFloat(max(240, width)),
+        self.start(
+          .markup(html),
+          width: width,
           settleMs: settleMs,
-          mode: .long(style)
-        ) { result in
-          self.capturer = nil
-          switch result {
-          case .success(.single(let value)):
-            promise.resolve(value)
-          case .success(.slices):
-            promise.resolve([])
-          case .failure(let error):
-            promise.reject("E_LONG_IMAGE", error.localizedDescription)
-          }
-        }
-        self.capturer = capturer
-        capturer.start()
+          mode: .measure,
+          promise: promise
+        )
       }
     }
 
-    AsyncFunction("captureSplitImages") {
+    AsyncFunction("renderHtml") {
       (
         html: String,
         width: Double,
+        rects: [Double],
+        scale: Double,
         settleMs: Double,
-        flatRanges: [Double],
-        styleJson: String,
+        outputDir: String,
         promise: Promise
       ) in
-      let style = ExportCardStyle.parse(styleJson)
-      var ranges: [(CGFloat, CGFloat)] = []
-      var index = 0
-      while index + 1 < flatRanges.count {
-        let start = CGFloat(flatRanges[index])
-        let end = CGFloat(flatRanges[index + 1])
-        if end > start { ranges.append((start, end)) }
-        index += 2
+      DispatchQueue.main.async {
+        self.start(
+          .markup(html),
+          width: width,
+          settleMs: settleMs,
+          mode: .render(rects: rects, scale: scale, outputDir: outputDir),
+          promise: promise
+        )
+      }
+    }
+
+    AsyncFunction("renderFile") {
+      (
+        fileUri: String,
+        width: Double,
+        rects: [Double],
+        scale: Double,
+        settleMs: Double,
+        outputDir: String,
+        promise: Promise
+      ) in
+      guard let url = URL(string: fileUri), url.isFileURL else {
+        promise.reject("E_RENDER", "Only a local HTML file can be printed.")
+        return
       }
       DispatchQueue.main.async {
-        self.capturer?.cancel()
-        let capturer = LongImageCapturer(
-          html: html,
-          width: CGFloat(max(240, width)),
+        self.start(
+          .file(url),
+          width: width,
           settleMs: settleMs,
-          mode: .split(style, ranges: ranges)
-        ) { result in
-          self.capturer = nil
-          switch result {
-          case .success(.slices(let values)):
-            promise.resolve(values)
-          case .success(.single):
-            promise.resolve([])
-          case .failure(let error):
-            promise.reject("E_SPLIT_IMAGE", error.localizedDescription)
-          }
-        }
-        self.capturer = capturer
-        capturer.start()
+          mode: .render(rects: rects, scale: scale, outputDir: outputDir),
+          promise: promise
+        )
       }
     }
 
@@ -160,10 +141,37 @@ public class ClackoCaptureModule: Module {
 
     OnDestroy {
       DispatchQueue.main.async {
-        self.capturer?.cancel()
-        self.capturer = nil
+        self.renderer?.cancel()
+        self.renderer = nil
       }
     }
+  }
+
+  private func start(
+    _ source: RenderSource,
+    width: Double,
+    settleMs: Double,
+    mode: RenderMode,
+    promise: Promise
+  ) {
+    renderer?.cancel()
+    let renderer = PageRenderer(
+      source: source,
+      width: CGFloat(max(120, width)),
+      settleMs: settleMs,
+      mode: mode
+    ) { [weak self] result in
+      guard let self else { return }
+      self.renderer = nil
+      switch result {
+      case .success(let value):
+        promise.resolve(value)
+      case .failure(let error):
+        promise.reject("E_RENDER", error.localizedDescription)
+      }
+    }
+    self.renderer = renderer
+    renderer.start()
   }
 
   private static func topViewController() -> UIViewController? {
@@ -182,61 +190,67 @@ public class ClackoCaptureModule: Module {
   }
 }
 
-private enum CaptureOutput {
-  case single([String: Any])
-  case slices([[String: Any]])
+private enum RenderSource {
+  case markup(String)
+  case file(URL)
 }
 
-private enum CaptureMode {
-  case long(ExportLongStyle)
-  case split(ExportCardStyle, ranges: [(CGFloat, CGFloat)])
+private enum RenderMode {
+  case measure
+  /// Flat `y, height` pairs. An empty list prints the whole document.
+  case render(rects: [Double], scale: Double, outputDir: String)
 }
 
-private enum LongImageError: LocalizedError {
+private enum RenderResult {
+  case height(Double)
+  case images([[String: Any]])
+}
+
+private enum RenderError: LocalizedError {
   case loadFailed(String)
   case measureFailed
   case emptyContent
   case tooTall
   case pdfFailed(String)
   case encodeFailed
+  case badDirectory
 
   var errorDescription: String? {
     switch self {
-    case .loadFailed(let message): return "Could not load the document: \(message)"
-    case .measureFailed: return "Could not measure the document."
-    case .emptyContent: return "The document has no content to export."
-    case .tooTall: return "This document is too long to export as one image."
-    case .pdfFailed(let message): return "Could not render the document: \(message)"
+    case .loadFailed(let message): return "Could not load the page: \(message)"
+    case .measureFailed: return "Could not measure the page."
+    case .emptyContent: return "The page has no content to print."
+    case .tooTall: return "This page is too long to print as one image."
+    case .pdfFailed(let message): return "Could not print the page: \(message)"
     case .encodeFailed: return "Could not encode the image."
+    case .badDirectory: return "The output directory is not available."
     }
   }
 }
 
 @MainActor
-private final class LongImageCapturer: NSObject, WKNavigationDelegate {
-  private let html: String
+private final class PageRenderer: NSObject, WKNavigationDelegate {
+  private let source: RenderSource
   private let width: CGFloat
   private let settleSeconds: Double
-  private let mode: CaptureMode
-  private let completion: (Result<CaptureOutput, Error>) -> Void
+  private let mode: RenderMode
+  private let completion: (Result<RenderResult, Error>) -> Void
 
   private var webView: WKWebView?
   private var timeout: DispatchWorkItem?
   private var isFinished = false
-  /// Rendered banner strip, shared by every card in one export.
-  private var bannerImage: UIImage?
-  private var bannerPrinter: BannerPrinter?
-
+  /// Taller than this and the print is downscaled instead of refused: EAS
+  /// memory on a phone is the real limit, not the page.
   private let maxPixelHeight: CGFloat = 30_000
 
   init(
-    html: String,
+    source: RenderSource,
     width: CGFloat,
     settleMs: Double,
-    mode: CaptureMode,
-    completion: @escaping (Result<CaptureOutput, Error>) -> Void
+    mode: RenderMode,
+    completion: @escaping (Result<RenderResult, Error>) -> Void
   ) {
-    self.html = html
+    self.source = source
     self.width = width
     // Give script-driven previews time to paint. Markdown only needs a beat;
     // web previews can mount a whole client-side app after `didFinish`.
@@ -246,10 +260,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   }
 
   func start() {
-    let configuration = WKWebViewConfiguration()
     let webView = WKWebView(
       frame: CGRect(x: 0, y: 0, width: width, height: 900),
-      configuration: configuration
+      configuration: WKWebViewConfiguration()
     )
     webView.navigationDelegate = self
     webView.isOpaque = true
@@ -259,25 +272,30 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     self.webView = webView
 
     let timeout = DispatchWorkItem { [weak self] in
-      self?.finish(.failure(LongImageError.loadFailed("timed out")))
+      self?.finish(.failure(RenderError.loadFailed("timed out")))
     }
     self.timeout = timeout
-    DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: timeout)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: timeout)
 
-    webView.loadHTMLString(html, baseURL: nil)
+    switch source {
+    case .markup(let html):
+      webView.loadHTMLString(html, baseURL: nil)
+    case .file(let url):
+      // Read access to the page's own folder is what lets a card reference the
+      // slice PNG the caller wrote next to it.
+      webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
   }
 
   func cancel() {
-    finish(.failure(LongImageError.loadFailed("cancelled")))
+    finish(.failure(RenderError.loadFailed("cancelled")))
   }
 
-  private func finish(_ result: Result<CaptureOutput, Error>) {
+  private func finish(_ result: Result<RenderResult, Error>) {
     guard !isFinished else { return }
     isFinished = true
     timeout?.cancel()
     timeout = nil
-    bannerPrinter?.cancel()
-    bannerPrinter = nil
     webView?.stopLoading()
     webView?.navigationDelegate = nil
     webView = nil
@@ -289,7 +307,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     // Let images, fonts and any client-side rendering settle before measuring.
     DispatchQueue.main.asyncAfter(deadline: .now() + settleSeconds) { [weak self] in
-      self?.prepareForCapture(webView)
+      self?.prepare(webView)
     }
   }
 
@@ -298,7 +316,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     didFail navigation: WKNavigation!,
     withError error: Error
   ) {
-    finish(.failure(LongImageError.loadFailed(error.localizedDescription)))
+    finish(.failure(RenderError.loadFailed(error.localizedDescription)))
   }
 
   func webView(
@@ -306,15 +324,15 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
   ) {
-    finish(.failure(LongImageError.loadFailed(error.localizedDescription)))
+    finish(.failure(RenderError.loadFailed(error.localizedDescription)))
   }
 
   // MARK: - Rendering
 
-  private func prepareForCapture(_ webView: WKWebView) {
-    // The document shell sizes itself to the viewport for interactive reading.
-    // For an export we want the document's natural height, so neutralise the
-    // viewport-height rules the shell sets on html/body/#kel-flash/#kel-root.
+  private func prepare(_ webView: WKWebView) {
+    // A page that is loaded for reading sizes itself to the viewport. For a
+    // print we want its natural height, so neutralise the viewport-height rules
+    // the document shell sets on html/body/#kel-flash/#kel-root.
     let css = """
     @page { margin: 0; }
     html, body {
@@ -345,7 +363,7 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     webView.evaluateJavaScript(script) { [weak self] _, error in
       guard let self else { return }
       if let error {
-        self.finish(.failure(LongImageError.loadFailed(error.localizedDescription)))
+        self.finish(.failure(RenderError.loadFailed(error.localizedDescription)))
         return
       }
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
@@ -367,74 +385,129 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     webView.evaluateJavaScript(script) { [weak self] value, error in
       guard let self else { return }
       if error != nil {
-        self.finish(.failure(LongImageError.measureFailed))
+        self.finish(.failure(RenderError.measureFailed))
         return
       }
-      let measured = (value as? NSNumber)?.doubleValue ?? 0
-      let height = CGFloat(measured)
+      let height = CGFloat((value as? NSNumber)?.doubleValue ?? 0)
       guard height >= 1 else {
-        self.finish(.failure(LongImageError.emptyContent))
+        self.finish(.failure(RenderError.emptyContent))
         return
       }
       switch self.mode {
-      case .split(let style, _):
-        // The banner is a page like any other: JS supplies its HTML, and this
-        // prints it once, then drops the same picture into every card.
-        self.prepareBanner(style) {
-          self.renderSplits(webView, contentHeight: height)
-        }
-      case .long:
-        self.renderSingle(webView, contentHeight: height)
+      case .measure:
+        self.finish(.success(.height(Double(height))))
+      case .render(let rects, let scale, let outputDir):
+        self.startPrinting(
+          webView,
+          documentHeight: height,
+          rects: rects,
+          scale: scale,
+          outputDir: outputDir
+        )
       }
     }
   }
 
-  // MARK: - Single image
+  private func startPrinting(
+    _ webView: WKWebView,
+    documentHeight: CGFloat,
+    rects: [Double],
+    scale: Double,
+    outputDir: String
+  ) {
+    // An empty request means "the whole page"; otherwise the caller's flat
+    // `y, height` pairs decide what is printed, clamped to the real height.
+    var requests: [(CGFloat, CGFloat)] = []
+    var index = 0
+    while index + 1 < rects.count {
+      let y = CGFloat(rects[index])
+      let height = CGFloat(rects[index + 1])
+      let lower = max(0, min(y, documentHeight))
+      let upper = max(0, min(y + height, documentHeight))
+      if upper > lower { requests.append((lower, upper - lower)) }
+      index += 2
+    }
+    if requests.isEmpty {
+      requests = [(0, documentHeight)]
+    }
 
-  private func renderSingle(_ webView: WKWebView, contentHeight: CGFloat) {
+    guard let directory = Self.directory(for: outputDir) else {
+      finish(.failure(RenderError.badDirectory))
+      return
+    }
+    printNext(
+      webView,
+      requests: requests,
+      index: 0,
+      directory: directory,
+      scale: CGFloat(scale),
+      results: []
+    )
+  }
+
+  private func printNext(
+    _ webView: WKWebView,
+    requests: [(CGFloat, CGFloat)],
+    index: Int,
+    directory: URL,
+    scale: CGFloat,
+    results: [[String: Any]]
+  ) {
+    guard index < requests.count else {
+      finish(.success(.images(results)))
+      return
+    }
+    let request = requests[index]
     let configuration = WKPDFConfiguration()
-    configuration.rect = CGRect(x: 0, y: 0, width: width, height: contentHeight)
+    configuration.rect = CGRect(x: 0, y: request.0, width: width, height: request.1)
 
     webView.createPDF(configuration: configuration) { [weak self] result in
       guard let self else { return }
       switch result {
       case .success(let data):
         do {
-          let output = try self.composeSingle(data)
-          self.finish(.success(.single(output)))
+          let image = try self.compose(data, scale: scale)
+          let output = try self.write(image, into: directory)
+          // Let the PDF completion stack unwind before the next print.
+          DispatchQueue.main.async {
+            self.printNext(
+              webView,
+              requests: requests,
+              index: index + 1,
+              directory: directory,
+              scale: scale,
+              results: results + [output]
+            )
+          }
         } catch {
           self.finish(.failure(error))
         }
       case .failure(let error):
-        self.finish(.failure(LongImageError.pdfFailed(error.localizedDescription)))
+        self.finish(.failure(RenderError.pdfFailed(error.localizedDescription)))
       }
     }
   }
 
-  private func composeSingle(_ data: Data) throws -> [String: Any] {
-    guard case .long = mode else {
-      throw LongImageError.pdfFailed("wrong capture mode")
-    }
+  /// Stitches the pages WebKit produces for one request into a single image.
+  private func compose(_ data: Data, scale: CGFloat) throws -> UIImage {
     guard let document = PDFDocument(data: data), document.pageCount > 0 else {
-      throw LongImageError.pdfFailed("empty PDF")
+      throw RenderError.pdfFailed("empty PDF")
     }
     let pages = (0..<document.pageCount).compactMap { document.page(at: $0) }
     guard let first = pages.first else {
-      throw LongImageError.pdfFailed("empty PDF")
+      throw RenderError.pdfFailed("empty PDF")
     }
-
     let firstBox = first.bounds(for: .mediaBox)
     guard firstBox.width > 0 else {
-      throw LongImageError.pdfFailed("empty page")
+      throw RenderError.pdfFailed("empty page")
     }
+
     let scaleX = width / firstBox.width
     let pageHeights = pages.map { $0.bounds(for: .mediaBox).height * scaleX }
     let totalHeight = pageHeights.reduce(0, +)
-
-    let targetScale = style.scale > 0 ? style.scale : UIScreen.main.scale
-    let renderScale = min(targetScale, maxPixelHeight / totalHeight)
+    let renderScale = min(scale, maxPixelHeight / totalHeight)
     guard renderScale >= 1 else {
-      throw LongImageError.tooTall
+      throw RenderError.tooTall
     }
 
     let format = UIGraphicsImageRendererFormat.default()
@@ -445,9 +518,9 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
       format: format
     )
 
-    let composed = renderer.image { context in
+    return renderer.image { context in
       let cg = context.cgContext
-      style.background.setFill()
+      UIColor.white.setFill()
       context.fill(CGRect(x: 0, y: 0, width: width, height: totalHeight))
 
       var y: CGFloat = 0
@@ -461,249 +534,29 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
         y += pageHeight
       }
     }
-
-    return try Self.writePNG(composed, name: "clacko-long")
   }
 
-  // MARK: - Slices
-
-  /// Prints the banner page at the card's width and keeps the picture. A
-  /// failure costs the banner, not the export: the cards fall back to the
-  /// card background.
-  private func prepareBanner(_ style: ExportCardStyle, then: @escaping () -> Void) {
-    guard style.banner.enabled, style.banner.height > 0, !style.banner.html.isEmpty
-    else {
-      then()
-      return
-    }
-    let printer = BannerPrinter(
-      html: style.banner.html,
-      width: max(120, style.width),
-      height: style.banner.height,
-      scale: max(1, style.scale)
-    ) { [weak self] image in
-      guard let self, !self.isFinished else { return }
-      self.bannerImage = image
-      self.bannerPrinter = nil
-      then()
-    }
-    bannerPrinter = printer
-    printer.start()
-  }
-
-  private func renderSplits(_ webView: WKWebView, contentHeight: CGFloat) {
-    // The slice plan comes from JS (it knows where the live document's blocks
-    // end). Clamp it to the height the print layout actually measured so a
-    // slightly different reflow cannot ask for empty or out-of-range pages.
-    guard case .split(_, let ranges) = mode else {
-      finish(.failure(LongImageError.emptyContent))
-      return
-    }
-    let planned = ranges.compactMap { (start, end) -> (CGFloat, CGFloat)? in
-      let lower = max(0, min(start, contentHeight))
-      let upper = max(0, min(end, contentHeight))
-      return upper > lower ? (lower, upper) : nil
-    }
-    let effective = planned.isEmpty ? [(0, contentHeight)] : planned
-    guard !effective.isEmpty else {
-      finish(.failure(LongImageError.emptyContent))
-      return
-    }
-    renderSlice(webView, ranges: effective, index: 0, results: [])
-  }
-
-  private func renderSlice(
-    _ webView: WKWebView,
-    ranges: [(CGFloat, CGFloat)],
-    index: Int,
-    results: [[String: Any]]
-  ) {
-    guard index < ranges.count else {
-      finish(.success(.slices(results)))
-      return
-    }
-    let range = ranges[index]
-    let configuration = WKPDFConfiguration()
-    configuration.rect = CGRect(
-      x: 0,
-      y: range.0,
-      width: width,
-      height: range.1 - range.0
-    )
-
-    webView.createPDF(configuration: configuration) { [weak self] result in
-      guard let self else { return }
-      switch result {
-      case .success(let data):
-        do {
-          let image = try self.composeSlice(data)
-          var next = results
-          next.append(image)
-          // Let the PDF completion stack unwind before the next print.
-          DispatchQueue.main.async {
-            self.renderSlice(webView, ranges: ranges, index: index + 1, results: next)
-          }
-        } catch {
-          self.finish(.failure(error))
-        }
-      case .failure(let error):
-        self.finish(.failure(LongImageError.pdfFailed(error.localizedDescription)))
-      }
-    }
-  }
-
-  private func composeSlice(_ data: Data) throws -> [String: Any] {
-    guard case .split(let style, _) = mode else {
-      throw LongImageError.pdfFailed("wrong capture mode")
-    }
-    guard let document = PDFDocument(data: data), document.pageCount > 0 else {
-      throw LongImageError.pdfFailed("empty PDF")
-    }
-    let pages = (0..<document.pageCount).compactMap { document.page(at: $0) }
-    guard let first = pages.first else {
-      throw LongImageError.pdfFailed("empty PDF")
-    }
-    let firstBox = first.bounds(for: .mediaBox)
-    guard firstBox.width > 0 else {
-      throw LongImageError.pdfFailed("empty page")
-    }
-
-    let cardWidth = max(120, style.width)
-    let cardHeight = max(120, style.height)
-    let cardScale = max(1, style.scale)
-    let bannerHeight = style.banner.enabled ? style.banner.height : 0
-    let contentInset = style.contentInset
-    let contentWidth = cardWidth - contentInset * 2
-    let contentHeight = cardHeight - contentInset * 2 - bannerHeight
-    guard contentWidth > 0, contentHeight > 0 else {
-      throw LongImageError.pdfFailed("card is too small")
-    }
-
-    // Fit the printed range into the card's content window. "contain" is the
-    // default; "width"/"height"/"cover" let a preset prefer a dimension and
-    // clip the overflow.
-    let pageHeights = pages.map { $0.bounds(for: .mediaBox).height }
-    let sourceHeight = pageHeights.reduce(0, +)
-    guard sourceHeight > 0 else {
-      throw LongImageError.pdfFailed("empty page")
-    }
-    let widthScale = contentWidth / firstBox.width
-    let heightScale = contentHeight / sourceHeight
-    let fitScale: CGFloat
-    switch style.contentFit.lowercased() {
-    case "width":
-      fitScale = widthScale
-    case "height":
-      fitScale = heightScale
-    case "cover":
-      fitScale = max(widthScale, heightScale)
-    default:
-      fitScale = min(widthScale, heightScale)
-    }
-    let drawnWidth = firstBox.width * fitScale
-    let drawnX = contentInset + (contentWidth - drawnWidth) / 2
-    let contentRect = CGRect(
-      x: contentInset,
-      y: contentInset,
-      width: contentWidth,
-      height: contentHeight
-    )
-
-    let format = UIGraphicsImageRendererFormat.default()
-    format.scale = cardScale
-    format.opaque = style.radius <= 0
-    let renderer = UIGraphicsImageRenderer(
-      size: CGSize(width: cardWidth, height: cardHeight),
-      format: format
-    )
-
-    let composed = renderer.image { context in
-      let cg = context.cgContext
-      let cardRect = CGRect(x: 0, y: 0, width: cardWidth, height: cardHeight)
-
-      if style.radius > 0 {
-        cg.saveGState()
-        UIBezierPath(roundedRect: cardRect, cornerRadius: style.radius).addClip()
-        style.background.setFill()
-        cg.fill(cardRect)
-      } else {
-        style.background.setFill()
-        cg.fill(cardRect)
-      }
-
-      cg.saveGState()
-      cg.clip(to: contentRect)
-      var y = contentInset
-      for (index, page) in pages.enumerated() {
-        let pageHeight = pageHeights[index] * fitScale
-        cg.saveGState()
-        cg.translateBy(x: drawnX, y: y + pageHeight)
-        cg.scaleBy(x: fitScale, y: -fitScale)
-        page.draw(with: .mediaBox, to: cg)
-        cg.restoreGState()
-        y += pageHeight
-      }
-      cg.restoreGState()
-
-      if style.banner.enabled, let banner = bannerImage {
-        banner.draw(
-          in: CGRect(
-            x: 0,
-            y: cardHeight - bannerHeight,
-            width: cardWidth,
-            height: bannerHeight
-          )
-        )
-      }
-
-      // Borders come after the banner so a whole-card border stays visible and
-      // never hides the strip's text.
-      for border in style.borders where border.width > 0 {
-        let bottomInset = border.bottomInset ?? (contentInset + bannerHeight)
-        let rect = CGRect(
-          x: border.inset,
-          y: border.inset,
-          width: cardWidth - border.inset * 2,
-          height: cardHeight - border.inset - bottomInset
-        )
-        guard rect.width > 0, rect.height > 0 else { continue }
-        border.color.setStroke()
-        cg.setLineWidth(border.width)
-        if !border.dash.isEmpty {
-          cg.setLineDash(phase: 0, lengths: border.dash)
-        }
-        cg.addPath(
-          UIBezierPath(roundedRect: rect, cornerRadius: border.radius).cgPath
-        )
-        cg.strokePath()
-        if !border.dash.isEmpty {
-          cg.setLineDash(phase: 0, lengths: [])
-        }
-      }
-
-      if style.radius > 0 {
-        cg.restoreGState()
-      }
-    }
-
-    return try Self.writePNG(composed, name: "clacko-slice")
-  }
-
-  private static func writePNG(
-    _ image: UIImage,
-    name: String
-  ) throws -> [String: Any] {
+  private func write(_ image: UIImage, into directory: URL) throws -> [String: Any] {
     guard let png = image.pngData() else {
-      throw LongImageError.encodeFailed
+      throw RenderError.encodeFailed
     }
-    let filename = "\(name)-\(UUID().uuidString).png"
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+    let filename = "clacko-\(UUID().uuidString).png"
+    let url = directory.appendingPathComponent(filename)
     try png.write(to: url, options: .atomic)
     return [
       "uri": url.absoluteString,
       "width": Double(image.size.width * image.scale),
       "height": Double(image.size.height * image.scale),
     ]
+  }
+
+  private static func directory(for value: String) -> URL? {
+    guard let url = URL(string: value), url.isFileURL else { return nil }
+    let fileManager = FileManager.default
+    if !fileManager.fileExists(atPath: url.path) {
+      try? fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+    return fileManager.fileExists(atPath: url.path) ? url : nil
   }
 
   private static func javaScriptString(_ value: String) -> String {
@@ -717,135 +570,3 @@ private final class LongImageCapturer: NSObject, WKNavigationDelegate {
     return String(json.dropFirst().dropLast())
   }
 }
-
-/**
- * Prints one HTML page at a fixed size and hands back the picture.
- *
- * The banner is just a page: its wording, font, colour and wordmark all come
- * from JS, and this class only turns whatever it is given into pixels.
- */
-@MainActor
-private final class BannerPrinter: NSObject, WKNavigationDelegate {
-  private let html: String
-  private let width: CGFloat
-  private let height: CGFloat
-  private let scale: CGFloat
-  private let completion: (UIImage?) -> Void
-
-  private var webView: WKWebView?
-  private var finished = false
-
-  init(
-    html: String,
-    width: CGFloat,
-    height: CGFloat,
-    scale: CGFloat,
-    completion: @escaping (UIImage?) -> Void
-  ) {
-    self.html = html
-    self.width = width
-    self.height = height
-    self.scale = scale
-    self.completion = completion
-  }
-
-  func start() {
-    let webView = WKWebView(
-      frame: CGRect(x: 0, y: 0, width: width, height: height),
-      configuration: WKWebViewConfiguration()
-    )
-    webView.navigationDelegate = self
-    webView.isOpaque = true
-    webView.backgroundColor = .white
-    webView.isUserInteractionEnabled = false
-    webView.scrollView.isScrollEnabled = false
-    self.webView = webView
-    webView.loadHTMLString(html, baseURL: nil)
-  }
-
-  func cancel() {
-    finish(nil)
-  }
-
-  private func finish(_ image: UIImage?) {
-    guard !finished else { return }
-    finished = true
-    webView?.stopLoading()
-    webView?.navigationDelegate = nil
-    webView = nil
-    completion(image)
-  }
-
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    // One beat for the inline wordmark to decode; it is a data URI, so there
-    // is no network wait to account for.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-      self?.render()
-    }
-  }
-
-  func webView(
-    _ webView: WKWebView,
-    didFail navigation: WKNavigation!,
-    withError error: Error
-  ) {
-    finish(nil)
-  }
-
-  func webView(
-    _ webView: WKWebView,
-    didFailProvisionalNavigation navigation: WKNavigation!,
-    withError error: Error
-  ) {
-    finish(nil)
-  }
-
-  private func render() {
-    guard let webView else {
-      finish(nil)
-      return
-    }
-    let configuration = WKPDFConfiguration()
-    configuration.rect = CGRect(x: 0, y: 0, width: width, height: height)
-    webView.createPDF(configuration: configuration) { [weak self] result in
-      guard let self else { return }
-      guard
-        case .success(let data) = result,
-        let document = PDFDocument(data: data),
-        let page = document.page(at: 0)
-      else {
-        self.finish(nil)
-        return
-      }
-      self.finish(Self.rasterize(page, width: self.width, height: self.height, scale: self.scale))
-    }
-  }
-
-  private static func rasterize(
-    _ page: PDFPage,
-    width: CGFloat,
-    height: CGFloat,
-    scale: CGFloat
-  ) -> UIImage {
-    let format = UIGraphicsImageRendererFormat.default()
-    format.scale = scale
-    format.opaque = true
-    let renderer = UIGraphicsImageRenderer(
-      size: CGSize(width: width, height: height),
-      format: format
-    )
-    return renderer.image { context in
-      let cg = context.cgContext
-      UIColor.white.setFill()
-      cg.fill(CGRect(x: 0, y: 0, width: width, height: height))
-      let box = page.bounds(for: .mediaBox)
-      guard box.width > 0, box.height > 0 else { return }
-      cg.saveGState()
-      cg.translateBy(x: 0, y: height)
-      cg.scaleBy(x: width / box.width, y: -height / box.height)
-      page.draw(with: .mediaBox, to: cg)
-      cg.restoreGState()
-    }
-  }
-}
-
