@@ -426,6 +426,16 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const [chatSwitcherOpen, setChatSwitcherOpen] = useState(false);
 
   const chatSwitcherControl = useRef<(() => void) | null>(null);
+
+  // Both overlays belong to one page: the outline to the document, the session
+  // list to the conversation. Changing pages closes the one being left, so its
+  // scrim never stays over a composer it no longer explains — the swipe is not
+  // blocked behind an overlay, and the panel folds away with it.
+  useEffect(() => {
+    if (page !== 0) useEditorStore.getState().setTocOpen(false);
+    if (page === 0) chatSwitcherControl.current?.();
+  }, [page]);
+
   const pageX = useRef(new Animated.Value(0)).current;
   const tabPillX = pageX.interpolate({
     inputRange: [-screenWidth, 0],
