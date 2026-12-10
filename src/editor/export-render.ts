@@ -1,5 +1,4 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
-import { Share } from "react-native";
 
 /**
  * The renderer's whole surface: print HTML, measure HTML, print a local file.
@@ -52,9 +51,6 @@ export const canRenderFiles = Boolean(nativeModule?.renderFile);
 
 /** The module owns the add-only photo-library write. */
 export const canSaveImages = Boolean(nativeModule?.saveImagesToPhotoLibrary);
-
-/** The module can present a multi-file share sheet. */
-export const canShareImages = Boolean(nativeModule?.shareImages);
 
 /** Natural height of a page at `width`, as the renderer measures it. */
 export async function measureHtml(
@@ -122,19 +118,4 @@ export async function saveImages(images: RenderedImage[]): Promise<void> {
     throw new Error("Saving to Photos is not available in this build.");
   }
   await nativeModule.saveImagesToPhotoLibrary(images.map((item) => item.uri));
-}
-
-/** Hand the PNGs to the system share sheet. */
-export async function shareImages(images: RenderedImage[]): Promise<void> {
-  if (images.length === 0) return;
-  if (nativeModule?.shareImages) {
-    await nativeModule.shareImages(images.map((item) => item.uri));
-    return;
-  }
-  // Older/partial native builds can still share a single file through RN.
-  if (images.length === 1) {
-    await Share.share({ url: images[0]!.uri });
-    return;
-  }
-  throw new Error("Sharing multiple images is not available in this build.");
 }

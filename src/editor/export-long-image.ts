@@ -23,11 +23,8 @@ import { flattenRanges, type SliceRange } from "./export-slices";
 export type { ExportBorderStyle, ExportCardStyle };
 export type LongImageResult = RenderedImage;
 
-/** Kept as the sheet's vocabulary: rendering is image work either way. */
-export {
-  saveImages as saveLongImages,
-  shareImages as shareLongImages,
-} from "./export-render";
+/** The sheet saves finished images; rendering is image work either way. */
+export { saveImages as saveLongImages } from "./export-render";
 
 export const canExportLongImage = canRender;
 export const canSplitImages = canRenderFiles;

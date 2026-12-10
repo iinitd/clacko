@@ -22,7 +22,6 @@ import {
   renderLongImage,
   renderSplitImages,
   saveLongImages,
-  shareLongImages,
   type LongImageResult,
 } from "../editor/export-long-image";
 import { BANNER } from "../editor/export-banner";
@@ -41,32 +40,6 @@ const CARD_CONTENT_HEIGHT =
   SPLIT_CARD_STYLE.contentInset * 2 -
   BANNER.height;
 
-// How long the native share call may stay unanswered. Presenting a second
-// modal too early makes UIKit drop the request without calling back, and this
-// is what keeps that from leaving the sheet stuck behind a spinner.
-const SHARE_DEADLINE_MS = 4000;
-
-function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Export timed out.")), ms);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
-/**
- * In development the sheet shows the renderer's own reason: a bare "could not
- * render" hides whether the page failed to load, the directory was rejected or
- * the print threw.
- */
 function previewFailure(
   error: unknown,
   t: ReturnType<typeof useI18n>["t"],
@@ -117,7 +90,7 @@ export function ExportSheet({
   const [slices, setSlices] = useState<LongImageResult[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"save" | "export" | null>(null);
+  const [busy, setBusy] = useState<"save" | null>(null);
 
   useEffect(() => {
     if (visible) return;
@@ -230,25 +203,6 @@ export function ExportSheet({
       onClose();
     } catch {
       showToast(t("editor.saveLongImageFailed"));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const share = async () => {
-    if (!canAct) return;
-    setBusy("export");
-    try {
-      // The sheet is a native modal, and UIKit refuses a second presentation
-      // while one is still on screen: it reports that by never calling the
-      // completion, so the promise would hang. The sheet's own exit runs 200ms
-      // and the modal is released right after it, so wait past that, then give
-      // the native call a deadline so a refused presentation cannot latch.
-      onClose();
-      await new Promise((resolve) => setTimeout(resolve, 520));
-      await withDeadline(shareLongImages(results), SHARE_DEADLINE_MS);
-    } catch {
-      showToast(t("editor.exportLongImageFailed"));
     } finally {
       setBusy(null);
     }
@@ -372,8 +326,8 @@ export function ExportSheet({
 
         <View style={styles.footer}>
           <PressableRow
-            style={[styles.button, styles.secondaryButton, !canAct && styles.buttonDisabled]}
-            pressedStyle={styles.buttonPressed}
+            style={[styles.button, styles.saveButton, !canAct && styles.buttonDisabled]}
+            pressedStyle={styles.savePressed}
             scale={false}
             haptic="light"
             disabled={!canAct}
@@ -381,19 +335,7 @@ export function ExportSheet({
             accessibilityLabel={t("editor.saveLongImageToPhotos")}
             onPress={() => void save()}
           >
-            <Text style={styles.secondaryText}>Save</Text>
-          </PressableRow>
-          <PressableRow
-            style={[styles.button, styles.primaryButton, !canAct && styles.buttonDisabled]}
-            pressedStyle={styles.primaryPressed}
-            scale={false}
-            haptic="light"
-            disabled={!canAct}
-            accessibilityRole="button"
-            accessibilityLabel={t("editor.exportLongImage")}
-            onPress={() => void share()}
-          >
-            <Text style={styles.primaryText}>Export</Text>
+            <Text style={styles.saveText}>{t("editor.saveLongImageToPhotos")}</Text>
           </PressableRow>
         </View>
       </View>
@@ -497,29 +439,16 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     justifyContent: "center",
     borderRadius: 999,
   },
-  secondaryButton: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.backgroundSecondary,
-  },
-  primaryButton: {
+  saveButton: {
     backgroundColor: theme.colors.primary,
   },
-  secondaryText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: theme.colors.text,
+  savePressed: {
+    opacity: 0.85,
   },
-  primaryText: {
+  saveText: {
     fontSize: 14,
     fontWeight: "600",
     color: theme.colors.onPrimary,
-  },
-  buttonPressed: {
-    backgroundColor: theme.colors.pressed,
-  },
-  primaryPressed: {
-    opacity: 0.85,
   },
   buttonDisabled: {
     opacity: 0.45,
