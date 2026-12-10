@@ -46,8 +46,11 @@ export const SPLIT_CARD_STYLE: ExportCardStyle = {
   // card spends its area on the document rather than on trim.
   contentInset: 12,
   radius: 0,
+  // `contain` prints every normal slice at the same scale, because a slice no
+  // taller than the window is only limited by width. The exceptions are single
+  // blocks that cannot be cut: those shrink instead of being clipped.
   contentFit: "contain",
-  borders: [{ inset: 8, color: "#DBDBE0", width: 1, radius: 0 }],
+  borders: [],
   banner: { enabled: BANNER.enabled, height: BANNER.height },
 };
 

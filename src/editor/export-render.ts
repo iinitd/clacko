@@ -44,33 +44,6 @@ const nativeModule = requireOptionalNativeModule<ClackoCaptureNativeModule>(
   "ClackoCapture",
 );
 
-if (__DEV__) {
-  // The sheet reports a bare "could not render" when the bridge refuses a
-  // call, so dump what the module actually exposes once per run.
-  try {
-    const keys = Object.keys(nativeModule ?? {});
-    console.log(
-      "[export] module keys:",
-      keys.join(",") || "(none)",
-      "| renderHtml:",
-      typeof nativeModule?.renderHtml,
-      "| renderFile:",
-      typeof nativeModule?.renderFile,
-    );
-  } catch (error) {
-    console.warn("[export] module probe failed", String(error));
-  }
-
-  // A call with plain scalars tells us whether a refused call is about the
-  // argument list (rects is the only array we pass) or about the module.
-  void nativeModule
-    ?.measureHtml?.("<html><body>probe</body></html>", 100, 100)
-    .then((height) => console.log("[export] measure probe:", height))
-    .catch((error: unknown) =>
-      console.warn("[export] measure probe failed", String(error)),
-    );
-}
-
 /** The native renderer is present in this build. */
 export const canRender = Boolean(nativeModule?.renderHtml);
 

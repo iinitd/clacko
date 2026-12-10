@@ -69,7 +69,7 @@ export async function buildCardHtml(
     `background:${style.background};overflow:hidden;` +
     `${radius ? `border-radius:${px(radius)};` : ""}}` +
     `.clacko-window{position:absolute;display:flex;` +
-    `align-items:center;justify-content:center;overflow:hidden;` +
+    `align-items:flex-start;justify-content:center;overflow:hidden;` +
     `left:${px(style.contentInset)};top:${px(style.contentInset)};` +
     `width:${px(windowWidth)};height:${px(windowHeight)}}` +
     `.clacko-slice{display:block;${fitStyle(style.contentFit)}}` +
