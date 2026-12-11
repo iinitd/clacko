@@ -15,6 +15,13 @@ config.resolver.assetExts.push("pdfjs");
 // "@getpaseo/relay/e2ee" that Metro's default resolver doesn't support.
 const originalResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // On web there is no expo-file-system; the desktop shell (Electron) publishes
+  // a Node-backed bridge, so the browser build gets a module that uses it and
+  // throws when it is absent. Keeps one code path for both targets.
+  if (platform === "web" && (moduleName === "expo-file-system" || moduleName === "expo-file-system/legacy")) {
+    return { type: "sourceFile", filePath: path.join(projectRoot, "src/platform/desktop-file-system.ts") };
+  }
+
   // Map subpath imports to their dist/ files
   const subpathMappings = {
     "@getpaseo/relay/e2ee": "@getpaseo/relay/dist/e2ee.js",

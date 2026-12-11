@@ -42,6 +42,14 @@ npm run ios       # 启动 iOS 模拟器
 npm run android   # 启动 Android 模拟器
 ```
 
+macOS 桌面版（Electron 外壳，见 [`desktop/README.md`](desktop/README.md)）：
+
+```bash
+npm install --prefix desktop   # 第一次需要
+npm run desktop                # 导出 web 包并在窗口里打开
+npm run desktop:dist           # 打 universal dmg 到 desktop/release
+```
+
 类型检查：
 
 ```bash

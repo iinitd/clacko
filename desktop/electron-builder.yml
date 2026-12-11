@@ -1,0 +1,48 @@
+appId: lol.milio.puff
+productName: Clacko
+executableName: Clacko
+copyright: Copyright © 2026 Kedun Mao
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - main.js
+  - preload.js
+  - lib/**/*
+  - package.json
+  - "!**/*.map"
+
+extraResources:
+  # The Expo web export. `npm run desktop:export` writes it to ../dist.
+  - from: ../dist
+    to: app-dist
+
+asar: true
+
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch:
+        - universal
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Unsigned for now: this machine has no Developer ID Application certificate.
+  # Remove the line (and set CSC_LINK / notarize credentials) to ship.
+  identity: null
+
+dmg:
+  title: Clacko
+  contents:
+    - x: 140
+      y: 190
+      type: file
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications

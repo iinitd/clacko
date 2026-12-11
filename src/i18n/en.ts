@@ -61,6 +61,7 @@ export const en = {
   "editor.screenshot": "Screenshot",
   "editor.screenshotDocument": "Capture this document as an image",
   "editor.shareNothing": "There is nothing to share yet.",
+  "editor.desktopConnectFirst": "Connect to a backend before opening a folder.",
   "editor.shareFailed": "Could not open the share sheet.",
   "editor.exportMode": "Format",
   "editor.exportModeLong": "Long image",

@@ -50,6 +50,10 @@ yarn-error.*
 # with the working copy, not in the app history.
 /projects/
 
+# Desktop shell: its own install, and the packaging output.
+/desktop/node_modules/
+/desktop/release/
+
 # Local agent instructions; they describe how I work on this machine, not the
 # app itself.
 /AGENTS.md

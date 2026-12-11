@@ -63,6 +63,7 @@ export const zh: Record<MessageKey, string> = {
   "editor.screenshot": "截图",
   "editor.screenshotDocument": "把当前文档导出为图片",
   "editor.shareNothing": "还没有可以分享的内容。",
+  "editor.desktopConnectFirst": "先连接一个后端，再打开文件夹。",
   "editor.shareFailed": "无法打开分享面板。",
   "editor.exportMode": "格式",
   "editor.exportModeLong": "长图",

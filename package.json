@@ -62,6 +62,11 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "desktop:export": "expo export -p web --output-dir dist",
+    "desktop": "npm run desktop:export && npm --prefix desktop start",
+    "desktop:dev": "CLACKO_DEV_SERVER=http://localhost:8081 npm --prefix desktop start",
+    "desktop:smoke": "CLACKO_SMOKE=1 npm --prefix desktop start",
+    "desktop:dist": "npm run desktop:export && npm --prefix desktop run dist",
     "postinstall": "patch-package"
   },
   "private": true

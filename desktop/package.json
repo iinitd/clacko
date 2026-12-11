@@ -1,0 +1,16 @@
+{
+  "name": "clacko-desktop",
+  "version": "1.0.9",
+  "private": true,
+  "description": "Clacko for macOS: the Expo web build inside an Electron shell.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --mac --dir",
+    "dist": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.12"
+  }
+}

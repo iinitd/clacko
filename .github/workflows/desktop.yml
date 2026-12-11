@@ -1,0 +1,46 @@
+name: macOS Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install app dependencies
+        run: npm ci --include=dev
+
+      - name: Install desktop dependencies
+        run: npm install --prefix desktop --no-audit --no-fund
+
+      - name: Export the web build
+        run: npm run desktop:export
+
+      - name: Package the dmg
+        env:
+          # Unsigned for now. A Developer ID Application certificate and
+          # notarization credentials turn this into a distributable build.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run desktop:dist
+
+      - name: Upload the disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: clacko-macos
+          path: desktop/release/*.dmg
+          if-no-files-found: error

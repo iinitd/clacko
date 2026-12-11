@@ -19,6 +19,7 @@ import { openLastImportedDocument, sweepDocumentInbox } from "../src/storage/swe
 import { THEMES } from "../src/styles/theme";
 import { resolveThemeName } from "../src/styles/use-appearance";
 import { setSelectionTint } from "../modules/clacko-appearance";
+import { installDesktopShell } from "../src/platform/desktop-shell";
 
 /**
  * Inject page-level CSS (web only) that pins the document to the viewport width
@@ -250,6 +251,11 @@ export default function RootLayout() {
     injectGlobalStyles(String(theme.colors.background));
     return installMobileOverscrollGuard();
   }, [theme]);
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    installDesktopShell();
+  }, []);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
