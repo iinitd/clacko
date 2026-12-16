@@ -4,20 +4,6 @@ import type { ActiveSelection } from "../types/annotation";
 import type { DocumentAssetPatch } from "../editor/resolve-doc-images";
 import type { BackendAttachment } from "../backend";
 
-// The empty page carries its own action button: the header only exists once a
-// document is open, so this is the only way in from here. The action decides
-// where the click goes (the file sheet, or model configuration).
-function emptyDocumentHtml(
-  hint: string,
-  action: string,
-  actionType: "open_files" | "open_settings" = "open_files",
-): string {
-  return (
-    `<div class="kel-empty-document"><div>${hint}</div>` +
-    `<button type="button" class="kel-empty-action" data-kel-action="${actionType}">${action}</button></div>`
-  );
-}
-
 // A live bridge the active editor (web TipTap or native WebView) publishes so a
 // comment bar rendered *outside* the editor — e.g. the mobile dock that fuses
 // the bubble with the tab bar — can drive the same selection/send flow. The
@@ -134,11 +120,12 @@ interface EditorStore {
   setSourceText: (source: string | null) => void;
   setSourceDraft: (draft: string | null) => void;
   resetDocument: () => void;
-  showEmptyDocument: (labels?: {
-    hint: string;
-    action: string;
-    actionType?: "open_files" | "open_settings";
-  }) => void;
+  /**
+   * Clears the document so the content pane shows its single empty fallback.
+   * The fallback is a React page (ContentPreview), not editor HTML, so there is
+   * only one empty state whose button style can drift from another.
+   */
+  showEmptyDocument: () => void;
   // Bumped when the empty page asks for model/connection configuration; the
   // writer shell owns that sheet and reacts to the change.
   settingsRequestToken: number;
@@ -221,13 +208,9 @@ export const useEditorStore = create<EditorStore>()(
         sourceDraft: null,
       })),
 
-    showEmptyDocument: (labels) =>
+    showEmptyDocument: () =>
       set((state) => ({
-        content: emptyDocumentHtml(
-          labels?.hint ?? "Select a file from Files to preview it.",
-          labels?.action ?? "Open files",
-          labels?.actionType ?? "open_files",
-        ),
+        content: "",
         externalContentVersion: state.externalContentVersion + 1,
       })),
 

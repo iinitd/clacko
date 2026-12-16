@@ -162,6 +162,14 @@ function backendPreferences(state: PreferencesStore): BackendPreferences {
 // provider/model or re-type a working directory on every launch. Persisted via
 // the same cross-platform storage adapter as the connection store.
 interface PreferencesStore {
+  // The name shown on the Me tab. Local only: it never leaves the device.
+  username: string;
+  setUsername: (username: string) => void;
+  // First launch, or the earliest usage timestamp we can infer for an install
+  // that predates this field. Once written it stays put, so "day one" does not
+  // drift with the oldest cached session.
+  firstLaunchAt: string | null;
+  setFirstLaunchAt: (iso: string) => void;
   language: LanguagePreference;
   setLanguage: (language: LanguagePreference) => void;
   appearance: AppearancePreference;
@@ -245,9 +253,32 @@ interface PreferencesStore {
   _setHydrated: () => void;
 }
 
+// A timestamp that approximates a first launch for state saved before
+// `firstLaunchAt` existed. Remembered workspaces and sessions are the only
+// durable dates the preferences file has; a fresh install starts today.
+function inferFirstLaunchAt(saved: Partial<PreferencesStore>): string {
+  const times: number[] = [];
+  const push = (value?: string | null) => {
+    if (!value) return;
+    const at = Date.parse(value);
+    if (Number.isFinite(at)) times.push(at);
+  };
+  for (const workspace of saved.recentWorkspaces ?? []) push(workspace.lastOpenedAt);
+  for (const session of saved.recentSessions ?? []) push(session.updatedAt);
+  for (const slice of Object.values(saved.preferencesByBackend ?? {})) {
+    for (const workspace of slice.recentWorkspaces ?? []) push(workspace.lastOpenedAt);
+    for (const session of slice.recentSessions ?? []) push(session.updatedAt);
+  }
+  return times.length > 0 ? new Date(Math.min(...times)).toISOString() : new Date().toISOString();
+}
+
 export const usePreferencesStore = create<PreferencesStore>()(
   persist(
     (set, get) => ({
+      username: "",
+      setUsername: (username) => set({ username }),
+      firstLaunchAt: new Date().toISOString(),
+      setFirstLaunchAt: (firstLaunchAt) => set({ firstLaunchAt }),
       language: "system",
       setLanguage: (language) => set({ language }),
       // New installs start on dark; the stored value wins for anyone who
@@ -471,6 +502,9 @@ export const usePreferencesStore = create<PreferencesStore>()(
         return {
           ...current,
           ...saved,
+          firstLaunchAt: typeof saved.firstLaunchAt === "string"
+            ? saved.firstLaunchAt
+            : inferFirstLaunchAt(saved),
           epubTypography: { ...DEFAULT_EPUB_TYPOGRAPHY, ...(saved.epubTypography ?? {}) },
         };
       },

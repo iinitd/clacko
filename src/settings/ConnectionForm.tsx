@@ -34,7 +34,6 @@ type Transport =
   | "opencode-direct"
   | "opencode-pair";
 
-// The backend is the tab above, so the cards only name the transport.
 // Tavily web search is wired end to end but stays out of the form until the
 // feature is ready to show.
 const SHOW_SEARCH_KEY: boolean = false;
@@ -46,17 +45,10 @@ const TRANSPORT_TITLE_KEYS = {
   "opencode-pair": "connection.pair",
 } as const;
 
-const TRANSPORT_ORDER: Transport[] = [
-  "opencode-direct",
-  "opencode-pair",
-  "paseo-direct",
-  "paseo-relay",
-];
-
 /**
- * The connection form: four ways to reach a backend, one accordion card each.
- * OpenCode is the primary backend, so it comes first. Only the open card shows
- * fields, which keeps the page to a handful of lines when nothing is chosen.
+ * The connection form is one flat form: backend and transport are ordinary
+ * select rows, and the fields for the current choice sit directly underneath.
+ * Nothing expands, collapses, or switches behind a tab strip.
  */
 export function ConnectionForm({
   onConnected,
@@ -129,10 +121,9 @@ export function ConnectionForm({
     })),
   );
 
-  // Nothing is open until the reader asks for it; the page starts as a short
-  // menu of four ways in.
   const [backend, setBackend] = useState<"opencode" | "paseo" | "local">("opencode");
-  const [expanded, setExpanded] = useState<Transport | null>(null);
+  const [transport, setTransport] = useState<Transport>("opencode-direct");
+  const [revealedKeys, setRevealedKeys] = useState<number[]>([]);
   const [connecting, setConnecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -172,8 +163,9 @@ export function ConnectionForm({
   const isBusy = connecting;
   const addingConnection = connections.length > 0 || savedConnections.length > 0;
 
-  // The card is the source of truth for which mode the store is in. OpenClaw is
-  // no longer offered, so a stored selection lands on Paseo direct.
+  // The selected backend/transport is the source of truth for which mode the
+  // store is in. OpenClaw is no longer offered, so a stored selection lands on
+  // Paseo direct.
   useEffect(() => {
     // Local is not offered in Add mode; a stale selection from an older
     // profile must not quietly turn a new connection into the local harness.
@@ -185,14 +177,13 @@ export function ConnectionForm({
       if (mode !== "local") setMode("local");
       return;
     }
-    if (!expanded) return;
-    if (expanded.startsWith("opencode")) {
+    if (transport.startsWith("opencode")) {
       if (mode !== "opencode") setMode("opencode");
       return;
     }
-    const next = expanded === "paseo-relay" ? "relay" : "direct";
+    const next = transport === "paseo-relay" ? "relay" : "direct";
     if (mode !== next) setMode(next);
-  }, [backend, expanded, mode, setMode]);
+  }, [backend, transport, mode, setMode]);
 
   useEffect(() => {
     if (!editing) return;
@@ -213,19 +204,19 @@ export function ConnectionForm({
       setOpenCodeUsername(editing.username ?? "opencode");
       setOpenCodePassword(editing.password ?? "");
       setOpenCodePairLink("");
-      setExpanded("opencode-direct");
+      setTransport("opencode-direct");
       return;
     }
     setBackend("paseo");
     if (editing.mode === "relay") {
       setMode("relay");
       setPairingLink(editing.endpoint);
-      setExpanded("paseo-relay");
+      setTransport("paseo-relay");
     } else {
       setMode("direct");
       setDaemonUrl(editing.endpoint);
       setPassword(editing.password ?? "");
-      setExpanded("paseo-direct");
+      setTransport("paseo-direct");
     }
     // Populate once per edited profile; typing must not be overwritten.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -287,10 +278,10 @@ export function ConnectionForm({
     }
     if (transport === "paseo-relay") {
       return (
-        <>
-          <Text style={styles.label}>{t("connection.pairingLink")}</Text>
+        <View style={styles.fieldBlock}>
+          <Text style={styles.blockLabel}>{t("connection.pairingLink")}</Text>
           <TextInput
-            style={[styles.input, styles.pairingInput]}
+            style={styles.blockInput}
             value={pairingLink}
             onChangeText={setPairingLink}
             editable={!isBusy}
@@ -298,18 +289,16 @@ export function ConnectionForm({
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
-            multiline
           />
-          <Text style={styles.hint}>{t("connection.pairingLinkHint")}</Text>
-        </>
+        </View>
       );
     }
     if (transport === "opencode-pair") {
       return (
-        <>
-          <Text style={styles.label}>{t("connection.pairLink")}</Text>
+        <View style={styles.fieldBlock}>
+          <Text style={styles.blockLabel}>{t("connection.pairLink")}</Text>
           <TextInput
-            style={styles.input}
+            style={styles.blockInput}
             value={opencodePairLink}
             onChangeText={setOpenCodePairLink}
             editable={!isBusy}
@@ -318,26 +307,22 @@ export function ConnectionForm({
             autoCorrect={false}
             keyboardType="url"
           />
-          <Text style={styles.hint}>{t("connection.pairLinkHint")}</Text>
-        </>
+        </View>
       );
     }
     return (
-      <>
-        <UrlFields
-          value={opencodeUrl}
-          onChange={setOpenCodeUrl}
-          schemes={{ plain: "http", secure: "https" }}
-          defaultPort="4096"
-          username={opencodeUsername}
-          onUsernameChange={setOpenCodeUsername}
-          password={opencodePassword}
-          onPasswordChange={setOpenCodePassword}
-          passwordPlaceholder={t("connection.passwordPlaceholder")}
-          insecureHint={t("connection.insecureOpenCode")}
-        />
-        <Text style={styles.hint}>{t("connection.opencodeHint")}</Text>
-      </>
+      <UrlFields
+        value={opencodeUrl}
+        onChange={setOpenCodeUrl}
+        schemes={{ plain: "http", secure: "https" }}
+        defaultPort="4096"
+        username={opencodeUsername}
+        onUsernameChange={setOpenCodeUsername}
+        password={opencodePassword}
+        onPasswordChange={setOpenCodePassword}
+        passwordPlaceholder={t("connection.passwordPlaceholder")}
+        insecureHint={t("connection.insecureOpenCode")}
+      />
     );
   }
 
@@ -347,73 +332,47 @@ export function ConnectionForm({
   const hasUsableKey = providerKeys.some((provider) =>
     provider.enabled !== false && Boolean(provider.apiKey.trim()));
 
-  const visibleTransports = TRANSPORT_ORDER.filter((transport) =>
+  const backendOptions =
     backend === "opencode"
-      ? transport.startsWith("opencode")
-      : transport.startsWith("paseo"),
-  );
+      ? (["opencode-direct", "opencode-pair"] as const)
+      : (["paseo-direct", "paseo-relay"] as const);
+  const transportHint =
+    transport === "opencode-direct"
+      ? t("connection.opencodeHint")
+      : transport === "opencode-pair"
+        ? t("connection.pairLinkHint")
+          : transport === "paseo-direct"
+            ? t("connection.paseoDirectHint")
+            : t("connection.pairingLinkHint");
 
   return (
     <View style={styles.form}>
-      {/* An existing connection keeps its backend; switching it here would
-          rewrite a saved server, so the tabs only appear while adding one. */}
-      {isEditing ? null : (
-        <View style={styles.tabs}>
-          {(
-            [
-              ["opencode", "OpenCode"],
-              ["paseo", "Paseo"],
-            ] as const
-          ).map(([selected, label]) => {
-            const active = backend === selected;
-            return (
-              <TouchableOpacity
-                key={selected}
-                style={[styles.tab, active && styles.tabActive]}
-                onPress={() => {
-                  if (active) return;
-                  hapticTap("selection");
-                  setBackend(selected);
-                  setExpanded(null);
-                }}
-                disabled={isBusy || isEditing}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      )}
-
       {backend === "local" ? (
-        <View style={[styles.card, styles.cardOpen]}>
-          <View style={[styles.cardHeader, styles.cardHeaderOpen]}>
-            <Text style={styles.cardTitle}>{t("connection.builtIn")}</Text>
-          </View>
-          <View style={styles.cardBody}>
-            <Text style={styles.label}>{t("connection.name")}</Text>
-            {builtInLocal ? (
-              <Text style={styles.nameValue}>Clacko</Text>
-            ) : (
-              <>
-                <View style={styles.nameRow}>
+        <>
+          <View style={styles.section}>
+            <View style={styles.row}>
+              <Text style={styles.rowLabel}>{t("connection.name")}</Text>
+              {builtInLocal ? (
+                <View style={styles.rowValue}>
+                  <Text style={styles.rowValueText}>Clacko</Text>
+                </View>
+              ) : (
+                <>
                   <TextInput
                     ref={nameInput}
-                    style={[styles.input, styles.nameInput, nameError ? styles.inputInvalid : null]}
+                    style={[styles.rowInput, nameError ? styles.rowInputInvalid : null]}
                     value={alias}
                     onChangeText={(text) => {
                       setAlias(text);
                       if (nameError && text.trim()) setNameError(null);
                     }}
                     placeholder={t("connection.namePlaceholder")}
+                    placeholderTextColor={theme.colors.textMuted}
                     autoCapitalize="words"
                     autoCorrect={false}
                   />
                   <Pressable
-                    style={({ pressed }) => [styles.dice, pressed && styles.dicePressed]}
+                    style={({ pressed }) => [styles.diceButton, pressed && styles.diceButtonPressed]}
                     onPress={() => {
                       hapticTap("light");
                       setAlias(
@@ -429,56 +388,59 @@ export function ConnectionForm({
                   >
                     <Icon name="dice" size={18} color={theme.colors.textSecondary} />
                   </Pressable>
-                </View>
-                {nameError ? <Text style={styles.fieldError}>{nameError}</Text> : null}
-              </>
-            )}
+                </>
+              )}
+            </View>
+            {nameError ? <Text style={styles.rowError}>{nameError}</Text> : null}
+          </View>
 
-            <Text style={styles.label}>{t("connection.localKeys")}</Text>
-            {providerKeys.map((provider, index) => (
-              <View key={index} style={styles.providerBlock}>
-                <View style={styles.providerHeader}>
-                  <Text style={styles.providerTitle}>{t("connection.key", { index: index + 1 })}</Text>
-                  <View style={styles.providerHeaderRight}>
-                    <Switch
-                      value={provider.enabled !== false}
-                      onValueChange={(enabled) => {
-                        hapticTap("selection");
-                        const next = [...providerKeys];
-                        next[index] = { ...next[index], enabled };
-                        setLocalProviders(next);
+          {providerKeys.map((provider, index) => (
+            <View key={index} style={styles.keyGroup}>
+              <View style={styles.keyGroupHeader}>
+                <Text style={styles.keyGroupTitle}>{t("connection.key", { index: index + 1 })}</Text>
+                <View style={styles.providerHeaderRight}>
+                  <Switch
+                    value={provider.enabled !== false}
+                    onValueChange={(enabled) => {
+                      hapticTap("selection");
+                      const next = [...providerKeys];
+                      next[index] = { ...next[index], enabled };
+                      setLocalProviders(next);
+                    }}
+                    trackColor={{ true: theme.colors.success, false: theme.colors.border }}
+                    thumbColor={theme.colors.onPrimary}
+                    style={styles.providerSwitch}
+                    accessibilityLabel={t("connection.enableKey", { index: index + 1 })}
+                  />
+                  {providerKeys.length > 1 ? (
+                    <Pressable
+                      onPress={() => {
+                        hapticTap("light");
+                        setLocalProviders(providerKeys.filter((_, i) => i !== index));
                       }}
-                      trackColor={{ true: theme.colors.success, false: theme.colors.border }}
-                      thumbColor={theme.colors.onPrimary}
-                      style={styles.providerSwitch}
-                      accessibilityLabel={t("connection.enableKey", { index: index + 1 })}
-                    />
-                    {providerKeys.length > 1 ? (
-                      <Pressable
-                        onPress={() => {
-                          hapticTap("light");
-                          setLocalProviders(providerKeys.filter((_, i) => i !== index));
-                        }}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t("connection.removeKey", { index: index + 1 })}
-                      >
-                        <Icon name="close" size={16} color={theme.colors.textMuted} />
-                      </Pressable>
-                    ) : null}
-                  </View>
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("connection.removeKey", { index: index + 1 })}
+                    >
+                      <Icon name="close" size={16} color={theme.colors.textMuted} />
+                    </Pressable>
+                  ) : null}
                 </View>
-                <Text style={styles.fieldLabel}>{t("connection.apiPreset")}</Text>
-                <Pressable
-                  style={({ pressed }) => [styles.presetToggle, pressed && styles.presetTogglePressed]}
-                  onPress={() => {
-                    hapticTap("light");
-                    setPresetOpen(presetOpen === index ? null : index);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: presetOpen === index }}
-                >
-                  <Text style={styles.presetToggleText}>
+              </View>
+
+              <View style={styles.section}>
+              <Pressable
+                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                onPress={() => {
+                  hapticTap("light");
+                  setPresetOpen(presetOpen === index ? null : index);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: presetOpen === index }}
+              >
+                <Text style={styles.rowLabel}>{t("connection.apiPreset")}</Text>
+                <View style={styles.rowValue}>
+                  <Text style={styles.rowValueText}>
                     {LOCAL_PROVIDER_PRESETS.find((preset) => preset.id === provider.preset)?.label
                       ?? t("connection.apiPresetCustom")}
                   </Text>
@@ -487,43 +449,49 @@ export function ConnectionForm({
                     size={16}
                     color={theme.colors.textMuted}
                   />
-                </Pressable>
-                {presetOpen === index ? (
-                  <View style={styles.presetList}>
-                    {LOCAL_PROVIDER_PRESETS.map((preset) => {
-                      const active = (provider.preset ?? "custom") === preset.id;
-                      return (
-                        <Pressable
-                          key={preset.id}
-                          style={({ pressed }) => [styles.presetOption, pressed && styles.presetOptionPressed]}
-                          onPress={() => {
-                            hapticTap("selection");
-                            const next = [...providerKeys];
-                            next[index] = {
-                              ...next[index],
-                              preset: preset.id,
-                              // Custom keeps whatever endpoint was typed.
-                              baseUrl: preset.id === "custom" ? next[index].baseUrl ?? "" : preset.baseUrl,
-                              format: preset.format,
-                            };
-                            setLocalProviders(next);
-                            setPresetOpen(null);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                        >
-                          <Text style={[styles.presetOptionText, active && styles.presetOptionTextActive]}>
-                            {preset.label}
-                          </Text>
-                          {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                ) : null}
+                </View>
+              </Pressable>
+              {presetOpen === index ? (
+                <View>
+                  {LOCAL_PROVIDER_PRESETS.map((preset) => {
+                    const active = (provider.preset ?? "custom") === preset.id;
+                    return (
+                      <Pressable
+                        key={preset.id}
+                        style={({ pressed }) => [
+                          styles.subOptionRow,
+                          pressed && styles.rowPressed,
+                        ]}
+                        onPress={() => {
+                          hapticTap("selection");
+                          const next = [...providerKeys];
+                          next[index] = {
+                            ...next[index],
+                            preset: preset.id,
+                            // Custom keeps whatever endpoint was typed.
+                            baseUrl: preset.id === "custom" ? next[index].baseUrl ?? "" : preset.baseUrl,
+                            format: preset.format,
+                          };
+                          setLocalProviders(next);
+                          setPresetOpen(null);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={[styles.subOptionText, active && styles.subOptionTextActive]}>
+                          {preset.label}
+                        </Text>
+                        {active ? <Icon name="check" size={16} color={theme.colors.text} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
 
-                <Text style={styles.fieldLabel}>{t("connection.apiFormat")}</Text>
-                <View style={styles.formatRow}>
+              <View style={styles.separator} />
+              <View style={styles.pillRow}>
+                <Text style={styles.rowLabel}>{t("connection.apiFormat")}</Text>
+                <View style={styles.pillOptions}>
                   {(
                     [
                       ["auto", t("connection.apiFormatAuto")],
@@ -536,9 +504,9 @@ export function ConnectionForm({
                       <Pressable
                         key={value}
                         style={({ pressed }) => [
-                          styles.formatChip,
-                          active && styles.formatChipActive,
-                          pressed && styles.formatChipPressed,
+                          styles.pill,
+                          active && styles.pillActive,
+                          pressed && styles.pillPressed,
                         ]}
                         onPress={() => {
                           hapticTap("selection");
@@ -549,17 +517,21 @@ export function ConnectionForm({
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
                       >
-                        <Text style={[styles.formatChipText, active && styles.formatChipTextActive]}>
+                        <Text style={[styles.pillText, active && styles.pillTextActive]}>
                           {label}
                         </Text>
                       </Pressable>
                     );
                   })}
                 </View>
-                <Text style={styles.hint}>{t("connection.apiFormatHint")}</Text>
+              </View>
+              <Text style={styles.inlineHint}>{t("connection.apiFormatHint")}</Text>
 
+              <View style={styles.separator} />
+              <View style={styles.row}>
+                <Text style={styles.rowLabel}>{t("connection.apiKey")}</Text>
                 <TextInput
-                  style={styles.input}
+                  style={styles.rowInput}
                   value={provider.apiKey}
                   onChangeText={(text) => {
                     const next = [...providerKeys];
@@ -568,12 +540,41 @@ export function ConnectionForm({
                   }}
                   editable={!isBusy}
                   placeholder="sk-..."
+                  placeholderTextColor={theme.colors.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  secureTextEntry
+                  secureTextEntry={!revealedKeys.includes(index)}
                 />
+                <TouchableOpacity
+                  style={styles.revealButton}
+                  onPress={() => {
+                    hapticTap("light");
+                    setRevealedKeys((current) =>
+                      current.includes(index)
+                        ? current.filter((entry) => entry !== index)
+                        : [...current, index],
+                    );
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    revealedKeys.includes(index)
+                      ? t("connection.hidePassword")
+                      : t("connection.showPassword")
+                  }
+                >
+                  <Icon
+                    name={revealedKeys.includes(index) ? "eye-off" : "eye"}
+                    size={17}
+                    color={theme.colors.textMuted}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.separator} />
+              <View style={styles.row}>
+                <Text style={styles.rowLabel}>{t("connection.baseUrl")}</Text>
                 <TextInput
-                  style={[styles.input, styles.providerBaseUrl]}
+                  style={styles.rowInput}
                   value={provider.baseUrl ?? ""}
                   onChangeText={(text) => {
                     const next = [...providerKeys];
@@ -581,149 +582,217 @@ export function ConnectionForm({
                     setLocalProviders(next);
                   }}
                   editable={!isBusy}
-                  placeholder={t("connection.baseUrlPlaceholder")}
+                  placeholder="https://api.openai.com/v1"
+                  placeholderTextColor={theme.colors.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="url"
                 />
               </View>
-            ))}
-            <Pressable
-              style={({ pressed }) => [styles.addKey, pressed && styles.addKeyPressed]}
-              onPress={() => {
-                hapticTap("light");
-                setLocalProviders([...providerKeys, { apiKey: "", baseUrl: "" }]);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={t("connection.addAnotherKey")}
-            >
-              <Icon name="plus" size={14} color={theme.colors.textSecondary} />
-              <Text style={styles.addKeyText}>{t("connection.addAnotherKey")}</Text>
-            </Pressable>
-            <Text style={styles.hint}>
+              </View>
+            </View>
+          ))}
+
+          <Pressable
+            style={({ pressed }) => [styles.addKey, pressed && styles.addKeyPressed]}
+            onPress={() => {
+              hapticTap("light");
+              setLocalProviders([...providerKeys, { apiKey: "", baseUrl: "" }]);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t("connection.addAnotherKey")}
+          >
+            <Icon name="plus" size={14} color={theme.colors.primary} />
+            <Text style={styles.addKeyText}>{t("connection.addAnotherKey")}</Text>
+          </Pressable>
+
+          <View style={styles.guideCard}>
+            <Text style={styles.guideTitle}>{t("connection.howTo")}</Text>
+            <Text style={styles.guideText}>
               {hasUsableKey ? t("connection.localKeysHint") : t("connection.localKeysEmptyHint")}
             </Text>
+          </View>
 
-            {SHOW_SEARCH_KEY ? (
-              <>
-                <Text style={styles.label}>{t("connection.searchKey")}</Text>
+          {SHOW_SEARCH_KEY ? (
+            <View style={styles.section}>
+              <View style={styles.row}>
+                <Text style={styles.rowLabel}>{t("connection.searchKey")}</Text>
                 <TextInput
-                  style={styles.input}
+                  style={styles.rowInput}
                   value={localSearchApiKey}
                   onChangeText={setLocalSearchApiKey}
                   editable={!isBusy}
                   placeholder="tvly-..."
+                  placeholderTextColor={theme.colors.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   secureTextEntry
                 />
-                <Text style={styles.hint}>{t("connection.searchKeyHint")}</Text>
-              </>
-            ) : null}
-
-            <TouchableOpacity
-              style={[styles.button, isBusy && styles.buttonDisabled]}
-              onPress={() => {
-                hapticTap("medium");
-                void handleConnect();
-              }}
-              disabled={isBusy}
-              activeOpacity={0.85}
-            >
-              {isBusy ? (
-                <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
-              ) : (
-                <Text style={styles.buttonText}>
-                  {isEditing ? t("connection.saveChanges") : addingConnection ? t("connection.addConnection") : t("connection.connect")}
-                </Text>
-              )}
-            </TouchableOpacity>
-            {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
-          </View>
-        </View>
-      ) : visibleTransports.map((transport) => {
-        const open = expanded === transport;
-        return (
-          <View key={transport} style={[styles.card, open && styles.cardOpen]}>
-            <TouchableOpacity
-              style={[styles.cardHeader, open && styles.cardHeaderOpen]}
-              onPress={() => {
-                hapticTap("selection");
-                setExpanded(open ? null : transport);
-              }}
-              disabled={isBusy}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: open }}
-            >
-              <Text style={styles.cardTitle}>{t(TRANSPORT_TITLE_KEYS[transport])}</Text>
-              <Icon
-                name={open ? "chevron-up" : "chevron-down"}
-                size={16}
-                color={theme.colors.textMuted}
-              />
-            </TouchableOpacity>
-
-            {open ? (
-              <View style={styles.cardBody}>
-                <Text style={styles.label}>{t("connection.name")}</Text>
-                <View style={styles.nameRow}>
-                  <TextInput
-                    ref={nameInput}
-                    style={[styles.input, styles.nameInput, nameError ? styles.inputInvalid : null]}
-                    value={alias}
-                    onChangeText={(text) => {
-                      setAlias(text);
-                      if (nameError && text.trim()) setNameError(null);
-                    }}
-                    placeholder={t("connection.namePlaceholder")}
-                    autoCapitalize="words"
-                    autoCorrect={false}
-                  />
-                  <Pressable
-                    style={({ pressed }) => [styles.dice, pressed && styles.dicePressed]}
-                    onPress={() => {
-                      hapticTap("light");
-                      setAlias(
-                        randomAlias(
-                          alias,
-                          savedConnections.map((entry) => entry.alias ?? ""),
-                        ),
-                      );
-                      setNameError(null);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t("connection.namePlaceholder")}
-                  >
-                    <Icon name="dice" size={18} color={theme.colors.textSecondary} />
-                  </Pressable>
-                </View>
-                {nameError ? <Text style={styles.fieldError}>{nameError}</Text> : null}
-
-                {renderFields(transport)}
-                <TouchableOpacity
-                  style={[styles.button, isBusy && styles.buttonDisabled]}
-                  onPress={() => {
-                    hapticTap("medium");
-                    void handleConnect();
-                  }}
-                  disabled={isBusy}
-                  activeOpacity={0.85}
-                >
-                  {isBusy ? (
-                    <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
-                  ) : (
-                    <Text style={styles.buttonText}>
-                      {isEditing ? t("connection.saveChanges") : addingConnection ? t("connection.addConnection") : t("connection.connect")}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-                {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
               </View>
-            ) : null}
+              <Text style={styles.inlineHint}>{t("connection.searchKeyHint")}</Text>
+            </View>
+          ) : null}
+
+          {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
+          <TouchableOpacity
+            style={[styles.button, isBusy && styles.buttonDisabled]}
+            onPress={() => {
+              hapticTap("medium");
+              void handleConnect();
+            }}
+            disabled={isBusy}
+            activeOpacity={0.85}
+          >
+            {isBusy ? (
+              <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
+            ) : (
+              <Text style={styles.buttonText}>
+                {isEditing ? t("connection.saveChanges") : addingConnection ? t("connection.addConnection") : t("connection.connect")}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </>
+      ) : (
+        <>
+          {/* The name identifies the connection in lists, so it sits first and
+              is independent of which backend or transport is picked below. */}
+          <View style={styles.section}>
+            <View style={styles.row}>
+              <Text style={styles.rowLabel}>{t("connection.name")}</Text>
+              <TextInput
+                ref={nameInput}
+                style={[styles.rowInput, nameError ? styles.rowInputInvalid : null]}
+                value={alias}
+                onChangeText={(text) => {
+                  setAlias(text);
+                  if (nameError && text.trim()) setNameError(null);
+                }}
+                placeholder={t("connection.namePlaceholder")}
+                placeholderTextColor={theme.colors.textMuted}
+                autoCapitalize="words"
+                autoCorrect={false}
+              />
+              <Pressable
+                style={({ pressed }) => [styles.diceButton, pressed && styles.diceButtonPressed]}
+                onPress={() => {
+                  hapticTap("light");
+                  setAlias(
+                    randomAlias(
+                      alias,
+                      savedConnections.map((entry) => entry.alias ?? ""),
+                    ),
+                  );
+                  setNameError(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={t("connection.namePlaceholder")}
+              >
+                <Icon name="dice" size={18} color={theme.colors.textSecondary} />
+              </Pressable>
+            </View>
+            {nameError ? <Text style={styles.rowError}>{nameError}</Text> : null}
           </View>
-        );
-      })}
+
+          {/* An existing connection keeps its backend; the choices only
+              appear while adding one. */}
+          {isEditing ? null : (
+            <View style={styles.section}>
+              <View style={styles.pillRow}>
+                <Text style={styles.rowLabel}>{t("connection.backend")}</Text>
+                <View style={styles.pillOptions}>
+                  {(["opencode", "paseo"] as const).map((value) => {
+                    const active = backend === value;
+                    const label = value === "opencode" ? "OpenCode" : "Paseo";
+                    return (
+                      <Pressable
+                        key={value}
+                        style={({ pressed }) => [
+                          styles.pill,
+                          active && styles.pillActive,
+                          pressed && styles.pillPressed,
+                        ]}
+                        onPress={() => {
+                          if (active) return;
+                          hapticTap("selection");
+                          setBackend(value);
+                          setTransport(value === "opencode" ? "opencode-direct" : "paseo-direct");
+                        }}
+                        disabled={isBusy}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.separator} />
+              <View style={styles.pillRow}>
+                <Text style={styles.rowLabel}>{t("connection.transport")}</Text>
+                <View style={styles.pillOptions}>
+                  {backendOptions.map((value) => {
+                    const active = transport === value;
+                    const label = t(TRANSPORT_TITLE_KEYS[value]);
+                    return (
+                      <Pressable
+                        key={value}
+                        style={({ pressed }) => [
+                          styles.pill,
+                          active && styles.pillActive,
+                          pressed && styles.pillPressed,
+                        ]}
+                        onPress={() => {
+                          if (active) return;
+                          hapticTap("selection");
+                          setTransport(value);
+                        }}
+                        disabled={isBusy}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          )}
+
+          {transportHint ? (
+            <View style={styles.guideCard}>
+              <Text style={styles.guideTitle}>{t("connection.howTo")}</Text>
+              <Text style={styles.guideText}>{transportHint}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.section}>{renderFields(transport)}</View>
+
+          {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
+          <TouchableOpacity
+            style={[styles.button, isBusy && styles.buttonDisabled]}
+            onPress={() => {
+              hapticTap("medium");
+              void handleConnect();
+            }}
+            disabled={isBusy}
+            activeOpacity={0.85}
+          >
+            {isBusy ? (
+              <RingSpinner size={16} color={theme.colors.onPrimary} trackColor={theme.colors.onPrimaryTrack} />
+            ) : (
+              <Text style={styles.buttonText}>
+                {isEditing ? t("connection.saveChanges") : addingConnection ? t("connection.addConnection") : t("connection.connect")}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </>
+      )}
 
       {canDisconnect ? (
         <TouchableOpacity
@@ -744,7 +813,178 @@ export function ConnectionForm({
 
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   form: {
+    gap: THEME.spacing.md,
+  },
+  // A flat table section: rows share one white card and are divided by hairlines,
+  // with no per-field box nested inside it.
+  section: {
+    backgroundColor: theme.colors.chatAssistantBubble,
+    borderRadius: THEME.radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    overflow: "hidden",
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 50,
+    paddingHorizontal: THEME.spacing.md,
     gap: THEME.spacing.sm,
+  },
+  rowPressed: {
+    backgroundColor: theme.colors.surface,
+  },
+  rowLabel: {
+    fontSize: 15,
+    color: theme.colors.text,
+  },
+  keyGroup: {
+    gap: 8,
+  },
+  // Section header above the card, like a grouped settings form: no fill is
+  // needed because its position outside the white card separates it clearly.
+  // Indented to match the card's row text so the header and card read as one
+  // group instead of floating at the card's outer edge.
+  keyGroupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 30,
+    paddingHorizontal: THEME.spacing.md,
+  },
+  keyGroupTitle: {
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.04,
+    textTransform: "uppercase",
+    color: theme.colors.textSecondary,
+  },
+  rowValue: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 4,
+  },
+  rowValueText: {
+    fontSize: 15,
+    color: theme.colors.textSecondary,
+  },
+  revealButton: {
+    width: 28,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pillRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 50,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 8,
+    gap: THEME.spacing.sm,
+  },
+  pillOptions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  pill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundSecondary,
+  },
+  pillActive: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primary,
+  },
+  pillPressed: {
+    opacity: 0.75,
+  },
+  pillText: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: theme.colors.textSecondary,
+  },
+  pillTextActive: {
+    color: theme.colors.onPrimary,
+    fontWeight: "600",
+  },
+  rowInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 12,
+    paddingHorizontal: 0,
+    fontSize: 15,
+    color: theme.colors.text,
+    textAlign: "right",
+  },
+  rowInputInvalid: {
+    color: theme.colors.error,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: THEME.spacing.md,
+    backgroundColor: theme.colors.borderSoft,
+  },
+  diceButton: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 8,
+  },
+  diceButtonPressed: {
+    backgroundColor: theme.colors.surface,
+  },
+  rowError: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingBottom: 10,
+    marginTop: -4,
+    fontSize: 12,
+    lineHeight: 17,
+    color: theme.colors.error,
+  },
+  fieldBlock: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingTop: 12,
+    paddingBottom: 4,
+    gap: 4,
+  },
+  blockLabel: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
+  },
+  blockInput: {
+    paddingVertical: 8,
+    paddingHorizontal: 0,
+    fontSize: 15,
+    color: theme.colors.text,
+  },
+  guideCard: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 12,
+    gap: 3,
+    borderRadius: THEME.radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: "transparent",
+  },
+  guideTitle: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: theme.colors.textSecondary,
+  },
+  guideText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: theme.colors.textMuted,
   },
   tabs: {
     flexDirection: "row",
@@ -775,12 +1015,40 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.text,
   },
   card: {
-    backgroundColor: theme.colors.background,
+    backgroundColor: theme.colors.chatAssistantBubble,
+    borderRadius: THEME.radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    overflow: "hidden",
+  },
+  selectRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 12,
     borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
-    overflow: "hidden",
+    backgroundColor: theme.colors.background,
   },
+  selectRowPressed: {
+    opacity: 0.7,
+  },
+  selectLabel: {
+    fontSize: 15,
+    color: theme.colors.text,
+  },
+  selectValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  selectValue: {
+    fontSize: 15,
+    color: theme.colors.textSecondary,
+  },
+
   cardOpen: {
     borderColor: theme.colors.border,
   },
@@ -880,7 +1148,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.error,
   },
   button: {
-    height: 46,
+    height: 48,
     backgroundColor: theme.colors.primary,
     borderRadius: THEME.radii.lg,
     alignItems: "center",
@@ -910,8 +1178,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   // The iOS switch is 51pt wide; shrink it so the key title keeps the row.
   providerSwitch: {
-    transform: [{ scale: 0.72 }],
-    marginHorizontal: -6,
+    transform: [{ scale: 0.78 }],
+    marginHorizontal: -5,
   },
   fieldLabel: {
     fontSize: 12,
@@ -991,16 +1259,43 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   providerBaseUrl: {
     fontSize: 13,
   },
+  subOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 44,
+    paddingHorizontal: THEME.spacing.md,
+    paddingLeft: THEME.spacing.lg + THEME.spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.borderSoft,
+  },
+  subOptionText: {
+    fontSize: 15,
+    color: theme.colors.textSecondary,
+  },
+  subOptionTextActive: {
+    color: theme.colors.text,
+    fontWeight: "600",
+  },
+  inlineHint: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingBottom: 10,
+    marginTop: -6,
+    fontSize: 12,
+    lineHeight: 17,
+    color: theme.colors.textMuted,
+  },
   addKey: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 12,
+    borderRadius: THEME.radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.background,
+    borderStyle: "dashed",
+    borderColor: theme.colors.primary,
+    backgroundColor: "transparent",
   },
   addKeyPressed: {
     opacity: 0.7,
@@ -1008,7 +1303,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   addKeyText: {
     fontSize: 13,
     fontWeight: "500",
-    color: theme.colors.textSecondary,
+    color: theme.colors.primary,
   },
   demoFooter: {
     marginTop: 28,

@@ -25,6 +25,7 @@ import { PressableRow, hapticTap } from "../components/PressableRow";
 import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
+import { ConnectionBanner, type ConnectionBannerStatus } from "../components/ConnectionBanner";
 import MaskedView from "@react-native-masked-view/masked-view";
 import { THEME } from "../styles/theme";
 import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appearance";
@@ -171,6 +172,7 @@ export function WorkspacePane({
   const theme = useTheme();
   const { t } = useI18n();
   const opening = useWriterOpeningStore((state) => state.opening);
+  const openingConnectionId = useWriterOpeningStore((state) => state.target?.connectionId ?? null);
   const openingError = useWriterOpeningStore((state) => state.error);
   const agentId = useSessionStore((state) => state.agentId);
   const { entries, loading } = useBackendCatalog({ enabled: Boolean(agentId || openingError) });
@@ -230,6 +232,13 @@ export function WorkspacePane({
     const sameConnection = source.connectionId === activeConnectionId;
     if (operationInFlight.current || opening || isSwitchingConnection) return;
     dismissKeyboard();
+    // A workspace row is hidden while its connection is reconnecting, but a
+    // stale tap can still land during the frame the list folds. Starting an open
+    // here would wait on connectSaved and leave the screen looking frozen.
+    if (source.connectionStatus === "connecting") {
+      showToast(t("workspace.connectingWait"));
+      return;
+    }
     if (sameConnection && ws.cwds.includes(activeCwd)) {
       // Re-selecting the current workspace is a no-op for navigation, but on a
       // drawer layout it should still dismiss the sidebar.
@@ -470,6 +479,7 @@ export function WorkspacePane({
               <Pressable
                 onPress={(event) => {
                   event.stopPropagation?.();
+                  hapticTap("selection");
                   toggleBackendWorkspacePin(contextKey, { id: ws.id, label: ws.label, cwd: ws.cwd });
                 }}
                 hitSlop={8}
@@ -552,22 +562,25 @@ export function WorkspacePane({
         const recents = getBackendPreferences(contextKey ?? null).recentWorkspaces;
         const pinnedWorkspaces = workspaces.filter((ws) =>
           Boolean(recents.find((entry) => normalizeWorkspaceCwd(entry.cwd) === ws.cwd)?.pinnedAt));
-        const live = connections.find((connection) => connection.id === source.connectionId);
-        const connected = live?.connectionState.status === "connected";
-        const connecting = live?.connectionState.status === "connecting";
-        // No live connection means the server is saved but offline: disconnected
-        // by the user earlier, or not awake yet. The row stays so it can be
-        // reconnected from here.
-        const offline = !live;
+        const connected = source.connectionStatus === "connected";
+        const offline = source.connectionStatus === "offline";
+        const errored = source.connectionStatus === "error";
         const addDisabled = Boolean(busyKey) || opening || isSwitchingConnection || !connected;
-        // Only three states are worth naming: connected, still trying, and
-        // failed. A plain disconnect reads as "Connecting" because the app will
-        // keep retrying.
-        const errored =
-          live?.connectionState.status === "disposed" ||
-          (live?.connectionState.status === "disconnected" &&
-            Boolean(live.connectionState.reason));
-        const statusLabel = connected ? "Connected" : offline ? "Offline" : errored ? "Error" : "Connecting";
+        // The catalog row already carries the connection's live state (it is
+        // rebuilt on every connection change, including the activation window).
+        // This overlay only covers the remembered-session restore, which is not
+        // a connection transition.
+        const foregroundBusy = opening && openingConnectionId === source.connectionId;
+        const bannerStatus: ConnectionBannerStatus = foregroundBusy
+          ? errored
+            ? "error"
+            : "connecting"
+          : source.connectionStatus;
+        // While the connection is still coming up the list is folded away: the
+        // banner carries the state, and its workspace rows cannot be tapped into
+        // an open that waits on connectSaved.
+        const hideWorkspaces = bannerStatus === "connecting";
+        const showChildren = !collapsed && !hideWorkspaces;
         const saved = savedConnections.find((entry) => entry.id === source.connectionId);
         const builtInSource = saved ? isBuiltInLocalConnection(saved) : false;
         // The built-in connection has no server address worth showing, so the
@@ -590,9 +603,14 @@ export function WorkspacePane({
             ? (endpointHost === "harness" ? "" : endpointHost)
             : source.endpoint
         ));
+        // Static connection context for the group's subtitle. The live state
+        // (dot, connecting/offline/error, actions) lives in the banner below.
+        const connectionSubtitle = backendHost
+          ? `${backendDisplayName} · ${backendHost}`
+          : backendDisplayName;
         const alias = saved && isBuiltInLocalConnection(saved)
           ? "Clacko"
-          : saved?.alias?.trim() || (saved ? t("workspace.connection") : "");
+          : saved?.alias?.trim() || "";
         // Without a usable key the built-in connection cannot start a chat, so
         // the "new workspace" button becomes the way to set one up.
         const builtInNeedsKey = builtInSource && !(saved?.localProviders ?? []).some(
@@ -602,14 +620,12 @@ export function WorkspacePane({
           ? Boolean(busyKey) || opening || isSwitchingConnection
           : addDisabled;
 
-        // One card per group, deepest cause first: a failed action, then a
-        // broken connection, then a failed workspace listing.
+        // The connection's own state lives in the banner above; this card only
+        // reports a failed action or a failed workspace listing.
         const connectionReason =
-          live?.connectionState.status === "disconnected"
-            ? live.connectionState.reason ?? "The connection closed. Reconnect to continue."
-            : live?.connectionState.status === "disposed"
-              ? "The connection closed. Reconnect to continue."
-              : undefined;
+          bannerStatus === "error"
+            ? source.connectionMessage ?? t("workspace.connectionClosed")
+            : undefined;
         const groupCard = (() => {
           const card =
             error?.connectionId === source.connectionId
@@ -621,22 +637,16 @@ export function WorkspacePane({
                     void useWriterOpeningStore.getState().retry();
                   },
                 }
-              : connectionReason
+              : source.workspacesError
                 ? {
-                    message: connectionReason,
-                    actionLabel: t("workspace.reconnect"),
-                    onAction: () => void openConnection(source),
+                    message: source.workspacesError,
+                    actionLabel: t("common.retry"),
+                    onAction: () =>
+                      void useBackendCatalogStore
+                        .getState()
+                        .refresh(source.connectionId, { workspaces: true }),
                   }
-                : source.workspacesError
-                  ? {
-                      message: source.workspacesError,
-                      actionLabel: t("common.retry"),
-                      onAction: () =>
-                        void useBackendCatalogStore
-                          .getState()
-                          .refresh(source.connectionId, { workspaces: true }),
-                    }
-                  : null;
+                : null;
           if (!card) return null;
           return (
             <View style={styles.groupError}>
@@ -657,16 +667,20 @@ export function WorkspacePane({
 
         return (
           <View key={source.connectionId} style={styles.sourceBlock}>
-            {/* The connection is the parent of its workspaces: one header, with
-                its state, and the workspaces nested underneath. */}
+            {/* A connection is three parts: the name, a static subtitle with the
+                backend and address, then a banner that only appears when the
+                live state is abnormal. The workspaces sit underneath. */}
             <View style={styles.sourceRow}>
               <PressableRow
                 style={styles.sourceHeader}
-                onPress={() =>
-                  offline
-                    ? void openConnection(source)
-                    : preferences.toggleWorkspaceSource(source.connectionId)
-                }
+                onPress={() => {
+                  if (hideWorkspaces) return;
+                  if (offline) {
+                    void openConnection(source);
+                    return;
+                  }
+                  preferences.toggleWorkspaceSource(source.connectionId);
+                }}
                 haptic="light"
                 // A gentle press-in instead of a tint: the row dips very
                 // slightly, then settles when the list collapses or expands.
@@ -676,84 +690,78 @@ export function WorkspacePane({
                 accessibilityLabel={
                   offline
                     ? t("workspace.connectTo", { name: source.label })
-                    : collapsed
-                      ? t("workspace.expand", { name: source.label })
-                      : t("workspace.collapse", { name: source.label })
+                    : hideWorkspaces
+                      ? t("workspace.connecting")
+                      : collapsed
+                        ? t("workspace.expand", { name: source.label })
+                        : t("workspace.collapse", { name: source.label })
                 }
-                accessibilityState={offline ? undefined : { expanded: !collapsed }}
+                accessibilityState={
+                  offline || hideWorkspaces ? undefined : { expanded: !collapsed }
+                }
               >
                 <View style={styles.sourceHeaderInner}>
-                <View style={styles.sourceHeaderText}>
-                  {alias ? (
+                  <View style={styles.sourceHeaderText}>
                     <Text style={styles.sourceLabel} numberOfLines={1}>
-                      {alias}
+                      {alias || backendDisplayName}
                     </Text>
-                  ) : null}
-                  <View style={styles.sourceMeta}>
-                    <View
-                      style={[
-                        styles.sourceDot,
-                        offline
-                          ? styles.sourceDotOff
-                          : connected
-                            ? styles.sourceDotOn
-                            : errored
-                              ? styles.sourceDotError
-                              : styles.sourceDotPending,
-                      ]}
-                    />
                     <Text style={styles.sourceEndpoint} numberOfLines={1}>
-                      {backendHost ? `${backendDisplayName} · ${backendHost}` : backendDisplayName}
+                      {connectionSubtitle}
                     </Text>
-                    {connected ? null : (
-                      <Text style={styles.sourceState}>
-                        {offline
-                          ? t("workspace.offline")
-                          : errored
-                            ? t("workspace.error")
-                            : t("workspace.connecting")}
-                      </Text>
-                    )}
                   </View>
                 </View>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.sourceAdd,
-                    headerActionDisabled && styles.addRowDisabled,
-                    pressed && styles.sourceAddPressed,
-                  ]}
-                  onPress={(event) => {
-                    event.stopPropagation?.();
-                    if (headerActionDisabled) return;
-                    hapticTap("light");
-                    if (builtInNeedsKey) {
-                      onEditConnection?.(source.connectionId);
-                      return;
-                    }
-                    openNewWorkspace(source);
-                  }}
-                  disabled={headerActionDisabled}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    builtInNeedsKey
-                      ? t("workspace.editConnection")
-                      : t("workspace.addWorkspaceTo", { name: source.label })
-                  }
-                >
-                  <Icon
-                    name={builtInNeedsKey ? "plus" : "folder-open"}
-                    size={18}
-                    strokeWidth={1.35}
-                    color={headerActionDisabled ? theme.colors.textMuted : theme.colors.textSecondary}
-                  />
-                </Pressable>
-                </View>
               </PressableRow>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.sourceAdd,
+                  headerActionDisabled && styles.addRowDisabled,
+                  pressed && styles.sourceAddPressed,
+                ]}
+                onPress={(event) => {
+                  event.stopPropagation?.();
+                  if (headerActionDisabled) return;
+                  hapticTap("light");
+                  if (builtInNeedsKey) {
+                    onEditConnection?.(source.connectionId);
+                    return;
+                  }
+                  openNewWorkspace(source);
+                }}
+                disabled={headerActionDisabled}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  builtInNeedsKey
+                    ? t("workspace.editConnection")
+                    : t("workspace.addWorkspaceTo", { name: source.label })
+                }
+              >
+                <Icon
+                  name={builtInNeedsKey ? "plus" : "folder-open"}
+                  size={18}
+                  strokeWidth={1.35}
+                  color={headerActionDisabled ? theme.colors.textMuted : theme.colors.textSecondary}
+                />
+              </Pressable>
             </View>
 
-            {(!collapsed || pinnedWorkspaces.length > 0) ? <View style={styles.sourceDivider} /> : null}
+            {bannerStatus === "connected" ? null : (
+              <ConnectionBanner
+                status={bannerStatus}
+                message={connectionReason}
+                actionLabel={
+                  bannerStatus === "offline" || bannerStatus === "error"
+                    ? t("workspace.reconnect")
+                    : null
+                }
+                onAction={() => void openConnection(source)}
+              />
+            )}
+
+            {showChildren || (!hideWorkspaces && pinnedWorkspaces.length > 0) ? (
+              <View style={styles.sourceDivider} />
+            ) : null}
             {groupCard}
-            {!collapsed ? (
+            {showChildren ? (
               <View style={styles.sourceChildren}>
                 {!source.workspacesLoaded ? (
                   <View style={styles.groupLoading}>
@@ -769,14 +777,14 @@ export function WorkspacePane({
               </View>
             ) : (
               <>
-                {pinnedWorkspaces.length > 0 ? (
+                {!hideWorkspaces && pinnedWorkspaces.length > 0 ? (
                   // A collapsed group keeps its pinned workspaces in reach: the
                   // collapse hides the rest of the list, not what was starred.
                   <View style={styles.sourceChildren}>
                     {pinnedWorkspaces.map((ws) => renderRow(source, contextKey, ws))}
                   </View>
                 ) : null}
-                {!offline && workspaces.length > pinnedWorkspaces.length ? (
+                {!hideWorkspaces && !offline && workspaces.length > pinnedWorkspaces.length ? (
                   // A collapsed group ends in a chevron so the fold reads as
                   // "there is more here" instead of "this group is empty".
                   <GroupExpandRow
@@ -998,9 +1006,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   pinButtonPressed: {
     opacity: 0.6,
   },
-  // A white button rather than another list row: this is the one action on the
-  // screen, and the border + shadow make it read as something to press.
-  // A quiet action on the group's top edge: no box, so it sits beside the
+  // A quiet action on the connection title row: no box, so it sits beside the
   // workspace rows instead of competing with them.
   sourceAdd: {
     // Same trailing edge as the pin stars below, so the column lines up:
@@ -1057,26 +1063,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     letterSpacing: 0.2,
     color: theme.colors.text,
   },
-  sourceMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginTop: 1,
-  },
-  sourceState: {
-    fontSize: 11,
-    color: theme.colors.textMuted,
-  },
-  sourceDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  sourceDotOn: { backgroundColor: theme.colors.success },
-  sourceDotPending: { backgroundColor: theme.colors.warning },
-  sourceDotError: { backgroundColor: theme.colors.error },
-  sourceDotOff: { backgroundColor: theme.colors.textMuted },
-  // A rule between the group's title and its workspaces, inset from both edges.
+  // A rule between the group's banner and its workspaces, inset from both edges.
   sourceDivider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: theme.colors.border,

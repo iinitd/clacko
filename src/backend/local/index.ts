@@ -431,6 +431,19 @@ function usageFrom(total: {
   };
 }
 
+/**
+ * Local turns report their own usage; the session row needs the running total so
+ * the catalog and the local token ledger see a cumulative figure.
+ */
+function addUsage(current: BackendUsage | undefined, next: BackendUsage): BackendUsage {
+  return {
+    inputTokens: (current?.inputTokens ?? 0) + (next.inputTokens ?? 0),
+    outputTokens: (current?.outputTokens ?? 0) + (next.outputTokens ?? 0),
+    cachedTokens: (current?.cachedTokens ?? 0) + (next.cachedTokens ?? 0),
+    reasoningTokens: (current?.reasoningTokens ?? 0) + (next.reasoningTokens ?? 0),
+  };
+}
+
 /** Rebuild a readable transcript from the model history when entries were truncated. */
 function entriesFromMessages(messages: ModelMessage[]): BackendTimelineEntry[] {
   const entries: BackendTimelineEntry[] = [];
@@ -1265,7 +1278,11 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           case "finish": {
             finishReason = part.finishReason;
             const usage = usageFrom(part.totalUsage);
-            if (usage) emitEvent(session, { type: "usage", usage });
+            if (usage) {
+              const cumulative = addUsage(session.agent.usage, usage);
+              session.agent.usage = cumulative;
+              emitEvent(session, { type: "usage", usage: cumulative });
+            }
             break;
           }
           default:

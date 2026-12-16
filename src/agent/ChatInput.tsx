@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { Alert, View, Text, TouchableOpacity, StyleSheet, TextInput } from "react-native";
 import { useSessionStore } from "../stores/session-store";
-import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
+import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
 import {
   ComposerField,
@@ -42,7 +42,7 @@ export const ChatInput = memo(function ChatInput({
   const placeholder = useComposerPlaceholder();
   const composerName = useComposerName();
   const backendKind = useConnectionStore((state) => state.client?.kind);
-  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const connectionStatus = useActiveConnectionStatus();
   const localApiReady = useLocalApiReady();
   const hasLiveTranscript = useSessionStore((state) => state.tail.length > 0 || state.head.length > 0);
   const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
@@ -235,7 +235,8 @@ export const ChatInput = memo(function ChatInput({
         editable={canCompose}
         images={pending.images}
         onRemoveImage={pending.remove}
-        onPickImage={canAttach ? pending.pick : undefined}
+        onPickImage={pending.pick}
+        attachDisabled={!canAttach}
         pickingImage={pending.picking}
         onStop={handleCancel}
         stopVisible={isStreaming}

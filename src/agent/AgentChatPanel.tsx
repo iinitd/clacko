@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -18,7 +18,7 @@ import {
   useSessionStore,
 } from "../stores/session-store";
 import { useEditorStore } from "../stores/editor-store";
-import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
+import { selectActiveConnectionState, useActiveConnectionState, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import {
   catalogItemKey,
   useBackendCatalog,
@@ -49,6 +49,7 @@ import { Icon } from "../components/Icon";
 import { HalfSheet } from "../components/HalfSheet";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { showToast } from "../components/Toast";
+import { ConnectionBanner, type ConnectionBannerStatus } from "../components/ConnectionBanner";
 import { THEME } from "../styles/theme";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 import type { BackendAgentEntry } from "../backend";
@@ -230,7 +231,7 @@ const DisplayRowItem = memo(function DisplayRowItem({
   return <ChatMessageItem item={row.item} onRetry={onRetry} />;
 });
 
-function AgentTranscript() {
+function AgentTranscript({ active = true }: { active?: boolean }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
@@ -278,9 +279,24 @@ function AgentTranscript() {
   // Inverted list: offset 0 is the newest edge. Follow new content only while
   // the reader is already there; scrolling up must not be yanked back down.
   const atNewestRef = useRef(true);
+  // Scroll geometry, used by the status-bar tap to page up one screen.
+  const offsetRef = useRef(0);
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  // Hidden scroll view that owns `scrollsToTop` so the system's status-bar tap
+  // triggers our one-page scroll instead of the list jumping to offset 0.
+  const statusTapRef = useRef<ScrollView>(null);
+  const statusTapArmedRef = useRef(false);
+  const statusTapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Inverted list: a positive offset means the reader has scrolled away from
   // the newest message, which is when the jump-back button appears.
   const [showJump, setShowJump] = useState(false);
+  useLayoutEffect(() => {
+    atNewestRef.current = true;
+    offsetRef.current = 0;
+    contentHeightRef.current = 0;
+    setShowJump(false);
+  }, [liveAgentId, activeConnectionId]);
   // Kept mounted through the close so it can fade, rather than disappear at once.
   const [jumpMounted, setJumpMounted] = useState(false);
   const jumpOpacity = useRef(new Animated.Value(0)).current;
@@ -322,8 +338,18 @@ function AgentTranscript() {
     });
   }, [jumpMounted, jumpOpacity, jumpScale, showJump]);
   const handleScroll = useCallback(
-    (event: { nativeEvent: { contentOffset: { y: number } } }) => {
-      const offset = event.nativeEvent.contentOffset.y;
+    (event: {
+      nativeEvent: {
+        contentOffset: { y: number };
+        contentSize: { height: number };
+        layoutMeasurement: { height: number };
+      };
+    }) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const offset = contentOffset.y;
+      offsetRef.current = offset;
+      viewportHeightRef.current = layoutMeasurement.height;
+      contentHeightRef.current = contentSize.height;
       atNewestRef.current = offset <= 28;
       setShowJump((current) => {
         const next = offset > 72;
@@ -332,7 +358,32 @@ function AgentTranscript() {
     },
     [],
   );
-  const handleContentSizeChange = useCallback(() => {
+  const resetStatusTapCatcher = useCallback((delay = 120) => {
+    if (statusTapResetTimerRef.current) {
+      clearTimeout(statusTapResetTimerRef.current);
+    }
+    statusTapArmedRef.current = false;
+    statusTapRef.current?.scrollTo({ y: 1, animated: false });
+    statusTapResetTimerRef.current = setTimeout(() => {
+      statusTapArmedRef.current = true;
+    }, delay);
+  }, []);
+  const handleStatusBarTap = useCallback(() => {
+    if (!statusTapArmedRef.current) return;
+    const pageHeight = viewportHeightRef.current;
+    if (pageHeight <= 0) return;
+    const maxOffset = Math.max(0, contentHeightRef.current - pageHeight);
+    // Inverted list: increasing the offset moves toward older messages. Move a
+    // little more than one viewport so the scroll reads as a full page-up.
+    const target = Math.min(maxOffset, offsetRef.current + pageHeight * 1.35);
+    offsetRef.current = target;
+    // Leave enough room for the cancelled native animation not to fire a
+    // duplicate before the next tap can arm the catcher again.
+    resetStatusTapCatcher(300);
+    listRef.current?.scrollToOffset({ offset: target, animated: true });
+  }, [resetStatusTapCatcher]);
+  const handleContentSizeChange = useCallback((_width: number, height: number) => {
+    contentHeightRef.current = height;
     if (atNewestRef.current) {
       listRef.current?.scrollToOffset({ offset: 0, animated: false });
     }
@@ -387,6 +438,27 @@ function AgentTranscript() {
 
   return (
     <View style={styles.transcriptWrap}>
+    {/* A transparent scroll view behind the list owns the iOS status-bar
+        gesture. The chat list itself disables scrollsToTop, so tapping the
+        status bar scrolls one page up instead of jumping to the first
+        message. Only mounted while the chat page is the visible page. */}
+    {active ? (
+      <ScrollView
+        ref={statusTapRef}
+        style={styles.statusTapCatcher}
+        scrollsToTop
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onLayout={() => resetStatusTapCatcher()}
+        onScroll={(event) => {
+          if (event.nativeEvent.contentOffset.y < 0.99) handleStatusBarTap();
+        }}
+        onScrollToTop={handleStatusBarTap}
+        onContentSizeChange={() => resetStatusTapCatcher()}
+      >
+        <View style={styles.statusTapCatcherContent} />
+      </ScrollView>
+    ) : null}
     <FlatList
       ref={listRef}
       style={styles.messageList}
@@ -395,6 +467,7 @@ function AgentTranscript() {
       renderItem={renderItem}
       extraData={isStreaming}
       onScroll={handleScroll}
+      scrollsToTop={false}
       scrollEventThrottle={16}
       onContentSizeChange={handleContentSizeChange}
       onEndReached={() => {
@@ -469,15 +542,20 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
   const request = useSessionStore((state) => state.pendingPermission);
   const respond = useSessionStore((state) => state.respondToPermission);
   const [answer, setAnswer] = useState("");
+  // A question's options are easy to hit by accident, so a tap only selects one
+  // and the explicit confirm sends it. Permission prompts stay one tap.
+  const [selectedAction, setSelectedAction] = useState<number | null>(null);
   useEffect(() => {
     setAnswer("");
+    setSelectedAction(null);
   }, [request?.id]);
   if (!request) return null;
 
+  const isQuestion = request.kind === "question";
   const title =
     request.title ||
     request.name ||
-    (request.kind === "question" ? t("chat.questionTitle") : t("chat.permissionTitle"));
+    (isQuestion ? t("chat.questionTitle") : t("chat.permissionTitle"));
   const actions = request.actions?.length
     ? request.actions
     : [{ id: "", label: t("chat.permissionDeny"), behavior: "deny" as const }];
@@ -495,7 +573,11 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
           <TextInput
             style={styles.permissionInput}
             value={answer}
-            onChangeText={setAnswer}
+            onChangeText={(text) => {
+              setAnswer(text);
+              // Typing is the reader's current answer; drop an option pick.
+              if (isQuestion && text) setSelectedAction(null);
+            }}
             placeholder={t("chat.permissionAnswerPlaceholder")}
             keyboardType={request.input.kind === "number" ? "numbers-and-punctuation" : "default"}
             autoCapitalize="none"
@@ -504,39 +586,58 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
             onSubmitEditing={() => {
               const value = answer.trim();
               if (!value) return;
+              hapticTap("selection");
               void respond(null, value);
             }}
           />
-          <TouchableOpacity
-            style={[styles.permissionAction, !answer.trim() && styles.permissionActionDisabled]}
-            activeOpacity={0.7}
-            disabled={!answer.trim()}
-            accessibilityRole="button"
-            onPress={() => {
-              hapticTap("selection");
-              void respond(null, answer.trim());
-            }}
-          >
-            <Text style={styles.permissionActionText}>{t("chat.send")}</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
-      <View style={styles.permissionActions}>
-        {actions.map((action) => {
-          const deny = action.behavior === "deny";
-          return (
+          {!isQuestion ? (
             <TouchableOpacity
-              key={action.id || "deny"}
-              style={[styles.permissionAction, deny && styles.permissionActionDeny]}
+              style={[styles.permissionAction, !answer.trim() && styles.permissionActionDisabled]}
               activeOpacity={0.7}
+              disabled={!answer.trim()}
               accessibilityRole="button"
               onPress={() => {
                 hapticTap("selection");
+                void respond(null, answer.trim());
+              }}
+            >
+              <Text style={styles.permissionActionText}>{t("chat.send")}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+      <View style={styles.permissionActions}>
+        {actions.map((action, index) => {
+          const deny = action.behavior === "deny";
+          const selected = isQuestion && selectedAction === index;
+          return (
+            <TouchableOpacity
+              key={action.id || "deny"}
+              style={[
+                styles.permissionAction,
+                deny && styles.permissionActionDeny,
+                selected && styles.permissionActionSelected,
+              ]}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityState={isQuestion ? { selected } : undefined}
+              onPress={() => {
+                hapticTap("selection");
+                if (isQuestion) {
+                  setSelectedAction(index);
+                  // Picking an option replaces whatever was typed.
+                  setAnswer("");
+                  return;
+                }
                 void respond(action.id || null);
               }}
             >
               <Text
-                style={[styles.permissionActionText, deny && styles.permissionActionTextDeny]}
+                style={[
+                  styles.permissionActionText,
+                  deny && styles.permissionActionTextDeny,
+                  selected && styles.permissionActionTextSelected,
+                ]}
                 numberOfLines={1}
               >
                 {action.label || (deny ? t("chat.permissionDeny") : t("chat.permissionAllow"))}
@@ -544,6 +645,39 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
             </TouchableOpacity>
           );
         })}
+        {isQuestion ? (
+          (() => {
+            const typed = answer.trim();
+            const ready = Boolean(typed) || selectedAction !== null;
+            return (
+              <TouchableOpacity
+                style={[
+                  styles.permissionAction,
+                  styles.permissionConfirm,
+                  !ready && styles.permissionActionDisabled,
+                ]}
+                activeOpacity={0.7}
+                disabled={!ready}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !ready }}
+                onPress={() => {
+                  if (!ready) return;
+                  hapticTap("selection");
+                  if (typed) {
+                    void respond(null, typed);
+                    return;
+                  }
+                  if (selectedAction === null) return;
+                  void respond(actions[selectedAction]?.id || null);
+                }}
+              >
+                <Text style={[styles.permissionActionText, styles.permissionConfirmText]}>
+                  {t("chat.questionConfirm")}
+                </Text>
+              </TouchableOpacity>
+            );
+          })()
+        ) : null}
       </View>
     </View>
   );
@@ -602,10 +736,13 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   showInput = true,
   avoidKeyboard = true,
   showHeader = true,
+  active = true,
   onRequestClose,
   onSwitcherOpenChange,
   switcherControl,
 }: {
+  /** Whether this panel is the visible page (mobile pager keeps both mounted). */
+  active?: boolean;
   // On mobile the chat input is hoisted into the shared floating dock, so the
   // panel renders just the header + message list. Desktop keeps its own input.
   showInput?: boolean;
@@ -633,6 +770,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // the workspace icon uses to separate the dot from whatever it covers.
   const dotRing = useTheme().palette.statusDotRing;
   const opening = useWriterOpeningStore((state) => state.opening);
+  const openingConnectionId = useWriterOpeningStore((state) => state.target?.connectionId ?? null);
   const agentId = useSessionStore((state) => state.agentId);
   const hasLiveTranscript = useSessionStore(
     (state) => state.tail.length > 0 || state.head.length > 0,
@@ -670,7 +808,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
 
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
-  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const connectingConnectionIds = useConnectionStore((state) => state.connectingConnectionIds);
+  const connectionState = useActiveConnectionState();
+  const savedConnections = useConnectionStore((state) => state.savedConnections);
   const cachedTranscript = useCachedTranscript(activeConnectionId, agentId);
   const showingCachedTranscript =
     !hasLiveTranscript &&
@@ -863,7 +1003,6 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       return [{
         key: source.connectionId,
         source,
-        status: connection.connectionState.status,
         data: source.sessions
           .filter(({ agent }) => !agent.archivedAt &&
             normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(cwd))
@@ -872,6 +1011,52 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }),
     [entries, connections, activeConnectionId, cwd],
   );
+
+  // The session sheet names the connection it belongs to. The same banner the
+  // workspace sidebar uses carries that name, its address, and the connection's
+  // state, so a reconnect reads identically in both lists.
+  const activeSource = entries.find((entry) => entry.connectionId === activeConnectionId) ?? null;
+  const activeLive = connections.find((entry) => entry.id === activeConnectionId) ?? null;
+  const activeSaved = savedConnections.find((entry) => entry.id === activeConnectionId) ?? null;
+  const connectionErrored =
+    connectionState.status === "disposed" ||
+    (connectionState.status === "disconnected" && Boolean(connectionState.reason));
+  const foregroundBusy =
+    activeConnectionId != null &&
+    (connectingConnectionIds.includes(activeConnectionId) ||
+      (opening && openingConnectionId === activeConnectionId));
+  const connectionBannerStatus: ConnectionBannerStatus =
+    !activeConnectionId
+      ? "offline"
+      : foregroundBusy && !connectionErrored
+        ? "connecting"
+        : connectionState.status === "connected"
+          ? "connected"
+          : !activeLive
+            ? "offline"
+            : connectionErrored
+              ? "error"
+              : "connecting";
+  const rawConnectionLabel =
+    activeSource?.label ?? activeLive?.label ?? activeSaved?.label ?? "";
+  const [rawConnectionName, ...rawConnectionRest] = rawConnectionLabel.split(" · ");
+  const connectionEndpointHost = (activeSource?.endpoint ?? activeLive?.endpoint ?? "")
+    .replace(/^local:\/\//, "")
+    .split("/")[0];
+  const connectionBannerLabel =
+    activeSaved?.alias?.trim() || rawConnectionName || t("workspace.connection");
+  const connectionBannerDetail =
+    rawConnectionRest.join(" · ") ||
+    (connectionEndpointHost && connectionEndpointHost !== "harness"
+      ? connectionEndpointHost
+      : null);
+  const connectionBannerMessage =
+    activeSource?.sessionsError ??
+    (connectionState.status === "disconnected" ? connectionState.reason ?? null : null);
+  const showConnectionBanner =
+    Boolean(activeConnectionId) &&
+    (connectionBannerStatus !== "connected" || Boolean(connectionBannerMessage));
+
   const reasoningMeta = useMemo(
     () =>
       providerModels
@@ -947,7 +1132,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     const connection = useConnectionStore.getState();
     if (connection.isSwitchingConnection || connection.activeConnectionId !== activeConnectionId ||
       connection.client !== client) return;
-    if (connection.connectionState.status !== "connected") {
+    if (selectActiveConnectionState(connection).status !== "connected") {
       setNewSessionError("This backend is reconnecting. Try again in a moment.");
       return;
     }
@@ -988,6 +1173,23 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }
   }
 
+
+  function reconnectActiveConnection() {
+    if (!activeConnectionId) return;
+    void useConnectionStore
+      .getState()
+      .connectSaved(activeConnectionId)
+      .catch((error) => {
+        showToast(error instanceof Error ? error.message : t("connection.couldNotConnect"));
+      });
+  }
+
+  function retryActiveSessions() {
+    if (!activeConnectionId) return;
+    void useBackendCatalogStore
+      .getState()
+      .refresh(activeConnectionId, { workspaces: false });
+  }
 
   const Wrapper = avoidKeyboard ? KeyboardAvoidingView : View;
   const wrapperProps = avoidKeyboard
@@ -1143,6 +1345,28 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <Text style={styles.sessionPillText}>{t("chat.newSession")}</Text>
             </PressableRow>
           </View>
+          {showConnectionBanner ? (
+            <View style={styles.sessionBanner}>
+              <ConnectionBanner
+                label={connectionBannerLabel}
+                detail={connectionBannerDetail}
+                status={connectionBannerStatus}
+                message={connectionBannerMessage}
+                actionLabel={
+                  connectionBannerStatus === "offline" || connectionBannerStatus === "error"
+                    ? t("workspace.reconnect")
+                    : connectionBannerStatus === "connected" && connectionBannerMessage
+                      ? t("common.retry")
+                      : null
+                }
+                onAction={
+                  connectionBannerStatus === "connected"
+                    ? retryActiveSessions
+                    : reconnectActiveConnection
+                }
+              />
+            </View>
+          ) : null}
           {switcherError ? <Text style={styles.switcherError}>{switcherError}</Text> : null}
           <ScrollView
             style={styles.switcherList}
@@ -1164,23 +1388,14 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             ) : null}
             {sessionSources.map((section) => (
               <View key={section.key}>
-                {section.status !== "connected" ||
-                section.source.sessionsError ||
-                !section.source.sessionsLoaded ||
-                section.data.length === 0 ? (
+                {!section.source.sessionsError &&
+                (!section.source.sessionsLoaded || section.data.length === 0) ? (
                   <View style={styles.switcherSource}>
-                    {section.status !== "connected" ? (
-                      <Text style={styles.switcherSourceStatus}>
-                        {section.status === "connecting" ? t("common.reconnecting") : t("common.offline")}
-                      </Text>
-                    ) : null}
-                    {section.source.sessionsError ? (
-                      <Text style={styles.switcherError}>{section.source.sessionsError}</Text>
-                    ) : !section.source.sessionsLoaded ? (
+                    {!section.source.sessionsLoaded ? (
                       <Text style={styles.switcherLoadingText}>{t("chat.loadingSessions")}</Text>
-                    ) : section.data.length === 0 ? (
+                    ) : (
                       <Text style={styles.switcherEmpty}>{t("chat.noSessions")}</Text>
-                    ) : null}
+                    )}
                   </View>
                 ) : null}
                 {section.data.map((item) => {
@@ -1434,7 +1649,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         <LocalSetupFallback />
       ) : (
         <>
-          <AgentTranscript />
+          <AgentTranscript active={active} />
           <PendingPermissionCard />
         </>
       )}
@@ -1521,6 +1736,22 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   permissionActionTextDeny: {
     color: theme.colors.textSecondary,
+  },
+  permissionActionSelected: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primary,
+  },
+  permissionActionTextSelected: {
+    color: theme.colors.onPrimary,
+    fontWeight: "600",
+  },
+  permissionConfirm: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primary,
+  },
+  permissionConfirmText: {
+    color: theme.colors.onPrimary,
+    fontWeight: "600",
   },
   header: {
     zIndex: 21,
@@ -1615,6 +1846,13 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingVertical: THEME.spacing.sm,
     backgroundColor: theme.colors.surface,
   },
+  // The connection banner sits between the toolbar and the list, the same way
+  // the workspace sidebar puts its banner above the workspace rows.
+  sessionBanner: {
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.sm,
+  },
   sessionPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -1700,10 +1938,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.xs,
     paddingTop: THEME.spacing.md,
     paddingBottom: THEME.spacing.xs,
-  },
-  switcherSourceStatus: {
-    fontSize: 13,
-    color: theme.colors.textMuted,
   },
   switcherError: {
     fontSize: 14,
@@ -1973,6 +2207,16 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   transcriptWrap: {
     flex: 1,
     minHeight: 0,
+  },
+  statusTapCatcher: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  statusTapCatcherContent: {
+    height: 4000,
   },
   messageList: {
     flex: 1,

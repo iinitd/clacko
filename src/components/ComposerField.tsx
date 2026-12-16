@@ -13,14 +13,14 @@ import * as ImagePicker from "expo-image-picker";
 import { File } from "expo-file-system";
 import { Icon } from "./Icon";
 import { ImageViewer } from "./ImageViewer";
-import { hapticTap } from "./PressableRow";
+import { hapticClack, hapticTap } from "./PressableRow";
 import { PressableRow } from "./PressableRow";
 import {
   COMPACT_COMPOSER_ICON_SIZE,
   useCompactComposerStyles,
 } from "./compact-composer-styles";
 import type { BackendAttachment } from "../backend";
-import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
+import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
@@ -54,7 +54,7 @@ export function useComposerName(): string {
 export function useComposerStatusHint(): string | null {
   const { t } = useI18n();
   const displayName = useComposerName();
-  const status = useConnectionStore((state) => state.connectionState.status);
+  const status = useActiveConnectionStatus();
   const apiReady = useLocalApiReady();
   if (!apiReady) return t("chat.needModelKey");
   if (status === "connecting" || status === "idle") {
@@ -67,7 +67,7 @@ export function useComposerStatusHint(): string | null {
 export function useComposerPlaceholder(): string {
   const { t } = useI18n();
   const displayName = useComposerName();
-  const status = useConnectionStore((state) => state.connectionState.status);
+  const status = useActiveConnectionStatus();
   // "idle" is the state before the first attempt and after a disconnect; the
   // app keeps retrying, so it reads as connecting rather than as a dead link.
   if (status === "connecting" || status === "idle") {
@@ -151,6 +151,8 @@ interface ComposerFieldProps {
   images: PendingImage[];
   onRemoveImage: (id: string) => void;
   onPickImage?: () => void;
+  /** Keeps the attach button visible but unusable, e.g. while the session connects. */
+  attachDisabled?: boolean;
   pickingImage?: boolean;
   onKeyPress?: (event: {
     nativeEvent: { key?: string; shiftKey?: boolean; isComposing?: boolean; keyCode?: number };
@@ -178,6 +180,7 @@ export function ComposerField({
   images,
   onRemoveImage,
   onPickImage,
+  attachDisabled = false,
   pickingImage = false,
   onKeyPress,
   secondaryAction,
@@ -193,7 +196,10 @@ export function ComposerField({
   // The field grows with the text up to three lines, then scrolls inside the
   // same box. Below the threshold the composer stays a pill; past it, the pill
   // becomes a rounded rectangle so the text has a straight edge to live against.
-  const minInputHeight = variant === "embedded" ? 40 : 36;
+  // The single-line floor is the text box itself (line height + padding), so
+  // the first line sits on the pill's centre line like the attach and send
+  // icons. A taller floor leaves the top-aligned multiline text above them.
+  const minInputHeight = variant === "embedded" ? 40 : 22 + 8;
   const maxInputHeight = variant === "embedded" ? 84 : 82;
   const verticalPadding = variant === "embedded" ? 18 : 8;
   const horizontalPadding = variant === "embedded" ? 8 : 14;
@@ -270,12 +276,15 @@ export function ComposerField({
         >
           {onPickImage ? (
             <TouchableOpacity
-              style={styles.attachButton}
+              style={[
+                styles.attachButton,
+                (pickingImage || !editable || attachDisabled) && styles.attachButtonDisabled,
+              ]}
               onPress={() => {
                 hapticTap("light");
                 onPickImage?.();
               }}
-              disabled={pickingImage || !editable}
+              disabled={pickingImage || !editable || attachDisabled}
               hitSlop={8}
               accessibilityLabel={t("composer.attachImage")}
             >
@@ -288,6 +297,11 @@ export function ComposerField({
                 ? [compactStyles.input, styles.inputWeb]
                 : styles.input,
               { height: inputHeight, maxHeight: maxInputHeight },
+              // Single line: shrink the box to the line itself and let the
+              // pill's `alignItems: center` place it, the same way the attach
+              // icon and send button are placed. Padding inside a taller box
+              // left the text sitting off their centre line.
+              variant === "embedded" && !expanded && styles.embeddedSingleLine,
             ]}
             onLayout={(event) => {
               const width = Math.ceil(event.nativeEvent.layout.width);
@@ -315,9 +329,12 @@ export function ComposerField({
                 variant === "embedded" ? compactStyles.sendDisabled : styles.sendDisabled
               ),
             ]}
-            onPress={onSend}
+            onPress={() => {
+              hapticClack();
+              onSend();
+            }}
             disabled={disabled}
-            haptic="medium"
+            haptic="none"
             scale={0.92}
           >
             <View style={variant === "embedded" ? compactStyles.sendInner : styles.sendInner}>
@@ -413,6 +430,15 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     height: 28,
     alignItems: "center",
     justifyContent: "center",
+  },
+  attachButtonDisabled: {
+    opacity: 0.35,
+  },
+  embeddedSingleLine: {
+    height: 22,
+    minHeight: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
   },
   send: {
     width: 32,

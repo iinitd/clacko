@@ -3,7 +3,7 @@ import { FlatList, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { PressableRow } from "../components/PressableRow";
 import { RingSpinner } from "../components/RingSpinner";
-import { useConnectionStore } from "../stores/connection-store";
+import { useActiveConnectionStatus, useConnectionStore } from "../stores/connection-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
@@ -70,7 +70,7 @@ export function DirectoryColumn({
   const setView = usePreferencesStore((state) => state.setSidebarView);
   const isGrid = storedView === "grid";
   const client = useConnectionStore((state) => state.client);
-  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const connectionStatus = useActiveConnectionStatus();
   const [entries, setEntries] = useState<Entry[]>(() => cachedEntries ? sortEntries(cachedEntries) : []);
   const [localRefresh, setLocalRefresh] = useState(0);
   const [loading, setLoading] = useState(false);

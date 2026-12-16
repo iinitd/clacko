@@ -20,15 +20,130 @@ import type { PreviewRendererProps } from "../plugins";
 import { isWeb } from "../constants/platform";
 import { ContentActivityBanner } from "./ContentActivityBanner";
 import { useSessionStore } from "../stores/session-store";
+import { useEditorStore } from "../stores/editor-store";
+import { useFilesStore } from "../stores/files-store";
+import { useActiveConnectionStatus, useConnectionStore } from "../stores/connection-store";
+import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { PressableRow } from "../components/PressableRow";
+import { RingSpinner } from "../components/RingSpinner";
 import { Icon } from "../components/Icon";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
-type Props = ComponentProps<typeof EditorView>;
+type Props = ComponentProps<typeof EditorView> & {
+  /** Opens the workspace picker; omitted where the host always shows it. */
+  onRequestWorkspaces?: () => void;
+};
 
 const DEFAULT_PLUGIN_ID = "markdown";
+
+/**
+ * A document page must never be an unexplained blank canvas. When the editor
+ * store has been reset (switching workspace or connection) and no document or
+ * fallback has landed yet, say what is happening and give the one action that
+ * moves forward: retry a failed open, pick a workspace, or open the file list.
+ */
+const DocumentBlankFallback = memo(function DocumentBlankFallback({
+  onRequestFiles,
+  onRequestWorkspaces,
+}: {
+  onRequestFiles?: () => void;
+  onRequestWorkspaces?: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
+  const connectionStatus = useActiveConnectionStatus();
+  const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const cwd = useSessionStore((state) => state.cwd);
+  const filesCwd = useFilesStore((state) => state.cwd);
+  const filesLoading = useFilesStore((state) => state.rootLoading);
+  const opening = useWriterOpeningStore((state) => state.opening);
+  const openingError = useWriterOpeningStore((state) => state.error);
+  const openingTarget = useWriterOpeningStore((state) => state.target);
+
+  const errorForActive =
+    openingError &&
+    (!openingTarget?.connectionId || openingTarget.connectionId === activeConnectionId)
+      ? openingError
+      : null;
+  // A connected backend with no session yet is the frame before the writer
+  // starts opening its workspace. Treat it as loading, otherwise the empty
+  // workspace call to action flashes and is immediately replaced by the
+  // open-a-file fallback.
+  const waitingForWorkspace =
+    connectionStatus === "connected" && !cwd && !filesCwd && !errorForActive;
+  const busy =
+    opening ||
+    isSwitchingConnection ||
+    connectionStatus === "connecting" ||
+    connectionStatus === "idle" ||
+    (Boolean(cwd) && filesLoading) ||
+    waitingForWorkspace;
+
+  if (busy) {
+    return (
+      <View style={styles.blankFallback}>
+        <RingSpinner size={16} tone="muted" />
+        <Text style={styles.blankHint}>{t("content.openingWorkspace")}</Text>
+      </View>
+    );
+  }
+
+  if (errorForActive) {
+    return (
+      <View style={styles.blankFallback}>
+        <Text style={styles.blankTitle}>{t("content.openFailed")}</Text>
+        <Text style={styles.blankError}>{errorForActive}</Text>
+        <View style={styles.blankActions}>
+          <PressableRow
+            style={styles.blankAction}
+            haptic="light"
+            scale={false}
+            onPress={() => void useWriterOpeningStore.getState().retry()}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.retry")}
+          >
+            <Text style={styles.blankActionText}>{t("common.retry")}</Text>
+          </PressableRow>
+          {onRequestWorkspaces ? (
+            <PressableRow
+              style={styles.blankAction}
+              haptic="light"
+              scale={false}
+              onPress={onRequestWorkspaces}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.openWorkspaces")}
+            >
+              <Text style={styles.blankActionText}>{t("chat.openWorkspaces")}</Text>
+            </PressableRow>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  // Every settled state shows the same page: the empty-workspace variant that
+  // used to sit here flashed a different button before this one appeared.
+  return (
+    <View style={styles.blankFallback}>
+      <Text style={styles.blankHint}>{t("content.emptyHint")}</Text>
+      {onRequestFiles ? (
+        <PressableRow
+          style={styles.blankAction}
+          haptic="light"
+          scale={false}
+          onPress={onRequestFiles}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.openFiles")}
+        >
+          <Text style={styles.blankActionText}>{t("chat.openFiles")}</Text>
+        </PressableRow>
+      ) : null}
+    </View>
+  );
+});
 
 export const ContentPreview = memo(function ContentPreview(
   props: Props & { hideHeader?: boolean },
@@ -38,8 +153,17 @@ export const ContentPreview = memo(function ContentPreview(
   const { t } = useI18n();
   const activePluginId = useContentStore((state) => state.active.pluginId);
   const isStreaming = useSessionStore((state) => state.isStreaming);
+  const content = useEditorStore((state) => state.content);
+  const documentPath = useEditorStore((state) => state.documentPath);
   const plugin = getPlugin(activePluginId) ?? getPlugin(DEFAULT_PLUGIN_ID);
   const Renderer = (plugin?.kind === "preview" ? plugin.Renderer : EditorView) as React.ComponentType<PreviewRendererProps>;
+  // A document renderer that was reset to empty with no file open would mount
+  // an empty WebView, which reads as a broken blank page. Show the fallback
+  // instead; a real empty file has a documentPath and still renders normally.
+  const showBlankFallback =
+    plugin?.id === "markdown" || plugin?.id === "lark-working-copy"
+      ? !documentPath && content.trim().length === 0
+      : false;
   // Root-scope previews (the web preview) own a header with the page title and
   // the long-image actions; showing this generic bar too would duplicate it.
   // The web build keeps the generic bar because its renderer has no header.
@@ -96,12 +220,19 @@ export const ContentPreview = memo(function ContentPreview(
       <ContentActivityBanner onPress={props.onRequestAgent} />
 
       <View style={styles.renderer}>
-        <Renderer
-          onRequestFiles={props.onRequestFiles}
-          onRequestAgent={props.onRequestAgent}
-          hideInlineCommentBar={props.hideInlineCommentBar}
-          active={props.active}
-        />
+        {showBlankFallback ? (
+          <DocumentBlankFallback
+            onRequestFiles={props.onRequestFiles}
+            onRequestWorkspaces={props.onRequestWorkspaces}
+          />
+        ) : (
+          <Renderer
+            onRequestFiles={props.onRequestFiles}
+            onRequestAgent={props.onRequestAgent}
+            hideInlineCommentBar={props.hideInlineCommentBar}
+            active={props.active}
+          />
+        )}
       </View>
     </View>
   );
@@ -172,5 +303,51 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flex: 1,
     minHeight: 0,
     minWidth: 0,
+  },
+  blankFallback: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: 24,
+    paddingBottom: 48,
+  },
+  blankTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: theme.colors.text,
+    textAlign: "center",
+  },
+  blankHint: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: theme.colors.textMuted,
+    textAlign: "center",
+  },
+  blankError: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: theme.colors.textMuted,
+    textAlign: "center",
+  },
+  blankActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+  blankAction: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderMuted,
+    backgroundColor: "transparent",
+  },
+  blankActionText: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: theme.colors.textMuted,
   },
 });

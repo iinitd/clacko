@@ -9,8 +9,7 @@ import {
   usePendingImages,
 } from "../components/ComposerField";
 import { useEditorStore } from "../stores/editor-store";
-import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
-import { useSessionStore } from "../stores/session-store";
+import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import type { BackendAttachment } from "../backend";
 import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
@@ -69,7 +68,7 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
   const pending = usePendingImages();
   const composerName = useComposerName();
   const basePlaceholder = useComposerPlaceholder();
-  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const connectionStatus = useActiveConnectionStatus();
   const localApiReady = useLocalApiReady();
   // The document bar reports the same states as the chat composer: no model key,
   // offline, connecting. Typing into a field that cannot send reads as a bug.
@@ -78,10 +77,9 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
     ? basePlaceholder
     : t("chat.notConfigured", { name: composerName });
   const backendKind = useConnectionStore((state) => state.client?.kind);
-  const isStreaming = useSessionStore((state) => state.isStreaming);
   // Both backends accept images now: OpenCode natively, the local harness as
-  // model content parts.
-  const canAttach = (backendKind === "opencode" || backendKind === "local") && !isStreaming;
+  // model content parts. A run in flight queues the comment like a chat message.
+  const canAttach = (backendKind === "opencode" || backendKind === "local");
   const hasSelection = !!selectionText && selectionText.trim().length > 0;
   const hasImageRef = !!imageRef;
   // Either kind of reference (text, asset, or an attached image) lets an empty
@@ -188,7 +186,8 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
         sendDisabled={sendDisabled || !canCompose}
         images={pending.images}
         onRemoveImage={pending.remove}
-        onPickImage={canAttach ? pending.pick : undefined}
+        onPickImage={pending.pick}
+        attachDisabled={!canAttach}
         pickingImage={pending.picking}
         secondaryAction={
           secondaryAction

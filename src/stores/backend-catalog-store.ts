@@ -2,8 +2,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect } from "react";
 import { create } from "zustand";
 import type { BackendAgentEntry, BackendWorkspaceEntry, WriterBackend } from "../backend";
-import { useConnectionStore, type BackendConnection } from "./connection-store";
+import {
+  useConnectionStore,
+  type BackendConnection,
+  type ConnectionListStatus,
+} from "./connection-store";
 import { useAgentActivityStore } from "./agent-activity-store";
+import { useTokenLedgerStore } from "./token-ledger-store";
 import { startVisibilityAwarePoller } from "../utils/visibility-poller";
 
 /** Discovery belongs to its source connection; backend IDs remain unchanged. */
@@ -11,6 +16,9 @@ export interface BackendCatalogEntry {
   connectionId: string;
   label: string;
   endpoint: string;
+  /** Runtime-only view of the connection, rebuilt on every sync; never cached. */
+  connectionStatus: ConnectionListStatus;
+  connectionMessage: string | null;
   workspaces: BackendWorkspaceEntry[];
   sessions: BackendAgentEntry[];
   workspacesLoaded: boolean;
@@ -36,11 +44,29 @@ let cacheTimer: ReturnType<typeof setTimeout> | null = null;
 function cacheableEntries(entries: BackendCatalogEntry[]): BackendCatalogEntry[] {
   return entries.map((entry) => ({
     ...entry,
+    // Connection status is runtime-only: a cached copy would describe the last
+    // launch, not this one.
+    connectionStatus: "offline" as const,
+    connectionMessage: null,
     workspacesError: null,
     sessionsError: null,
     workspacesLoaded: true,
     sessionsLoaded: true,
   }));
+}
+
+function connectionListStatus(live: BackendConnection | undefined): ConnectionListStatus {
+  if (!live) return "offline";
+  const state = live.connectionState;
+  if (state.status === "connected") return "connected";
+  if (state.status === "disposed" || (state.status === "disconnected" && state.reason)) return "error";
+  return "connecting";
+}
+
+function connectionListMessage(live: BackendConnection | undefined): string | null {
+  return live?.connectionState.status === "disconnected"
+    ? live.connectionState.reason ?? null
+    : null;
 }
 
 async function saveCatalogCache(): Promise<void> {
@@ -96,6 +122,23 @@ function isValidCachedEntry(value: unknown): value is BackendCatalogEntry {
     Array.isArray(entry.sessions);
 }
 
+/**
+ * Feed session usage into the local ledger. Catalog fetches all pages, so this
+ * sees each session's newest cumulative totals; the ledger keeps the maximum and
+ * survives the session leaving the catalog through archive or deletion.
+ */
+function observeSessionUsage(connectionId: string, sessions: BackendAgentEntry[]): void {
+  if (sessions.length === 0) return;
+  const ledger = useTokenLedgerStore.getState().observeSession;
+  for (const { agent } of sessions) {
+    ledger(connectionId, agent.id, agent.usage);
+  }
+}
+
+function observeSessionUsageForCache(entries: BackendCatalogEntry[]): void {
+  for (const entry of entries) observeSessionUsage(entry.connectionId, entry.sessions);
+}
+
 async function loadCatalogCache(): Promise<void> {
   try {
     const raw = await AsyncStorage.getItem(CACHE_KEY);
@@ -106,12 +149,15 @@ async function loadCatalogCache(): Promise<void> {
       .filter(isValidCachedEntry)
       .map((entry) => ({
         ...entry,
+        connectionStatus: "offline" as const,
+        connectionMessage: null,
         workspacesError: null,
         sessionsError: null,
         workspacesLoaded: true,
         sessionsLoaded: true,
       }));
     if (cached.length === 0) return;
+    observeSessionUsageForCache(cached);
     useBackendCatalogStore.setState((state) => ({
       entries: mergeCachedEntries(state.entries, cached),
     }));
@@ -136,6 +182,8 @@ function mergeCachedEntries(
       ...previous,
       label: entry.label || previous.label,
       endpoint: entry.endpoint || previous.endpoint,
+      connectionStatus: entry.connectionStatus,
+      connectionMessage: entry.connectionMessage,
       workspacesError: null,
       sessionsError: null,
     };
@@ -144,9 +192,15 @@ function mergeCachedEntries(
   return merged;
 }
 
-function emptyEntry(connection: BackendConnection): BackendCatalogEntry {
+function emptyEntry(
+  connection: BackendConnection,
+  status: ConnectionListStatus,
+  message: string | null,
+): BackendCatalogEntry {
   return { connectionId: connection.id, label: connection.label,
     endpoint: connection.mode === "relay" ? "Relay" : connection.endpoint,
+    connectionStatus: status,
+    connectionMessage: message,
     workspaces: [], sessions: [], workspacesLoaded: false, sessionsLoaded: false,
     workspacesError: null, sessionsError: null };
 }
@@ -161,6 +215,7 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
   entries: [], loading: false,
   syncConnections: () => {
     const connections = useConnectionStore.getState().connections;
+    const connectingIds = new Set(useConnectionStore.getState().connectingConnectionIds);
     const oldEntries = get().entries;
     const ids = new Set(connections.map((connection) => connection.id));
     for (const id of clients.keys()) if (!ids.has(id)) clients.delete(id);
@@ -169,8 +224,15 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
       // workspaces stay visible while this client is still connecting.
       const entry = oldEntries.find((row) => row.connectionId === connection.id);
       clients.set(connection.id, connection.client);
-      if (!entry) return emptyEntry(connection);
-      return entry.label === connection.label ? entry : { ...entry, label: connection.label };
+      const status: ConnectionListStatus = connectingIds.has(connection.id)
+        ? "connecting"
+        : connectionListStatus(connection);
+      const message = connectionListMessage(connection);
+      if (!entry) return emptyEntry(connection, status, message);
+      if (entry.label === connection.label &&
+          entry.connectionStatus === status &&
+          entry.connectionMessage === message) return entry;
+      return { ...entry, label: connection.label, connectionStatus: status, connectionMessage: message };
     });
     // Saved servers that are not live right now (disconnected, or still waking
     // up) keep a row too. The workspace list is where a server is opened, so it
@@ -180,19 +242,30 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
     for (const saved of savedConnections) {
       if (ids.has(saved.id)) continue;
       const previous = oldEntries.find((row) => row.connectionId === saved.id);
-      entries.push(previous
-        ? (previous.label === saved.label ? previous : { ...previous, label: saved.label })
-        : {
-            connectionId: saved.id,
-            label: saved.label,
-            endpoint: saved.mode === "relay" ? "Relay" : saved.endpoint,
-            workspaces: [],
-            sessions: [],
-            workspacesLoaded: true,
-            sessionsLoaded: true,
-            workspacesError: null,
-            sessionsError: null,
-          });
+      const status: ConnectionListStatus = connectingIds.has(saved.id) ? "connecting" : "offline";
+      if (previous) {
+        entries.push(
+          previous.label === saved.label &&
+          previous.connectionStatus === status &&
+          previous.connectionMessage === null
+            ? previous
+            : { ...previous, label: saved.label, connectionStatus: status, connectionMessage: null },
+        );
+      } else {
+        entries.push({
+          connectionId: saved.id,
+          label: saved.label,
+          endpoint: saved.mode === "relay" ? "Relay" : saved.endpoint,
+          connectionStatus: status,
+          connectionMessage: null,
+          workspaces: [],
+          sessions: [],
+          workspacesLoaded: true,
+          sessionsLoaded: true,
+          workspacesError: null,
+          sessionsError: null,
+        });
+      }
     }
     // Groups follow the saved-connection order, not whichever client finished
     // connecting first. The live array can complete in any order at launch.
@@ -244,6 +317,7 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
               if (cursor && seenCursors.has(cursor)) throw new Error("Session pagination did not advance");
               if (cursor) seenCursors.add(cursor);
             } while (cursor);
+            observeSessionUsage(connection.id, sessions);
             // The poll usually re-reads an unchanged list. Replacing the array
             // would re-render every session list for nothing, so compare first.
             const unchanged = Boolean(currentEntry?.sessionsLoaded) &&
@@ -279,14 +353,15 @@ export function useBackendCatalog({ enabled = true }: { enabled?: boolean } = {}
   const loading = useBackendCatalogStore((state) => state.loading);
   useEffect(() => {
     useBackendCatalogStore.getState().syncConnections();
-    if (!enabled) return;
     let stopped = false;
     let currentConnections = useConnectionStore.getState().connections;
+    let currentConnectingIds = useConnectionStore.getState().connectingConnectionIds;
     let stopUpdates: Array<() => void> = [];
     const bindUpdates = () => {
       stopUpdates.forEach((stop) => stop());
       stopUpdates = currentConnections.map((connection) => connection.client.onAgentUpdate((message) => {
         if (stopped || !useConnectionStore.getState().connections.some((item) => item.client === connection.client)) return;
+        useTokenLedgerStore.getState().observeSession(connection.id, message.agentId, message.agent.usage);
         useAgentActivityStore.getState().noteSessions(connection.id, [{ agent: message.agent }]);
         useBackendCatalogStore.setState((state) => ({ entries: state.entries.map((entry) => {
           if (entry.connectionId !== connection.id) return entry;
@@ -296,22 +371,32 @@ export function useBackendCatalog({ enabled = true }: { enabled?: boolean } = {}
         }) }));
       }));
     };
-    bindUpdates();
+    if (enabled) bindUpdates();
     const stopConnection = useConnectionStore.subscribe((state) => {
-      if (state.connections === currentConnections) return;
+      const connectionsChanged = state.connections !== currentConnections;
+      const connectingChanged = state.connectingConnectionIds !== currentConnectingIds;
+      if (!connectionsChanged && !connectingChanged) return;
       const next = state.connections;
-      const changed = next.length !== currentConnections.length || next.some((connection, index) => {
+      const changed = connectionsChanged && (next.length !== currentConnections.length || next.some((connection, index) => {
         const previous = currentConnections[index];
         return previous?.client !== connection.client || previous.connectionState.status !== connection.connectionState.status;
-      });
+      }));
       currentConnections = next;
+      currentConnectingIds = state.connectingConnectionIds;
+      // Status belongs to every screen that lists connections, even before a
+      // session is open. Only the data refresh waits for `enabled`.
       useBackendCatalogStore.getState().syncConnections();
-      if (changed) { bindUpdates(); void useBackendCatalogStore.getState().refresh(undefined, { workspaces: true }); }
+      if (enabled && changed) {
+        bindUpdates();
+        void useBackendCatalogStore.getState().refresh(undefined, { workspaces: true });
+      }
     });
     // A safety net for sessions created by other clients: live updates handle
     // this connection's own changes, so a slower poll is enough and keeps the
     // foreground free of three-second list re-renders.
-    const stopPolling = startVisibilityAwarePoller(() => useBackendCatalogStore.getState().refresh(), 60_000, { runImmediately: true });
+    const stopPolling = enabled
+      ? startVisibilityAwarePoller(() => useBackendCatalogStore.getState().refresh(), 60_000, { runImmediately: true })
+      : () => {};
     return () => { stopped = true; stopConnection(); stopPolling(); stopUpdates.forEach((stop) => stop()); };
   }, [enabled]);
   return { entries, loading };

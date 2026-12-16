@@ -9,7 +9,7 @@ import {
 } from "./ComposerField";
 import { PressableRow, hapticTap } from "./PressableRow";
 import { useEditorStore } from "../stores/editor-store";
-import { useConnectionStore, useLocalApiReady } from "../stores/connection-store";
+import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
 import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
 import type { BackendAttachment } from "../backend";
@@ -60,7 +60,7 @@ export const SharedComposer = memo(function SharedComposer({
   );
   const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
 
-  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const connectionStatus = useActiveConnectionStatus();
   const localApiReady = useLocalApiReady();
   const backendKind = useConnectionStore((state) => state.client?.kind);
   const composerName = useComposerName();
@@ -95,8 +95,9 @@ export const SharedComposer = memo(function SharedComposer({
   // reader is. Without one the page decides: a document comment, or a message.
   const documentSend = onDocument || hasSelection || hasImageRef;
   const sendDisabled = !text.trim() && !hasRef;
-  const canAttach =
-    (backendKind === "opencode" || backendKind === "local") && !isStreaming && canCompose;
+  // A run in flight no longer blocks picking an image: it waits in the queue
+  // with its message and goes out when the turn ends, same as the chat input.
+  const canAttach = (backendKind === "opencode" || backendKind === "local") && canCompose;
   const placeholder = localApiReady
     ? basePlaceholder
     : t("chat.notConfigured", { name: composerName });
@@ -342,7 +343,8 @@ export const SharedComposer = memo(function SharedComposer({
         sendDisabled={sendDisabled || !canCompose}
         images={pending.images}
         onRemoveImage={pending.remove}
-        onPickImage={canAttach ? pending.pick : undefined}
+        onPickImage={pending.pick}
+        attachDisabled={!canAttach}
         pickingImage={pending.picking}
         onStop={handleCancel}
         stopVisible={isStreaming}

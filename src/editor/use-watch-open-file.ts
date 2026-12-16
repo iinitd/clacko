@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore, readWorkspaceTextFile } from "../stores/files-store";
-import { useConnectionStore } from "../stores/connection-store";
+import { useActiveConnectionStatus, useConnectionStore } from "../stores/connection-store";
 import { fileContentToHtml, htmlFileToHtml } from "./file-content";
 import {
   documentAssetPaths,
@@ -36,7 +36,7 @@ function isImagePath(path: string | null): boolean {
 export function useWatchOpenFile(): number {
   const documentPath = useEditorStore((s) => s.documentPath);
   const cwd = useFilesStore((s) => s.cwd);
-  const connected = useConnectionStore((s) => s.connectionState.status === "connected");
+  const connected = useActiveConnectionStatus() === "connected";
 
   const [flashKey, setFlashKey] = useState(0);
   const lastContentRef = useRef<string | null>(null);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { SettingsPane } from "../../src/settings/SettingsPane";
+import { SettingsTabsPane } from "../../src/settings/SettingsTabsPane";
 import { ConnectionForm } from "../../src/settings/ConnectionForm";
 import { Icon } from "../../src/components/Icon";
 import { THEME } from "../../src/styles/theme";
@@ -67,7 +67,7 @@ export default function WriterSettingsScreen() {
             />
           </ScrollView>
         ) : (
-          <SettingsPane />
+          <SettingsTabsPane />
         )}
       </View>
     </View>
@@ -119,6 +119,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.lg,
     paddingBottom: THEME.spacing.xxl,
-    backgroundColor: theme.colors.backgroundSecondary,
+    backgroundColor: theme.colors.surface,
   },
 });

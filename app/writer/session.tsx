@@ -2,7 +2,7 @@ import { createPluginContext } from "../../src/content/plugin-context";
 import { hapticTap } from "../../src/components/PressableRow";
 import { showToast, ToastHost } from "../../src/components/Toast";
 import { importFilesToWorkspace } from "../../src/editor/import-file";
-import { SettingsPane } from "../../src/settings/SettingsPane";
+import { SettingsTabsPane } from "../../src/settings/SettingsTabsPane";
 import { ConnectionForm } from "../../src/settings/ConnectionForm";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -37,6 +37,7 @@ import { SidebarPreviewSlots } from "../../src/editor/SidebarPreviewSlots";
 import { useLocalFileActions } from "../../src/editor/use-local-file-actions";
 import {
   isBuiltInLocalConnection,
+  useActiveConnectionStatus,
   useConnectionStore,
   useLocalApiReady,
 } from "../../src/stores/connection-store";
@@ -45,7 +46,7 @@ import { useAgentActivityStore } from "../../src/stores/agent-activity-store";
 import { useWriterOpeningStore } from "../../src/stores/writer-opening-store";
 import { restoreCachedDocument } from "../../src/stores/document-cache-store";
 import { sweepDocumentInbox } from "../../src/storage/sweep-document-inbox";
-import { currentLanguage, translate, useI18n } from "../../src/i18n";
+import { useI18n } from "../../src/i18n";
 import { normalizeWorkspaceCwd } from "../../src/stores/workspace-session-key";
 import { useEditorStore } from "../../src/stores/editor-store";
 import { previewDirectoryEntries, useFilesStore } from "../../src/stores/files-store";
@@ -119,7 +120,7 @@ export default function WriterSessionScreen() {
   const opening = useWriterOpeningStore((state) => state.opening);
   const openingError = useWriterOpeningStore((state) => state.error);
   const openingTarget = useWriterOpeningStore((state) => state.target);
-  const connectionStatus = useConnectionStore((state) => state.connectionState.status);
+  const connectionStatus = useActiveConnectionStatus();
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const agentId = useSessionStore((state) => state.agentId);
   const agentStatus = useSessionStore((state) => state.agentStatus);
@@ -300,10 +301,14 @@ export default function WriterSessionScreen() {
 
         if (isCurrent()) {
           useContentStore.getState().reset();
-          useEditorStore.getState().showEmptyDocument({
-            hint: translate(currentLanguage(), "content.emptyHint"),
-            action: translate(currentLanguage(), "chat.openFiles"),
-          });
+          useEditorStore.getState().showEmptyDocument();
+        }
+      } catch {
+        // Any unexpected failure still leaves a readable page, never a blank
+        // WebView with nothing to tap.
+        if (isCurrent()) {
+          useContentStore.getState().reset();
+          useEditorStore.getState().showEmptyDocument();
         }
       } finally {
         settled = true;
@@ -654,6 +659,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // two pages never disagree about whether there is somewhere to type.
   const dockVisible = page === 0 ? hasInput : true;
   const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
+  const connectionFormPage = pickingConnection || addConnectionOpen || Boolean(editingConnectionId);
   const navTitle = editingConnectionId
     ? t("workspace.editConnection")
     : addConnectionOpen
@@ -739,6 +745,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               hideHeader
               hideInlineCommentBar
               onRequestFiles={openFiles}
+              onRequestWorkspaces={openWorkspaces}
               onRequestAgent={openAgent}
               active
             />
@@ -750,6 +757,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               showInput={false}
               avoidKeyboard={false}
               showHeader={false}
+              active={page === 1}
               onRequestClose={closeAgent}
               onSwitcherOpenChange={setChatSwitcherOpen}
               switcherControl={chatSwitcherControl}
@@ -815,8 +823,20 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         }}
       >
         {navOpen ? (
-          <View style={[styles.pageSheet, { paddingBottom: insets.bottom }]}>
-            <View style={[styles.pageSheetHeader, navSubpage ? null : styles.pageSheetHeaderFlush]}>
+          <View
+            style={[
+              styles.pageSheet,
+              connectionFormPage && styles.connectionPickerPage,
+              { paddingBottom: insets.bottom },
+            ]}
+          >
+            <View
+              style={[
+                styles.pageSheetHeader,
+                navSubpage ? null : styles.pageSheetHeaderFlush,
+                connectionFormPage && styles.connectionPickerHeader,
+              ]}
+            >
               {navSubpage ? (
                 <PressableRow
                   style={styles.pageSheetClose}
@@ -886,7 +906,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                     keyboardShouldPersistTaps="handled"
                   >
                     <PressableRow
-                      style={styles.connectionPickerRow}
+                      style={[styles.connectionPickerRow, styles.connectionPickerNewRow]}
                       haptic="light"
                       scale={false}
                       onPress={() => setAddConnectionOpen(true)}
@@ -894,11 +914,14 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                       accessibilityLabel={t("workspace.addConnection")}
                     >
                       <View style={styles.connectionPickerBody}>
-                        <Text style={styles.connectionPickerName} numberOfLines={1}>
+                        <Text
+                          style={[styles.connectionPickerName, styles.connectionPickerNewName]}
+                          numberOfLines={1}
+                        >
                           {t("workspace.addConnection")}
                         </Text>
                       </View>
-                      <Icon name="plus" size={16} color={theme.colors.textMuted} />
+                      <Icon name="plus" size={16} color={theme.colors.primary} />
                     </PressableRow>
                     {savedConnections.map((entry) => {
                       const name = isBuiltInLocalConnection(entry)
@@ -981,7 +1004,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               <Icon name="close" size={18} color={theme.colors.textSecondary} />
             </PressableRow>
           </View>
-          <SettingsPane />
+          <SettingsTabsPane visible={settingsOpen} />
           <ToastHost />
         </View>
       </Modal>
@@ -1314,9 +1337,18 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   sheetScroll: {
     flex: 1,
   },
+  // Grouped-list look for managing connections: a grey page with white cards,
+  // so the list reads as separate cards rather than rows on the same surface.
+  connectionPickerPage: {
+    backgroundColor: theme.colors.surface,
+  },
+  connectionPickerHeader: {
+    backgroundColor: theme.colors.surface,
+  },
   connectionPickerContent: {
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.md,
+    paddingBottom: THEME.spacing.xl,
     gap: 8,
   },
   connectionPickerRow: {
@@ -1327,8 +1359,18 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.chatAssistantBubble,
+  },
+  // "New connection" is an action, not a saved server: dashed outline and
+  // accent colour set it apart from the white connection cards.
+  connectionPickerNewRow: {
+    borderStyle: "dashed",
+    borderColor: theme.colors.primary,
+    backgroundColor: "transparent",
+  },
+  connectionPickerNewName: {
+    color: theme.colors.primary,
   },
   connectionPickerBody: {
     flex: 1,
@@ -1349,7 +1391,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.lg,
     paddingBottom: THEME.spacing.xxl,
-    backgroundColor: theme.colors.backgroundSecondary,
+    backgroundColor: theme.colors.surface,
   },
   sheetTitle: {
     flex: 1,

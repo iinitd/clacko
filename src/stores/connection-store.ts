@@ -19,6 +19,9 @@ import { activateBackendContext, resetBackendViews } from "./backend-context";
 
 export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "demo" | "local";
 
+/** The connection state as a list row needs it: live, starting, gone, or broken. */
+export type ConnectionListStatus = "connected" | "connecting" | "offline" | "error";
+
 /** A sample workspace that ships with the app so a fresh install is explorable. */
 const DEMO_ENDPOINT = "demo://welcome";
 const DEMO_CONTEXT_KEY = "demo:welcome";
@@ -178,10 +181,6 @@ function activeProjection(connection: BackendConnection | null) {
     activeConnectionId: connection?.id ?? null,
     client: connection?.client ?? null,
     activeMode: connection?.mode ?? null,
-    // Relay endpoints contain the pairing offer; do not display it as a URL.
-    activeEndpoint: connection && connection.mode !== "relay" ? connection.endpoint : null,
-    connectionState: connection?.connectionState ?? { status: "idle" as const },
-    serverVersion: connection?.serverVersion ?? null,
   };
 }
 
@@ -190,6 +189,8 @@ interface ConnectionStore {
   savedConnections: SavedBackendConnection[];
   activeConnectionId: string | null;
   isSwitchingConnection: boolean;
+  /** Connections whose client is being built or activated; their rows show connecting. */
+  connectingConnectionIds: string[];
   mode: ConnectionMode;
   daemonUrl: string;
   password: string;
@@ -204,10 +205,7 @@ interface ConnectionStore {
   localProviders: LocalProviderKey[];
   alias: string;
   activeMode: ConnectionMode | null;
-  activeEndpoint: string | null;
   client: WriterBackend | null;
-  connectionState: ConnectionState;
-  serverVersion: string | null;
   // Compatibility launch flag: at least one saved profile enables auto-connect.
   lastConnectedOk: boolean;
   /** Whether the bundled sample workspace is listed and connected. */
@@ -270,6 +268,9 @@ export const useConnectionStore = create<ConnectionStore>()(
     persist(
       (set, get) => {
         const generations = new Map<string, number>();
+        // A connection can be built by more than one caller; count the attempts
+        // so clearing one does not hide the others' progress.
+        const connectingCounts = new Map<string, number>();
         const subscriptions = new Map<string, () => void>();
         const retiringClients = new Set<WriterBackend>();
         let activationQueue: Promise<void> = Promise.resolve();
@@ -289,12 +290,35 @@ export const useConnectionStore = create<ConnectionStore>()(
           return result;
         };
 
+        const markConnecting = (id: string) => {
+          const count = (connectingCounts.get(id) ?? 0) + 1;
+          connectingCounts.set(id, count);
+          if (count === 1) {
+            set((state) => state.connectingConnectionIds.includes(id)
+              ? state
+              : { connectingConnectionIds: [...state.connectingConnectionIds, id] });
+          }
+        };
+
+        const clearConnecting = (id: string) => {
+          const count = (connectingCounts.get(id) ?? 1) - 1;
+          if (count > 0) {
+            connectingCounts.set(id, count);
+            return;
+          }
+          connectingCounts.delete(id);
+          set((state) => ({
+            connectingConnectionIds: state.connectingConnectionIds.filter((entry) => entry !== id),
+          }));
+        };
+
         const activate = async (id: string) => {
           const connection = get().connections.find((entry) => entry.id === id);
           if (!connection) throw new Error("Backend connection is no longer available");
           if (get().activeConnectionId === id && get().client === connection.client) return;
           const isCurrent = () => get().connections.some((entry) => entry.id === id && entry.client === connection.client);
           set({ isSwitchingConnection: true });
+          markConnecting(id);
           try {
             // reset() still sees the outgoing client, including its file scope.
             await resetBackendViews();
@@ -308,6 +332,7 @@ export const useConnectionStore = create<ConnectionStore>()(
             const current = get().connections.find((entry) => entry.id === id)!;
             set({ ...activeProjection(current), lastConnectedOk: get().savedConnections.some((entry) => entry.autoConnect) });
           } finally {
+            clearConnecting(id);
             set({ isSwitchingConnection: false });
           }
         };
@@ -365,6 +390,7 @@ export const useConnectionStore = create<ConnectionStore>()(
             await getBackendService("local")?.flush?.(existing.client).catch(() => {});
           }
           const generation = nextGeneration(profile.id);
+          markConnecting(profile.id);
           let candidate: WriterBackend | null = null;
           try {
             if (profile.mode === "demo") {
@@ -433,7 +459,6 @@ export const useConnectionStore = create<ConnectionStore>()(
                   const serverVersion = client.getLastServerInfoMessage()?.version ?? null;
                   return {
                     connections: state.connections.map((entry) => entry.id === profile.id ? { ...entry, connectionState, serverVersion } : entry),
-                    ...(state.activeConnectionId === profile.id && state.client === client ? { connectionState, serverVersion } : {}),
                   };
                 });
               });
@@ -472,6 +497,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           } catch (error) {
             await candidate?.close().catch(() => {});
             throw error;
+          } finally {
+            clearConnecting(profile.id);
           }
         };
 
@@ -480,6 +507,7 @@ export const useConnectionStore = create<ConnectionStore>()(
           savedConnections: [],
           activeConnectionId: null,
           isSwitchingConnection: false,
+          connectingConnectionIds: [],
           mode: DEFAULT_CONNECTION_MODE,
           daemonUrl: DEFAULT_DIRECT_DAEMON_URL,
           password: "",
@@ -494,10 +522,7 @@ export const useConnectionStore = create<ConnectionStore>()(
           localProviders: [],
           alias: "",
           activeMode: null,
-          activeEndpoint: null,
           client: null,
-          connectionState: { status: "idle" },
-          serverVersion: null,
           lastConnectedOk: false,
           demoEnabled: false,
           hasHydrated: false,
@@ -596,7 +621,6 @@ export const useConnectionStore = create<ConnectionStore>()(
 
           connect: async () => {
             const selection = ++selectionGeneration;
-            if (!get().client) set({ connectionState: { status: "connecting", attempt: 0 } });
             try {
               if (get().mode === "opencode") {
                 const pasted = get().opencodePairLink.trim();
@@ -617,7 +641,7 @@ export const useConnectionStore = create<ConnectionStore>()(
                 await activate(id);
               });
             } catch (error) {
-              if (!get().client) set({ connectionState: { status: "idle" }, lastConnectedOk: get().savedConnections.some((entry) => entry.autoConnect) });
+              if (!get().client) set({ lastConnectedOk: get().savedConnections.some((entry) => entry.autoConnect) });
               throw error;
             }
           },
@@ -801,27 +825,34 @@ export const useConnectionStore = create<ConnectionStore>()(
         name: "clacko-connection",
         storage: persistStorage,
         version: APP_DATA_SCHEMA_VERSION,
-        // Persist draft inputs, saved profiles and the selected profile identity.
-        // The live client and transient connection state must never be
-        // serialized.
+        // Only saved profiles and the selected profile identity belong on disk.
+        // Form drafts (names, URLs, passwords, keys) stay in memory so an
+        // abandoned half-typed connection never survives a restart.
         partialize: (state) => ({
-          mode: state.mode,
-          alias: state.alias,
-          daemonUrl: state.daemonUrl,
-          password: state.password,
-          pairingLink: state.pairingLink,
-          gatewayUrl: state.gatewayUrl,
-          gatewayToken: state.gatewayToken,
-          opencodeUrl: state.opencodeUrl,
-          opencodeUsername: state.opencodeUsername,
-          opencodePassword: state.opencodePassword,
-          localSearchApiKey: state.localSearchApiKey,
-          localProviders: state.localProviders,
           lastConnectedOk: state.lastConnectedOk,
           demoEnabled: state.demoEnabled,
           savedConnections: state.savedConnections,
           activeConnectionId: state.activeConnectionId,
         }),
+        // Older files also stored the form drafts. Keep them out on rehydrate
+        // so those values do not leak into the in-memory form state.
+        merge: (persisted, current) => {
+          const saved = (persisted ?? {}) as Partial<ConnectionStore>;
+          return {
+            ...current,
+            ...(Array.isArray(saved.savedConnections)
+              ? { savedConnections: saved.savedConnections as ConnectionStore["savedConnections"] }
+              : {}),
+            activeConnectionId:
+              typeof saved.activeConnectionId === "string" ? saved.activeConnectionId : null,
+            ...(typeof saved.lastConnectedOk === "boolean"
+              ? { lastConnectedOk: saved.lastConnectedOk }
+              : {}),
+            ...(typeof saved.demoEnabled === "boolean"
+              ? { demoEnabled: saved.demoEnabled }
+              : {}),
+          };
+        },
         onRehydrateStorage: () => (state) => {
           state?._setHydrated();
         },
@@ -844,4 +875,33 @@ export function useLocalApiReady(): boolean {
     const saved = state.savedConnections.find((entry) => entry.id === state.activeConnectionId);
     return localApiConfigured(saved);
   });
+}
+
+const IDLE_CONNECTION_STATE: ConnectionState = { status: "idle" };
+
+interface ActiveConnectionSource {
+  connections: BackendConnection[];
+  activeConnectionId: string | null;
+}
+
+/**
+ * The active connection's state lives on its row in `connections`. This selector
+ * is the only way the foreground reads it, so there is no second copy that can
+ * drift when the transport reconnects.
+ */
+export function selectActiveConnectionState(state: ActiveConnectionSource): ConnectionState {
+  if (!state.activeConnectionId) return IDLE_CONNECTION_STATE;
+  return state.connections.find((entry) => entry.id === state.activeConnectionId)?.connectionState
+    ?? IDLE_CONNECTION_STATE;
+}
+
+const selectActiveConnectionStatus = (state: ActiveConnectionSource) =>
+  selectActiveConnectionState(state).status;
+
+export function useActiveConnectionState(): ConnectionState {
+  return useConnectionStore(selectActiveConnectionState);
+}
+
+export function useActiveConnectionStatus(): ConnectionState["status"] {
+  return useConnectionStore(selectActiveConnectionStatus);
 }

@@ -109,3 +109,15 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
 export function hapticTap(flavor: HapticFlavor = "light") {
   trigger(flavor);
 }
+
+/**
+ * The send "clack": one crisp, short tick at the moment a message leaves the
+ * composer. Rigid is the sharpest impact, so it reads as a key landing rather
+ * than the softer press feedback.
+ */
+export function hapticClack() {
+  if (Platform.OS === "web") return;
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid).catch(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  });
+}

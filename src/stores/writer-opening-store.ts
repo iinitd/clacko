@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useConnectionStore } from "./connection-store";
+import { selectActiveConnectionState, useConnectionStore } from "./connection-store";
 import { useBackendCatalogStore, type BackendCatalogEntry } from "./backend-catalog-store";
 import { hiddenWorkspaceKey, usePreferencesStore } from "./preferences-store";
 import { useProvidersStore } from "./providers-store";
@@ -94,7 +94,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
         await useConnectionStore.getState().activateConnection(target.connectionId);
         activeClient = useConnectionStore.getState().client;
         checkCurrent();
-        if (!activeClient || useConnectionStore.getState().connectionState.status !== "connected") {
+        if (!activeClient || selectActiveConnectionState(useConnectionStore.getState()).status !== "connected") {
           throw new OpeningTransient("Reconnecting. Try again in a moment.");
         }
         const session = useSessionStore.getState();
