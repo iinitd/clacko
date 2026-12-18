@@ -24,6 +24,7 @@ function configDirectory(): string {
 const FILE_NAMES: Record<string, string> = {
   "clacko-connection": "connections.json",
   "clacko-preferences": "preferences.json",
+  "clacko-workspace-settings": "workspace-settings.json",
 };
 
 function fileFor(name: string): string {

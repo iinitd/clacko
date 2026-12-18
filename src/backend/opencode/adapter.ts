@@ -137,6 +137,10 @@ export class OpenCodeBackend implements WriterBackend {
     return this.files.writeFile(cwd, path, text);
   }
 
+  createDirectory(cwd: string, path: string) {
+    return this.files.createDirectory(cwd, path);
+  }
+
   getProvidersSnapshot(options?: { cwd?: string }) {
     return this.sessions.snapshotProviders(options?.cwd);
   }

@@ -1004,7 +1004,13 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               <Icon name="close" size={18} color={theme.colors.textSecondary} />
             </PressableRow>
           </View>
-          <SettingsTabsPane visible={settingsOpen} />
+          <SettingsTabsPane
+            visible={settingsOpen}
+            onSessionOpened={() => {
+              setSettingsOpen(false);
+              goToPage(1);
+            }}
+          />
           <ToastHost />
         </View>
       </Modal>

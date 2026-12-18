@@ -67,7 +67,12 @@ export default function WriterSettingsScreen() {
             />
           </ScrollView>
         ) : (
-          <SettingsTabsPane />
+          <SettingsTabsPane
+            onSessionOpened={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/writer/session");
+            }}
+          />
         )}
       </View>
     </View>

@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -63,6 +64,8 @@ export function SettingsPane() {
   const theme = useTheme();
   const { t, language, preference: languagePreference } = useI18n();
   const setLanguage = usePreferencesStore((state) => state.setLanguage);
+  const globalQuietProcess = usePreferencesStore((state) => state.globalQuietProcess);
+  const setGlobalQuietProcess = usePreferencesStore((state) => state.setGlobalQuietProcess);
   const commentPrompt = usePreferencesStore((state) => state.commentPrompt);
   const setCommentPrompt = usePreferencesStore((state) => state.setCommentPrompt);
   // Where the caret sits in the files prompt editor, so a placeholder lands there.
@@ -401,6 +404,28 @@ export function SettingsPane() {
             })}
           </View>
         ) : null}
+      </View>
+
+      <Text style={styles.sectionLabel}>{t("settings.chat")}</Text>
+      <View style={styles.card}>
+        <View style={styles.actionRow}>
+          <View style={styles.rowGlyph}>
+            <Icon name="eye-off" size={16} color={theme.colors.textSecondary} />
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>{t("settings.hideProcessTitle")}</Text>
+            <Text style={styles.rowHint}>{t("settings.hideProcessHint")}</Text>
+          </View>
+          <Switch
+            value={globalQuietProcess}
+            onValueChange={(quiet) => {
+              hapticTap("selection");
+              setGlobalQuietProcess(quiet);
+            }}
+            trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+            thumbColor={theme.colors.onPrimary}
+          />
+        </View>
       </View>
 
       <Text style={styles.sectionLabel}>{t("settings.reading")}</Text>

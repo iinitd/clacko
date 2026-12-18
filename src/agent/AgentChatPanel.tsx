@@ -28,13 +28,14 @@ import {
 import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
 import { useCachedTranscript } from "../stores/transcript-cache-store";
+import { useQuietProcess, useWorkspaceStore } from "../stores/workspace-store";
 import { t as translate, useI18n } from "../i18n";
 import { useTheme, useThemedStyles, ThemeDefinition } from "../styles/use-appearance";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
-import { ActivityRow, ChatMessageItem } from "./ChatMessageItem";
-import { ActivityDot } from "../components/TypingDots";
+import { ActivityRow, ActivitySheet, ChatMessageItem } from "./ChatMessageItem";
+import { ActivityDot, TypingDots } from "../components/TypingDots";
 import { ChatInput } from "./ChatInput";
 import { PromptDialog } from "../components/PromptDialog";
 import { RingSpinner } from "../components/RingSpinner";
@@ -61,12 +62,13 @@ type DisplayRow =
   | { type: "item"; key: string; item: StreamItem }
   | { type: "activity"; key: string; items: Array<ThoughtItem | ToolCallItem> }
   // Shown between sending and the first streamed step, so the turn never looks
-  // like it was swallowed.
-  | { type: "pending"; key: string }
+  // like it was swallowed. Quiet workspaces show only the dots, and a press
+  // opens the process that is hidden from the transcript.
+  | { type: "pending"; key: string; quiet: boolean }
   // The session opened but its history is still being read.
   | { type: "loading"; key: string };
 
-function groupRows(items: StreamItem[]): DisplayRow[] {
+function groupRows(items: StreamItem[], quietProcess = false): DisplayRow[] {
   const rows: DisplayRow[] = [];
   let run: Array<ThoughtItem | ToolCallItem> = [];
 
@@ -84,7 +86,7 @@ function groupRows(items: StreamItem[]): DisplayRow[] {
     // Reasoning and tool calls are one continuous activity stream: the agent
     // thinks, acts, thinks again, and the transcript reads better as one row.
     if (item.kind === "thought" || item.kind === "tool_call") {
-      run.push(item);
+      if (!quietProcess) run.push(item);
       continue;
     }
     flushRun();
@@ -159,9 +161,34 @@ function useRenderTimeline(): TimelineSnapshot {
   return timeline;
 }
 
-const PendingRow = memo(function PendingRow() {
+const PendingRow = memo(function PendingRow({
+  quiet,
+  onOpenActivity,
+}: {
+  quiet: boolean;
+  onOpenActivity?: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
+  const { t } = useI18n();
+  if (quiet) {
+    return (
+      <PressableRow
+        style={styles.pendingRowQuiet}
+        pressTint={false}
+        pressedStyle={styles.pendingRowQuietPressed}
+        onPress={() => onOpenActivity?.()}
+        onLongPress={() => onOpenActivity?.()}
+        delayLongPress={300}
+        haptic="light"
+        scale={false}
+        accessibilityRole="button"
+        accessibilityLabel={t("chat.showActivity")}
+      >
+        <TypingDots color={theme.colors.activityMuted} />
+      </PressableRow>
+    );
+  }
   // The activity list names this step "THINKING" in every locale; the live
   // placeholder uses the same word instead of translating it.
   return (
@@ -214,16 +241,18 @@ const DisplayRowItem = memo(function DisplayRowItem({
   row,
   streaming,
   onRetry,
+  onOpenActivity,
 }: {
   row: DisplayRow;
   streaming: boolean;
   onRetry?: (text: string) => void;
+  onOpenActivity?: () => void;
 }) {
   if (row.type === "activity") {
     return <ActivityRow items={row.items} streaming={streaming} />;
   }
   if (row.type === "pending") {
-    return <PendingRow />;
+    return <PendingRow quiet={row.quiet} onOpenActivity={onOpenActivity} />;
   }
   if (row.type === "loading") {
     return <LoadingRow />;
@@ -250,6 +279,7 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const cachedTranscript = useCachedTranscript(activeConnectionId, liveAgentId);
   const timelineLoading = useSessionStore((state) => state.timelineLoading);
+  const quietProcess = useQuietProcess(activeConnectionId, liveCwd);
   const cachedMatches =
     cachedTranscript !== null &&
     (cachedTranscript.tail.length > 0 || cachedTranscript.head.length > 0) &&
@@ -392,17 +422,22 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
   // Committed history is stable for the whole duration of a streamed answer;
   // only regroup the tiny active head for each visual frame. The old path
   // copied and regrouped the entire transcript for every incoming fragment.
-  const committedRows = useMemo(() => groupRows(tail), [tail]);
-  const activeRows = useMemo(() => groupRows(head), [head]);
+  const committedRows = useMemo(() => groupRows(tail, quietProcess), [tail, quietProcess]);
+  const activeRows = useMemo(() => groupRows(head, quietProcess), [head, quietProcess]);
   const rows = useMemo(() => {
     const list: DisplayRow[] = [
       ...activeRows.slice().reverse(),
       ...committedRows.slice().reverse(),
     ];
-    // Inverted list: index 0 is the newest row. Until the backend streams its
-    // first step there is nothing to show, which reads as a dropped message.
-    if (isStreaming && head.length === 0) {
-      list.unshift({ type: "pending", key: "pending" });
+    // Inverted list: index 0 is the newest row. In quiet mode the process rows
+    // are hidden, so "typing" stands in while the model is thinking or running
+    // a tool; once answer text is arriving, that text speaks for itself.
+    const lastHead = head[head.length - 1];
+    const waitingForAnswer =
+      quietProcess &&
+      (!lastHead || lastHead.kind === "thought" || lastHead.kind === "tool_call");
+    if (isStreaming && (head.length === 0 || waitingForAnswer)) {
+      list.unshift({ type: "pending", key: "pending", quiet: quietProcess });
     }
     // A freshly opened session has no rows until its history lands. Blank in
     // the meantime reads as a conversation that lost its messages, and a
@@ -412,7 +447,7 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
       list.push({ type: "loading", key: "loading" });
     }
     return list;
-  }, [activeRows, committedRows, isStreaming, head.length, tail.length, timelineLoading]);
+  }, [activeRows, committedRows, isStreaming, head, quietProcess, tail.length, timelineLoading]);
   const retryInterruptedTurn = useCallback((text: string) => {
     const store = useSessionStore.getState();
     if (store.isStreaming) return;
@@ -421,6 +456,24 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
     // second user bubble or a duplicate message to the model's context.
     void store.retryTurn(text).catch(() => {});
   }, []);
+  const [activityOpen, setActivityOpen] = useState(false);
+  // The process hidden by quiet mode: the current turn's steps while it runs,
+  // otherwise the newest run already committed, so the dots can still explain
+  // themselves after a reload.
+  const activityItems = useMemo(() => {
+    const fromHead = head.filter(
+      (item): item is ThoughtItem | ToolCallItem =>
+        item.kind === "thought" || item.kind === "tool_call",
+    );
+    if (fromHead.length > 0) return fromHead;
+    const run: Array<ThoughtItem | ToolCallItem> = [];
+    for (let index = tail.length - 1; index >= 0; index -= 1) {
+      const item = tail[index]!;
+      if (item.kind === "thought" || item.kind === "tool_call") run.unshift(item);
+      else if (run.length > 0) break;
+    }
+    return run;
+  }, [head, tail]);
   const renderItem = useCallback(
     // The list is inverted, so index 0 is the newest row. Only that row may
     // animate: older activity in the transcript is history, not progress.
@@ -431,6 +484,7 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
         // Only the newest row may retry: an older interruption has newer turns
         // after it, and rerunning it out of order would rewrite the context.
         onRetry={!isStreaming && index === 0 ? retryInterruptedTurn : undefined}
+        onOpenActivity={() => setActivityOpen(true)}
       />
     ),
     [isStreaming, retryInterruptedTurn],
@@ -528,6 +582,11 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
           </PressableRow>
         </Animated.View>
       ) : null}
+      <ActivitySheet
+        visible={activityOpen && quietProcess && activityItems.length > 0}
+        items={activityItems}
+        onClose={() => setActivityOpen(false)}
+      />
     </View>
   );
 }
@@ -807,6 +866,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       : currentProviderEntry?.label ?? provider ?? t("model.providerFallback");
 
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const quietProcess = useQuietProcess(activeConnectionId, cwd);
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const connectingConnectionIds = useConnectionStore((state) => state.connectingConnectionIds);
   const connectionState = useActiveConnectionState();
@@ -1344,6 +1404,27 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               <Icon name="plus" size={13} color={theme.colors.textSecondary} />
               <Text style={styles.sessionPillText}>{t("chat.newSession")}</Text>
             </PressableRow>
+            <PressableRow
+              style={[styles.sessionPill, quietProcess && styles.sessionPillActive]}
+              onPress={() => {
+                if (!activeConnectionId || !cwd) return;
+                hapticTap("light");
+                useWorkspaceStore.getState().setQuietProcess(activeConnectionId, cwd, !quietProcess);
+              }}
+              scale={false}
+              accessibilityRole="button"
+              accessibilityState={{ selected: quietProcess }}
+              accessibilityLabel={t("chat.hideProcess")}
+            >
+              <Icon
+                name="eye-off"
+                size={13}
+                color={quietProcess ? theme.colors.text : theme.colors.textSecondary}
+              />
+              <Text style={[styles.sessionPillText, quietProcess && styles.sessionPillTextActive]}>
+                {t("chat.hideProcess")}
+              </Text>
+            </PressableRow>
           </View>
           {showConnectionBanner ? (
             <View style={styles.sessionBanner}>
@@ -1871,6 +1952,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontWeight: "500",
     color: theme.colors.textSecondary,
   },
+  sessionPillActive: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.surface,
+  },
+  sessionPillTextActive: {
+    color: theme.colors.text,
+    fontWeight: "600",
+  },
   switcherPanel: {
     position: "absolute",
     top: 48,
@@ -2249,6 +2338,16 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     marginHorizontal: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.xs,
     paddingVertical: 7,
+  },
+  pendingRowQuiet: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: THEME.spacing.sm,
+    paddingVertical: 7,
+  },
+  pendingRowQuietPressed: {
+    opacity: 0.55,
   },
   pendingLabel: {
     fontSize: 12,

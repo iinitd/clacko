@@ -181,6 +181,10 @@ interface PreferencesStore {
   setEpubTypography: (patch: Partial<EpubTypography>) => void;
   sidebarTab: "files" | "workspaces";
   setSidebarTab: (tab: "files" | "workspaces") => void;
+  // App-wide default for hiding thinking and tool rows; a workspace can
+  // override it from the session list.
+  globalQuietProcess: boolean;
+  setGlobalQuietProcess: (quiet: boolean) => void;
   // How the file pane lists a workspace: the expandable tree, or a grid of the
   // folder you are in.
   sidebarView: "list" | "grid";
@@ -292,6 +296,8 @@ export const usePreferencesStore = create<PreferencesStore>()(
         set((state) => ({ epubTypography: { ...state.epubTypography, ...patch } })),
       sidebarTab: "files",
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
+      globalQuietProcess: false,
+      setGlobalQuietProcess: (globalQuietProcess) => set({ globalQuietProcess }),
       sidebarView: "list",
       setSidebarView: (sidebarView) => set({ sidebarView }),
       commentPrompt: DEFAULT_COMMENT_PROMPT,

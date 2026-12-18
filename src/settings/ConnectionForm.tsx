@@ -129,28 +129,26 @@ export function ConnectionForm({
   const [nameError, setNameError] = useState<string | null>(null);
   const { t } = useI18n();
   const isEditing = Boolean(editing);
-  const liveConnection = isEditing
-    ? connections.find((entry) => entry.id === editing?.id) ?? null
-    : null;
-  const canDisconnect = Boolean(
+  // Editing a saved connection offers deleting it from this device, whatever
+  // live state it happens to be in. Built-in rows stay fixed.
+  const canRemove = Boolean(
     editing &&
       editing.mode !== "local" &&
-      editing.mode !== "demo" &&
-      liveConnection?.connectionState.status === "connected",
+      editing.mode !== "demo",
   );
 
-  function confirmDisconnect() {
+  function confirmRemove() {
     if (!editing) return;
     Alert.alert(
-      t("workspace.disconnectTitle", { name: editing.alias?.trim() || editing.label }),
-      t("workspace.disconnectBody"),
+      t("workspace.removeConnectionTitle", { name: editing.alias?.trim() || editing.label }),
+      t("workspace.removeConnectionBody"),
       [
         { text: t("common.cancel"), style: "cancel" },
         {
-          text: t("common.disconnect"),
+          text: t("workspace.removeConnectionAction"),
           style: "destructive",
           onPress: () => {
-            void useConnectionStore.getState().disconnect(editing.id);
+            void useConnectionStore.getState().removeConnection(editing.id);
             onSaved?.();
           },
         },
@@ -794,17 +792,17 @@ export function ConnectionForm({
         </>
       )}
 
-      {canDisconnect ? (
+      {canRemove ? (
         <TouchableOpacity
           style={styles.disconnectButton}
           onPress={() => {
             hapticTap("light");
-            confirmDisconnect();
+            confirmRemove();
           }}
           activeOpacity={0.7}
           accessibilityRole="button"
         >
-          <Text style={styles.disconnectText}>{t("common.disconnect")}</Text>
+          <Text style={styles.disconnectText}>{t("workspace.removeConnectionAction")}</Text>
         </TouchableOpacity>
       ) : null}
     </View>

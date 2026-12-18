@@ -84,9 +84,11 @@ export function AddWorkspacePane({
   const client = useConnectionStore((state) =>
     state.connections.find((connection) => connection.id === connectionId)?.client ?? null,
   );
-  // Only the built-in local workspace can create folders and take imported
-  // files: a remote backend has no such endpoint.
-  const canManageFiles = Boolean(client?.kind === "local" && client.createDirectory);
+  // Folders can be created wherever the backend supports it (the built-in
+  // local workspace, and OpenCode through its shell). Importing files is still
+  // a local-workspace action.
+  const canCreateFolder = Boolean(client?.createDirectory);
+  const canImportFiles = client?.kind === "local";
 
   const load = useCallback(async (nextRoot: string, nextPath: string) => {
     if (!connectionId) return;
@@ -226,32 +228,36 @@ export function AddWorkspacePane({
 
   return (
     <View style={styles.pane}>
-      {canManageFiles ? (
+      {canCreateFolder || canImportFiles ? (
         <View style={styles.actionBand}>
-          <Pressable
-            style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
-            onPress={() => {
-              hapticTap("light");
-              setNewFolderOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t("files.newFolder")}
-          >
-            <Icon name="plus" size={13} color={theme.colors.textSecondary} />
-            <Text style={styles.actionPillText}>{t("files.newFolder")}</Text>
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
-            onPress={() => {
-              hapticTap("light");
-              void importFiles();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t("chat.importFiles")}
-          >
-            <Icon name="plus" size={13} color={theme.colors.textSecondary} />
-            <Text style={styles.actionPillText}>{t("chat.importFiles")}</Text>
-          </Pressable>
+          {canCreateFolder ? (
+            <Pressable
+              style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
+              onPress={() => {
+                hapticTap("light");
+                setNewFolderOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t("files.newFolder")}
+            >
+              <Icon name="plus" size={13} color={theme.colors.textSecondary} />
+              <Text style={styles.actionPillText}>{t("files.newFolder")}</Text>
+            </Pressable>
+          ) : null}
+          {canImportFiles ? (
+            <Pressable
+              style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
+              onPress={() => {
+                hapticTap("light");
+                void importFiles();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.importFiles")}
+            >
+              <Icon name="plus" size={13} color={theme.colors.textSecondary} />
+              <Text style={styles.actionPillText}>{t("chat.importFiles")}</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 

@@ -88,6 +88,48 @@ export class OpenCodeFiles {
     });
   }
 
+  /**
+   * `/api/fs` has no mkdir, so a new folder is created through the server's
+   * location-scoped shell. The path is normalized inside the workspace and
+   * quoted before it reaches the shell; the command is polled until it exits.
+   */
+  async createDirectory(cwd: string, path: string): Promise<void> {
+    const target = normalizePath(cwd, path);
+    if (!target.relative) {
+      throw new OpenCodeRequestError("PROTOCOL_ERROR", "OpenCode folder creation requires a folder name.");
+    }
+    const quoted = `'${target.relative.replace(/'/g, `'\\''`)}'`;
+    const location = `location[directory]=${cwd}`;
+    const created = await this.transport.requestJson<Record<string, unknown>>(`/api/shell?${location}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command: `mkdir -p -- ${quoted}` }),
+    });
+    const shell = asRecord(created.data);
+    const id = asString(shell.id);
+    if (!id) {
+      throw new OpenCodeRequestError("PROTOCOL_ERROR", "OpenCode did not start the folder command.");
+    }
+    let info = shell;
+    const deadline = Date.now() + 15_000;
+    while (asString(info.status) === "running") {
+      if (Date.now() > deadline) {
+        await this.transport
+          .requestJson(`/api/shell/${encodeURIComponent(id)}?${location}`, { method: "DELETE" })
+          .catch(() => {});
+        throw new Error("OpenCode did not finish creating the folder in time.");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const polled = await this.transport.requestJson<Record<string, unknown>>(
+        `/api/shell/${encodeURIComponent(id)}?${location}`,
+      );
+      info = asRecord(polled.data);
+    }
+    if (asString(info.status) !== "exited" || Number(info.exit ?? 1) !== 0) {
+      throw new Error("OpenCode could not create the folder.");
+    }
+  }
+
   async readFile(cwd: string, path: string): Promise<BackendFile> {
     const target = normalizePath(cwd, path);
     if (!target.relative) {

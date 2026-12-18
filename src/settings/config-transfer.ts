@@ -2,7 +2,9 @@ import { useConnectionStore } from "../stores/connection-store";
 import {
   usePreferencesStore,
   type BackendPreferences,
+  type EpubTypography,
 } from "../stores/preferences-store";
+import { isThemeName } from "../styles/theme";
 
 export const CONFIG_FORMAT = "clacko-config";
 export const CONFIG_VERSION = 1;
@@ -25,7 +27,15 @@ type ExportConnection = {
 };
 
 type ExportPreferences = {
+  username: unknown;
+  firstLaunchAt: unknown;
+  language: unknown;
+  appearance: unknown;
+  readingMode: unknown;
+  epubTypography: unknown;
+  sidebarView: unknown;
   commentPrompt: unknown;
+  globalQuietProcess: unknown;
   sidebarTab: unknown;
   collapsedWorkspaceSources: unknown;
   hiddenWorkspaces: unknown;
@@ -75,6 +85,19 @@ function emptyBackendPreferences(): BackendPreferences {
   };
 }
 
+function sanitizeEpubTypography(value: unknown, fallback: EpubTypography): EpubTypography {
+  if (!isRecord(value)) return fallback;
+  const number = (entry: unknown, base: number) =>
+    typeof entry === "number" && Number.isFinite(entry) ? entry : base;
+  return {
+    fontSize: number(value.fontSize, fallback.fontSize),
+    lineHeight: number(value.lineHeight, fallback.lineHeight),
+    align: value.align === "justify" || value.align === "left" ? value.align : fallback.align,
+    letterSpacing: number(value.letterSpacing, fallback.letterSpacing),
+    margin: number(value.margin, fallback.margin),
+  };
+}
+
 export function exportConfig(): string {
   const c = useConnectionStore.getState();
   const p = usePreferencesStore.getState();
@@ -106,7 +129,15 @@ export function exportConfig(): string {
       activeConnectionId: c.activeConnectionId,
     },
     preferences: {
+      username: p.username,
+      firstLaunchAt: p.firstLaunchAt,
+      language: p.language,
+      appearance: p.appearance,
+      readingMode: p.readingMode,
+      epubTypography: p.epubTypography,
+      sidebarView: p.sidebarView,
       commentPrompt: p.commentPrompt,
+      globalQuietProcess: p.globalQuietProcess,
       sidebarTab: p.sidebarTab,
       collapsedWorkspaceSources: p.collapsedWorkspaceSources,
       hiddenWorkspaces: p.hiddenWorkspaces,
@@ -205,7 +236,23 @@ export function importConfig(json: string): { ok: true } | { ok: false; error: s
 
   usePreferencesStore.setState((state) => {
     const base = {
+      username: asString(preferences.username, state.username),
+      firstLaunchAt: typeof preferences.firstLaunchAt === "string" ? preferences.firstLaunchAt : state.firstLaunchAt,
+      language: preferences.language === "system" || preferences.language === "en" || preferences.language === "zh"
+        ? preferences.language
+        : state.language,
+      appearance: preferences.appearance === "system" || isThemeName(preferences.appearance)
+        ? preferences.appearance
+        : state.appearance,
+      readingMode: preferences.readingMode === "paged" || preferences.readingMode === "scroll"
+        ? preferences.readingMode
+        : state.readingMode,
+      epubTypography: sanitizeEpubTypography(preferences.epubTypography, state.epubTypography),
+      sidebarView: preferences.sidebarView === "list" || preferences.sidebarView === "grid"
+        ? preferences.sidebarView
+        : state.sidebarView,
       commentPrompt: typeof preferences.commentPrompt === "string" ? preferences.commentPrompt : state.commentPrompt,
+      globalQuietProcess: asBoolean(preferences.globalQuietProcess, state.globalQuietProcess),
       sidebarTab: preferences.sidebarTab === "workspaces" || preferences.sidebarTab === "files" ? preferences.sidebarTab : state.sidebarTab,
       collapsedWorkspaceSources: isRecord(preferences.collapsedWorkspaceSources) ? (preferences.collapsedWorkspaceSources as Record<string, boolean>) : state.collapsedWorkspaceSources,
       hiddenWorkspaces: isRecord(preferences.hiddenWorkspaces) ? (preferences.hiddenWorkspaces as Record<string, boolean>) : state.hiddenWorkspaces,

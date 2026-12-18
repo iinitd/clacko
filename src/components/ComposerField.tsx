@@ -513,7 +513,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.overlayStrong,
   },
   attachmentRemoveText: {
-    color: theme.colors.onPrimary,
+    // Always light: the badge sits on the dark overlay over a photo, in both
+    // themes (onPrimary flips dark in dark mode).
+    color: theme.colors.textOnImage,
     fontSize: 15,
     lineHeight: 15,
     fontWeight: "600",

@@ -32,7 +32,13 @@ const TAB_TRAVEL = TAB_WIDTH + TAB_GAP;
  * native horizontal ScrollView so swiping stays smooth next to the vertical
  * scrollers inside each page instead of fighting them for the gesture.
  */
-export function SettingsTabsPane({ visible }: { visible?: boolean }) {
+export function SettingsTabsPane({
+  visible,
+  onSessionOpened,
+}: {
+  visible?: boolean;
+  onSessionOpened?: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const [page, setPage] = useState(0);
@@ -155,7 +161,7 @@ export function SettingsTabsPane({ visible }: { visible?: boolean }) {
         {pageWidth > 0 && pageHeight > 0 ? (
           <>
             <View style={{ width: pageWidth, height: pageHeight }}>
-              <ProfilePane />
+              <ProfilePane onSessionOpened={onSessionOpened} />
             </View>
             <View style={{ width: pageWidth, height: pageHeight }}>
               <SettingsPane />

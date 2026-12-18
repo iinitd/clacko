@@ -347,6 +347,69 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
 });
 
 /**
+ * The activity run as a sheet: every step labelled and separated, the step the
+ * turn is on expanded by default. Shared by the inline activity row and the
+ * quiet-mode dots so a hidden process can still be opened on demand.
+ */
+export function ActivitySheet({
+  visible,
+  items,
+  onClose,
+}: {
+  visible: boolean;
+  items: ActivityItem[];
+  onClose: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
+  // The sheet opens the step the turn is actually on by default.
+  const latest = items[items.length - 1];
+  const autoOpenId = latest?.id;
+  // Steps the reader has opened or closed by hand; everything else follows the
+  // automatic rule above.
+  const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
+  return (
+    <HalfSheet
+      visible={visible}
+      title={t("chat.activity")}
+      onClose={onClose}
+      scrollToEndOnOpen
+      // Header and body are separate children, two per step, so the headers
+      // sit at the even indices and stay pinned while their body scrolls.
+      stickyHeaderIndices={items.map((_, index) => index * 2)}
+    >
+      {items.flatMap((item, index) => {
+        const expanded = manualOpen[item.id] ?? item.id === autoOpenId;
+        return [
+          <ActivityStepHeader
+            key={`${item.id}-header`}
+            item={item}
+            first={index === 0}
+            open={expanded}
+            onToggle={() => {
+              setManualOpen((prev) => ({ ...prev, [item.id]: !expanded }));
+            }}
+          />,
+          expanded ? (
+            item.kind === "thought" ? (
+              <SelectableText
+                key={`${item.id}-body`}
+                text={item.text.trim() || "…"}
+                style={styles.stepBody}
+              />
+            ) : (
+              <ToolStepBody key={`${item.id}-body`} item={item} />
+            )
+          ) : (
+            <View key={`${item.id}-body`} />
+          ),
+        ];
+      })}
+    </HalfSheet>
+  );
+}
+
+/**
  * A run of reasoning and tool calls, in the order they happened. Collapsed it
  * is one two-line row built from the newest step; expanding opens a half sheet
  * with the whole run, each step labelled and separated.
@@ -377,12 +440,6 @@ export const ActivityRow = memo(function ActivityRow({
   const summary = summarizeActivity(items);
   const headerLabel = summary?.label ?? "";
   const preview = summary?.preview ?? "";
-  // The sheet opens the step the turn is actually on by default.
-  const autoOpenId = latest.id;
-  // Steps the reader has opened or closed by hand; everything else follows the
-  // automatic rule above.
-  const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
-
   return (
     <>
       <PressableRow
@@ -426,43 +483,7 @@ export const ActivityRow = memo(function ActivityRow({
           </View>
         ) : null}
       </PressableRow>
-      <HalfSheet
-        visible={open}
-        title={t("chat.activity")}
-        onClose={() => setOpen(false)}
-        scrollToEndOnOpen
-        // Header and body are separate children, two per step, so the headers
-        // sit at the even indices and stay pinned while their body scrolls.
-        stickyHeaderIndices={items.map((_, index) => index * 2)}
-      >
-        {items.flatMap((item, index) => {
-          const expanded = manualOpen[item.id] ?? item.id === autoOpenId;
-          return [
-            <ActivityStepHeader
-              key={`${item.id}-header`}
-              item={item}
-              first={index === 0}
-              open={expanded}
-              onToggle={() => {
-                setManualOpen((prev) => ({ ...prev, [item.id]: !expanded }));
-              }}
-            />,
-            expanded ? (
-              item.kind === "thought" ? (
-                <SelectableText
-                  key={`${item.id}-body`}
-                  text={item.text.trim() || "…"}
-                  style={styles.stepBody}
-                />
-              ) : (
-                <ToolStepBody key={`${item.id}-body`} item={item} />
-              )
-            ) : (
-              <View key={`${item.id}-body`} />
-            ),
-          ];
-        })}
-      </HalfSheet>
+      <ActivitySheet visible={open} items={items} onClose={() => setOpen(false)} />
     </>
   );
 });

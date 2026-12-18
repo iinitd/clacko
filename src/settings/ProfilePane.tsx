@@ -3,10 +3,15 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { PressableRow } from "../components/PressableRow";
 import { PromptDialog } from "../components/PromptDialog";
+import { showToast } from "../components/Toast";
 import { ActivityHeatmap } from "./ActivityHeatmap";
+import { useAgentActivityStore } from "../stores/agent-activity-store";
+import { useConnectionStore } from "../stores/connection-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { useBackendCatalogStore } from "../stores/backend-catalog-store";
+import { useSessionStore } from "../stores/session-store";
 import { sumTokenCounts, useTokenLedgerStore } from "../stores/token-ledger-store";
+import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { THEME } from "../styles/theme";
 import { useI18n, type Language } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
@@ -74,12 +79,24 @@ function workspaceName(cwd: string): string | null {
   return name || null;
 }
 
+interface RecentSessionRow {
+  id: string;
+  connectionId: string;
+  agentId: string;
+  cwd: string;
+  workspaceId: string | null;
+  title: string | null;
+  updatedAt: string;
+  connection: string;
+  workspace: string | null;
+}
+
 /**
  * The "Me" tab: a local nickname plus the usage numbers this device can see.
  * Everything here is derived from the cached catalog and preferences, so the
  * tab stays useful offline and never asks a backend for a new endpoint.
  */
-export function ProfilePane() {
+export function ProfilePane({ onSessionOpened }: { onSessionOpened?: () => void } = {}) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t, language } = useI18n();
@@ -131,13 +148,7 @@ export function ProfilePane() {
     let tokens = 0;
     let weekSessions = 0;
     const modelCounts = new Map<string, number>();
-    const recent: Array<{
-      id: string;
-      title: string | null;
-      updatedAt: string;
-      connection: string;
-      workspace: string | null;
-    }> = [];
+    const recent: RecentSessionRow[] = [];
     const now = Date.now();
 
     for (const entry of entries) {
@@ -154,13 +165,19 @@ export function ProfilePane() {
           tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) +
             (usage.cachedTokens ?? 0) + (usage.reasoningTokens ?? 0);
         }
-        recent.push({
-          id: `${entry.connectionId}:${agent.id}`,
-          title: agent.title,
-          updatedAt: agent.updatedAt,
-          connection: entry.label,
-          workspace: workspaceName(agent.cwd),
-        });
+        if (!agent.archivedAt) {
+          recent.push({
+            id: `${entry.connectionId}:${agent.id}`,
+            connectionId: entry.connectionId,
+            agentId: agent.id,
+            cwd: agent.cwd,
+            workspaceId: agent.workspaceId ?? null,
+            title: agent.title,
+            updatedAt: agent.updatedAt,
+            connection: entry.label,
+            workspace: workspaceName(agent.cwd),
+          });
+        }
       }
     }
 
@@ -186,6 +203,36 @@ export function ProfilePane() {
     : stats.tokens > 0
       ? formatTokens(stats.tokens)
       : "—";
+
+  function openRecentSession(session: RecentSessionRow) {
+    const connection = useConnectionStore.getState();
+    if (connection.activeConnectionId === session.connectionId &&
+      useSessionStore.getState().agentId === session.agentId) {
+      onSessionOpened?.();
+      return;
+    }
+    const openingStore = useWriterOpeningStore.getState();
+    if (openingStore.opening) return;
+    // Leave the settings sheet on the tap, matching the session switcher. The
+    // writer screen has its own opening state; waiting for the metadata read
+    // here made the row feel stuck behind a spinner.
+    const request = openingStore.open({
+      connectionId: session.connectionId,
+      agentId: session.agentId,
+      cwd: session.cwd,
+      workspaceId: session.workspaceId,
+    });
+    onSessionOpened?.();
+    void request.then((opened) => {
+      if (!opened) {
+        showToast(useWriterOpeningStore.getState().error ?? t("me.openSessionFailed"));
+        return;
+      }
+      useAgentActivityStore.getState().markSeen(session.connectionId, [session.agentId]);
+    }).catch((error) => {
+      showToast(error instanceof Error ? error.message : t("me.openSessionFailed"));
+    });
+  }
 
   return (
     <>
@@ -273,24 +320,35 @@ export function ProfilePane() {
 
         <Text style={styles.sectionLabel}>{t("me.recentSection")}</Text>
         <View style={styles.card}>
-          {stats.recent.length > 0 ? stats.recent.map((session, index) => (
-            <View key={session.id}>
-              {index > 0 ? <View style={styles.divider} /> : null}
-              <View style={styles.recentRow}>
-                <View style={styles.recentGlyph}>
-                  <Icon name="chat" size={14} color={theme.colors.textSecondary} />
-                </View>
-                <View style={styles.recentBody}>
-                  <Text style={styles.recentTitle} numberOfLines={1}>
-                    {session.title?.trim() || t("me.untitledSession")}
-                  </Text>
-                  <Text style={styles.recentMeta} numberOfLines={1}>
-                    {`${session.workspace ?? session.connection} · ${formatShortDate(session.updatedAt, language)}`}
-                  </Text>
-                </View>
+          {stats.recent.length > 0 ? stats.recent.map((session, index) => {
+            const title = session.title?.trim() || t("me.untitledSession");
+            return (
+              <View key={session.id}>
+                {index > 0 ? <View style={styles.divider} /> : null}
+                <PressableRow
+                  style={styles.recentRow}
+                  haptic="selection"
+                  scale={false}
+                  onPress={() => openRecentSession(session)}
+                  accessibilityRole="button"
+                  accessibilityLabel={title}
+                >
+                  <View style={styles.recentGlyph}>
+                    <Icon name="chat" size={14} color={theme.colors.textSecondary} />
+                  </View>
+                  <View style={styles.recentBody}>
+                    <Text style={styles.recentTitle} numberOfLines={1}>
+                      {title}
+                    </Text>
+                    <Text style={styles.recentMeta} numberOfLines={1}>
+                      {`${session.workspace ?? session.connection} · ${formatShortDate(session.updatedAt, language)}`}
+                    </Text>
+                  </View>
+                  <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
+                </PressableRow>
               </View>
-            </View>
-          )) : (
+            );
+          }) : (
             <Text style={styles.emptyText}>{t("me.recentEmpty")}</Text>
           )}
         </View>

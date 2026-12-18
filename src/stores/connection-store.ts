@@ -232,6 +232,8 @@ interface ConnectionStore {
   connect: () => Promise<void>;
   activateConnection: (id: string) => Promise<void>;
   disconnect: (id?: string) => Promise<void>;
+  /** Removes a saved connection from this device; built-in rows are fixed. */
+  removeConnection: (id: string) => Promise<void>;
   connectSaved: (id: string, options?: { reconnect?: boolean }) => Promise<void>;
   restoreConnections: () => Promise<void>;
   setDemoEnabled: (enabled: boolean) => Promise<void>;
@@ -696,6 +698,18 @@ export const useConnectionStore = create<ConnectionStore>()(
               await closing;
               if (connection) retiringClients.delete(connection.client);
             }
+          },
+
+          removeConnection: async (id) => {
+            const targetMode = get().connections.find((entry) => entry.id === id)?.mode
+              ?? get().savedConnections.find((entry) => entry.id === id)?.mode;
+            // Built-in rows are part of the app, not saved connections.
+            if (!targetMode || targetMode === "local" || targetMode === "demo") return;
+            await get().disconnect(id).catch(() => {});
+            set((state) => ({
+              savedConnections: state.savedConnections.filter((entry) => entry.id !== id),
+              connections: state.connections.filter((entry) => entry.id !== id),
+            }));
           },
 
           connectSaved: async (id, options) => {
