@@ -64,7 +64,8 @@ Files are read through the server's location-scoped `/api/fs` routes. They are n
 - Server passwords are stored in Clacko's saved connection profile, as with Paseo passwords and OpenClaw tokens.
 - Clacko archives rather than deletes sessions. Archiving uses `PATCH /api/session/:id` with `archived: true`, so the session disappears from normal lists but is not destroyed.
 - Directory listings do not include file sizes or modification times in this API; sizes show as zero in the file tree.
-- No file upload or attachment sending is implemented yet.
+- Workspace file import uploads raw bytes to `/api/experimental/fs/write`, which is an experimental endpoint and may change incompatibly.
+- Sending files as chat attachments is not implemented yet.
 - Only primary OpenCode agents are offered as providers; subagents are hidden.
 
 ## Verification status

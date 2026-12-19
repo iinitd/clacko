@@ -17,7 +17,6 @@ import { EditorView } from "../editor/EditorView";
 import { useContentStore } from "./content-store";
 import { getPlugin } from "../plugins";
 import type { PreviewRendererProps } from "../plugins";
-import { isWeb } from "../constants/platform";
 import { ContentActivityBanner } from "./ContentActivityBanner";
 import { useSessionStore } from "../stores/session-store";
 import { useEditorStore } from "../stores/editor-store";
@@ -164,11 +163,10 @@ export const ContentPreview = memo(function ContentPreview(
     plugin?.id === "markdown" || plugin?.id === "lark-working-copy"
       ? !documentPath && content.trim().length === 0
       : false;
-  // Root-scope previews (the web preview) own a header with the page title and
-  // the long-image actions; showing this generic bar too would duplicate it.
-  // The web build keeps the generic bar because its renderer has no header.
+  // Root-scope previews (the web preview) own a title bar on every platform;
+  // showing this generic bar too would duplicate it.
   const pluginOwnsHeader =
-    !isWeb && plugin?.kind === "preview" && plugin.scope === "root";
+    plugin?.kind === "preview" && plugin.scope === "root";
 
   return (
     <View style={styles.container}>

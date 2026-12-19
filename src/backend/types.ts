@@ -342,6 +342,11 @@ export interface WriterBackend {
    * read-only, and the editor hides its source save affordance.
    */
   writeTextFile?(cwd: string, path: string, text: string): Promise<void>;
+  /**
+   * Optional: create a file from raw bytes. Used by workspace file import;
+   * backends without it hide the import action.
+   */
+  writeBinaryFile?(cwd: string, path: string, bytes: Uint8Array): Promise<void>;
   /** Optional local-only file management. */
   createDirectory?(cwd: string, path: string): Promise<void>;
   moveEntry?(cwd: string, from: string, to: string): Promise<void>;

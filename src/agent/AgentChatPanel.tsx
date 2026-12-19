@@ -1508,7 +1508,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                         ) : (
                           <View style={styles.switcherGlyph}>
                             <Icon
-                              name="chat"
+                              name="chat-bubble"
                               size={15}
                               color={active ? theme.colors.text : theme.colors.textMuted}
                             />

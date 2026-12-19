@@ -9,8 +9,9 @@ import {
 import type { BackendDirectoryEntry } from "../backend";
 import { useConnectionStore } from "../stores/connection-store";
 import { PromptDialog } from "../components/PromptDialog";
+import { ImportDropdown } from "../components/ImportDropdown";
 import { showToast } from "../components/Toast";
-import { importFilesToWorkspace } from "./import-file";
+import { importFilesToWorkspace, importPhotosToWorkspace } from "./import-file";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import { hapticTap } from "../components/PressableRow";
@@ -84,11 +85,10 @@ export function AddWorkspacePane({
   const client = useConnectionStore((state) =>
     state.connections.find((connection) => connection.id === connectionId)?.client ?? null,
   );
-  // Folders can be created wherever the backend supports it (the built-in
-  // local workspace, and OpenCode through its shell). Importing files is still
-  // a local-workspace action.
+  // Folders and file imports follow the backend's capabilities: the built-in
+  // local workspace has both, and OpenCode implements them over its HTTP API.
   const canCreateFolder = Boolean(client?.createDirectory);
-  const canImportFiles = client?.kind === "local";
+  const canImportFiles = Boolean(client?.writeBinaryFile);
 
   const load = useCallback(async (nextRoot: string, nextPath: string) => {
     if (!connectionId) return;
@@ -108,9 +108,10 @@ export function AddWorkspacePane({
       setBrowseRoot(nextRoot);
       setPath(nextPath);
       setEntries(
-        directory.entries
-          .filter((entry) => entry.kind === "directory")
-          .sort((a, b) => a.name.localeCompare(b.name)),
+        directory.entries.slice().sort((a, b) => {
+          if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        }),
       );
     } catch (cause) {
       if (current !== generation.current) return;
@@ -147,17 +148,29 @@ export function AddWorkspacePane({
     }
   }
 
+  async function announceImport(result: { imported: number; canceled: boolean }) {
+    if (result.canceled) return;
+    showToast(
+      result.imported === 1
+        ? t("files.importedOne")
+        : t("files.importedMany", { count: result.imported }),
+    );
+    if (browseRoot) void load(browseRoot, path);
+  }
+
   async function importFiles() {
-    if (!currentAbsolute) return;
+    if (!currentAbsolute || !client?.writeBinaryFile) return;
     try {
-      const result = await importFilesToWorkspace(currentAbsolute, "");
-      if (result.canceled) return;
-      showToast(
-        result.imported === 1
-          ? t("files.importedOne")
-          : t("files.importedMany", { count: result.imported }),
-      );
-      if (browseRoot) void load(browseRoot, path);
+      await announceImport(await importFilesToWorkspace(client, currentAbsolute, ""));
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : t("files.couldNotImport"));
+    }
+  }
+
+  async function importPhotos() {
+    if (!currentAbsolute || !client?.writeBinaryFile) return;
+    try {
+      await announceImport(await importPhotosToWorkspace(client, currentAbsolute, ""));
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : t("files.couldNotImport"));
     }
@@ -245,18 +258,7 @@ export function AddWorkspacePane({
             </Pressable>
           ) : null}
           {canImportFiles ? (
-            <Pressable
-              style={({ pressed }) => [styles.actionPill, pressed && styles.actionPillPressed]}
-              onPress={() => {
-                hapticTap("light");
-                void importFiles();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.importFiles")}
-            >
-              <Icon name="plus" size={13} color={theme.colors.textSecondary} />
-              <Text style={styles.actionPillText}>{t("chat.importFiles")}</Text>
-            </Pressable>
+            <ImportDropdown onFiles={importFiles} onPhotos={importPhotos} />
           ) : null}
         </View>
       ) : null}
@@ -291,25 +293,36 @@ export function AddWorkspacePane({
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
       >
-        {entries.map((entry) => (
-          <Pressable
-            key={entry.path}
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            onPress={() => void load(browseRoot, entry.path)}
-            onPressIn={() => hapticTap("light")}
-            disabled={loading}
-            accessibilityRole="button"
-            accessibilityLabel={t("files.openEntry", { name: entry.name })}
-          >
-            <View style={styles.rowIcon}>
-              <Icon name="folder" size={16} color={theme.colors.textSecondary} />
+        {entries.map((entry) =>
+          entry.kind === "directory" ? (
+            <Pressable
+              key={entry.path}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+              onPress={() => void load(browseRoot, entry.path)}
+              onPressIn={() => hapticTap("light")}
+              disabled={loading}
+              accessibilityRole="button"
+              accessibilityLabel={t("files.openEntry", { name: entry.name })}
+            >
+              <View style={styles.rowIcon}>
+                <Icon name="folder" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <Text style={styles.rowText} numberOfLines={1}>
+                {entry.name}
+              </Text>
+              <Icon name="chevron-right" size={14} color={theme.colors.textMuted} />
+            </Pressable>
+          ) : (
+            <View key={entry.path} style={styles.row}>
+              <View style={styles.rowIcon}>
+                <Icon name="file" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <Text style={styles.rowText} numberOfLines={1}>
+                {entry.name}
+              </Text>
             </View>
-            <Text style={styles.rowText} numberOfLines={1}>
-              {entry.name}
-            </Text>
-            <Icon name="chevron-right" size={14} color={theme.colors.textMuted} />
-          </Pressable>
-        ))}
+          ),
+        )}
         {loading ? (
           <View style={styles.stateRow}>
             <RingSpinner size={14} />
@@ -317,7 +330,7 @@ export function AddWorkspacePane({
           </View>
         ) : null}
         {!loading && !error && entries.length === 0 ? (
-          <Text style={styles.stateText}>{t("files.emptyFolder")}</Text>
+          <Text style={styles.stateText}>{t("files.emptyFolderContents")}</Text>
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
@@ -419,6 +432,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
     backgroundColor: theme.colors.surface,
+    zIndex: 20,
   },
   actionPill: {
     flexDirection: "row",

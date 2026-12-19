@@ -137,6 +137,10 @@ export class OpenCodeBackend implements WriterBackend {
     return this.files.writeFile(cwd, path, text);
   }
 
+  writeBinaryFile(cwd: string, path: string, bytes: Uint8Array) {
+    return this.files.writeBinaryFile(cwd, path, bytes);
+  }
+
   createDirectory(cwd: string, path: string) {
     return this.files.createDirectory(cwd, path);
   }

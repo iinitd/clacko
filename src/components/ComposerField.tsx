@@ -340,8 +340,8 @@ export function ComposerField({
             <View style={variant === "embedded" ? compactStyles.sendInner : styles.sendInner}>
               <Icon
                 name="send"
-                size={variant === "embedded" ? COMPACT_COMPOSER_ICON_SIZE : 16}
-                color={disabled ? theme.colors.textMuted : theme.colors.onPrimary}
+                size={variant === "embedded" ? 21 : 22}
+                color={disabled ? theme.colors.textMuted : theme.colors.onSignature}
               />
             </View>
           </PressableRow>
@@ -364,7 +364,11 @@ export function ComposerField({
             hitSlop={6}
             accessibilityLabel={t("composer.stopGenerating")}
           >
-            <Icon name="stop" size={16} color={theme.colors.error} />
+            <Icon
+              name="stop"
+              size={variant === "embedded" ? COMPACT_COMPOSER_ICON_SIZE : 16}
+              color={theme.colors.error}
+            />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -396,7 +400,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.surface,
     borderRadius: THEME.radii.full,
     paddingLeft: THEME.spacing.md,
-    paddingRight: 6,
+    paddingRight: 9,
     paddingVertical: 6,
   },
   pillFill: {
@@ -441,15 +445,15 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingBottom: 0,
   },
   send: {
-    width: 32,
-    height: 32,
+    width: 29,
+    height: 29,
     borderRadius: THEME.radii.full,
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.signature,
     overflow: "hidden",
   },
   sendInner: {
-    width: 32,
-    height: 32,
+    width: 29,
+    height: 29,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -474,8 +478,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.accent,
   },
   cancelButton: {
-    width: 32,
-    height: 32,
+    width: 29,
+    height: 29,
     borderRadius: THEME.radii.full,
     backgroundColor: theme.colors.surface,
     alignItems: "center",
@@ -483,8 +487,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignSelf: "center",
   },
   cancelButtonEmbedded: {
-    width: 30,
-    height: 30,
+    width: 27,
+    height: 27,
   },
   attachmentRow: {
     flexDirection: "row",

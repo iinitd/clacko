@@ -156,9 +156,9 @@ export function desktopBridge() {
 /**
  * The minimal `File` stand-in the composer and the import flow use.
  *
- * `base64()` and `pickFileAsync` are the only members the app calls; anything
- * else throws so a future call site fails loudly instead of silently returning
- * the wrong bytes.
+ * `base64()`, `arrayBuffer()`, `name` and `pickFileAsync` are the only members
+ * the app calls; anything else throws so a future call site fails loudly
+ * instead of silently returning the wrong bytes.
  */
 export class File {
   uri: string;
@@ -167,12 +167,25 @@ export class File {
     this.uri = parts.map((part) => (typeof part === "string" ? part : part.uri)).join("");
   }
 
-  static async pickFileAsync(options?: { mimeType?: string }): Promise<{ canceled: boolean; result: File | null }> {
+  get name(): string {
+    const raw = this.uri.split("/").filter(Boolean).pop() ?? this.uri;
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+
+  static async pickFileAsync(options?: {
+    multipleFiles?: boolean;
+    mimeType?: string;
+  }): Promise<{ canceled: boolean; result: File | File[] | null }> {
     const fs = bridge();
     if (!fs) return { canceled: true, result: null };
     const picked = await fs.pickFile({ mimeType: options?.mimeType });
     if (picked.canceled || !picked.uri) return { canceled: true, result: null };
-    return { canceled: false, result: new File(picked.uri) };
+    const file = new File(picked.uri);
+    return { canceled: false, result: options?.multipleFiles ? [file] : file };
   }
 
   async base64(): Promise<string> {
@@ -181,6 +194,15 @@ export class File {
 
   async text(): Promise<string> {
     return readAsStringAsync(this.uri, { encoding: EncodingType.UTF8 });
+  }
+
+  async arrayBuffer(): Promise<ArrayBuffer> {
+    const binary = atob(await this.base64());
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes.buffer;
   }
 }
 

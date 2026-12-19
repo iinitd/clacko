@@ -1,19 +1,24 @@
 import type { BackendAttachment } from "../backend";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useWebPreviewStore } from "./web-preview-store";
 import { buildWebPreviewHtml } from "./html";
 import { THEME } from "../styles/theme";
 import { DocumentCommentBar } from "../editor/DocumentCommentBar";
+import { Icon } from "../components/Icon";
+import { hapticTap } from "../components/PressableRow";
 import { useEditorStore } from "../stores/editor-store";
 import { sendPreviewComment } from "./preview-comment";
 import type { WebPreviewProps } from "./WebPreview";
 import { useFilesStore } from "../stores/files-store";
 import { createPreviewStateScope, readPreviewState, writePreviewState } from "./preview-state";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
+import { useI18n } from "../i18n";
 
 export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBar, active = true }: WebPreviewProps) {
   const styles = useThemedStyles(makeStyles);
+  const theme = useTheme();
+  const { t } = useI18n();
   const snapshot = useWebPreviewStore((state) => state.snapshot);
   const error = useWebPreviewStore((state) => state.error);
   const loading = useWebPreviewStore((state) => state.loading);
@@ -78,6 +83,31 @@ export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBa
   useEffect(() => setSelectionText(null), [snapshot?.fingerprint]);
   return (
     <View style={styles.container}>
+      {snapshot ? (
+        <View style={styles.header}>
+          <Pressable
+            style={styles.titleBar}
+            onPress={onRequestFiles ? () => {
+              hapticTap("light");
+              onRequestFiles();
+            } : undefined}
+            disabled={!onRequestFiles}
+            accessibilityRole={onRequestFiles ? "button" : undefined}
+            accessibilityLabel={onRequestFiles ? t("chat.openFiles") : undefined}
+          >
+            <View style={styles.titleRow} pointerEvents="none">
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                {snapshot.title || "Web Preview"}
+              </Text>
+              {onRequestFiles ? (
+                <View style={styles.titleCaret}>
+                  <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
+                </View>
+              ) : null}
+            </View>
+          </Pressable>
+        </View>
+      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {snapshot ? (
         <iframe
@@ -104,6 +134,41 @@ export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBa
 }
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1, minHeight: 0, backgroundColor: theme.colors.background },
+  // Same geometry and type as DocumentToc so the file and web preview title
+  // bars read as one bar when switching pages.
+  header: {
+    position: "relative",
+    backgroundColor: theme.colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.borderSoft,
+    zIndex: 30,
+  },
+  titleBar: {
+    position: "relative",
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 48,
+  },
+  titleRow: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  titleCaret: {
+    position: "absolute",
+    right: -18,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+  },
+  headerTitle: {
+    flexShrink: 1,
+    textAlign: "center",
+    fontSize: 16,
+    fontWeight: "600",
+    letterSpacing: -0.01,
+    color: theme.colors.text,
+  },
   muted: { fontSize: 14, color: theme.colors.textMuted, textAlign: "center" },
   error: { padding: 6, color: theme.colors.error, backgroundColor: theme.colors.errorSoft, fontSize: 13 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },

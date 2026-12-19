@@ -72,6 +72,14 @@ export class OpenCodeFiles {
   }
 
   async writeFile(cwd: string, path: string, text: string): Promise<void> {
+    await this.writeBytes(cwd, path, new TextEncoder().encode(text));
+  }
+
+  async writeBinaryFile(cwd: string, path: string, bytes: Uint8Array): Promise<void> {
+    await this.writeBytes(cwd, path, new Uint8Array(bytes));
+  }
+
+  private async writeBytes(cwd: string, path: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     const target = normalizePath(cwd, path);
     if (!target.relative) {
       throw new OpenCodeRequestError("PROTOCOL_ERROR", "OpenCode file writes require a file path.");
@@ -84,7 +92,7 @@ export class OpenCodeFiles {
       // The endpoint only accepts a generic binary body; a text content type
       // is rejected with 415 before the bytes are read.
       headers: { "content-type": "application/octet-stream" },
-      body: new TextEncoder().encode(text),
+      body: bytes,
     });
   }
 

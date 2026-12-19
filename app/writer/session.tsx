@@ -1,7 +1,11 @@
 import { createPluginContext } from "../../src/content/plugin-context";
 import { hapticTap } from "../../src/components/PressableRow";
 import { showToast, ToastHost } from "../../src/components/Toast";
-import { importFilesToWorkspace } from "../../src/editor/import-file";
+import {
+  importFilesToWorkspace,
+  importPhotosToWorkspace,
+  type WorkspaceImportResult,
+} from "../../src/editor/import-file";
 import { SettingsTabsPane } from "../../src/settings/SettingsTabsPane";
 import { ConnectionForm } from "../../src/settings/ConnectionForm";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -28,6 +32,7 @@ import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ComposerModelBar } from "../../src/agent/ModelSwitcher";
 import { useComposerStatusHint } from "../../src/components/ComposerField";
 import { Icon } from "../../src/components/Icon";
+import { ImportDropdown } from "../../src/components/ImportDropdown";
 import { PressableRow } from "../../src/components/PressableRow";
 import { ContentPreview } from "../../src/content/ContentPreview";
 import { SharedComposer } from "../../src/components/SharedComposer";
@@ -50,7 +55,8 @@ import { useI18n } from "../../src/i18n";
 import { normalizeWorkspaceCwd } from "../../src/stores/workspace-session-key";
 import { useEditorStore } from "../../src/stores/editor-store";
 import { previewDirectoryEntries, useFilesStore } from "../../src/stores/files-store";
-import { usePreferencesStore } from "../../src/stores/preferences-store";
+import { usePreferencesStore, workspaceEmojiKey } from "../../src/stores/preferences-store";
+import { parseWorkspaceDoodle, WorkspaceDoodle } from "../../src/components/WorkspaceDoodle";
 import { useKeyboardInset } from "../../src/hooks/use-keyboard-inset";
 import { useRouter } from "expo-router";
 import { useContentStore } from "../../src/content/content-store";
@@ -377,6 +383,13 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // workspace sheet first.
   const completedSessions = useAgentActivityStore((s) => s.completedAt);
   const runningSessions = useAgentActivityStore((s) => s.running);
+  const activeConnectionId = useConnectionStore((s) => s.activeConnectionId);
+  const sessionCwd = useSessionStore((s) => s.cwd);
+  const workspaceEmojis = usePreferencesStore((s) => s.workspaceEmojis);
+  const activeWorkspaceIcon = activeConnectionId && sessionCwd
+    ? workspaceEmojis[workspaceEmojiKey(activeConnectionId, sessionCwd)]
+    : undefined;
+  const activeWorkspaceDoodle = parseWorkspaceDoodle(activeWorkspaceIcon);
   const dotRing = useTheme().palette.statusDotRing;
   // A session that started running again is showing its breathing icon; its
   // older completion mark must not also leave the header dot on.
@@ -415,6 +428,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   );
   const openDocumentPath = useEditorStore((state) => state.documentPath);
   const localBackend = useConnectionStore((state) => state.client?.kind === "local");
+  const importClient = useConnectionStore((state) => state.client);
+  const canImportFiles = Boolean(importClient?.writeBinaryFile);
   const [filesRefreshToken, setFilesRefreshToken] = useState(0);
   // Imports from outside the app bump this so the open file sheet re-lists.
   const filesRefreshSignal = useFilesStore((state) => state.refreshSignal);
@@ -468,28 +483,38 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     setFilesFolder(folderForOpenDocument());
     useEditorStore.getState().openFilesSheet();
   }, [folderForOpenDocument]);
+  const finishImport = useCallback(async (result: WorkspaceImportResult) => {
+    if (result.canceled) return;
+    setFilesRefreshToken((token) => token + 1);
+    // Importing is a read action: leave the browser and open what arrived,
+    // the same way picking a file in the sheet does.
+    const first = result.paths[0];
+    if (first && liveFilesCwd && await openWorkspaceDocument(liveFilesCwd, first)) {
+      useEditorStore.getState().closeFilesSheet();
+      useEditorStore.getState().showDocumentView();
+    }
+    showToast(
+      result.imported === 1
+        ? t("files.importedOne")
+        : t("files.importedMany", { count: result.imported }),
+    );
+  }, [liveFilesCwd, t]);
   const importFiles = useCallback(async () => {
-    if (!liveFilesCwd) return;
+    if (!liveFilesCwd || !importClient?.writeBinaryFile) return;
     try {
-      const result = await importFilesToWorkspace(liveFilesCwd, filesFolder);
-      if (result.canceled) return;
-      setFilesRefreshToken((token) => token + 1);
-      // Importing is a read action: leave the browser and open what arrived,
-      // the same way picking a file in the sheet does.
-      const first = result.paths[0];
-      if (first && await openWorkspaceDocument(liveFilesCwd, first)) {
-        useEditorStore.getState().closeFilesSheet();
-        useEditorStore.getState().showDocumentView();
-      }
-      showToast(
-        result.imported === 1
-          ? t("files.importedOne")
-          : t("files.importedMany", { count: result.imported }),
-      );
+      await finishImport(await importFilesToWorkspace(importClient, liveFilesCwd, filesFolder));
     } catch (error) {
       showToast(error instanceof Error ? error.message : t("files.couldNotImport"));
     }
-  }, [liveFilesCwd, filesFolder]);
+  }, [finishImport, importClient, liveFilesCwd, filesFolder, t]);
+  const importPhotos = useCallback(async () => {
+    if (!liveFilesCwd || !importClient?.writeBinaryFile) return;
+    try {
+      await finishImport(await importPhotosToWorkspace(importClient, liveFilesCwd, filesFolder));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("files.couldNotImport"));
+    }
+  }, [finishImport, importClient, liveFilesCwd, filesFolder, t]);
   // Android hardware back (and any host close request) walks up the folder
   // stack before closing the sheet.
   // The file sheet lives in the editor store so the document header can open
@@ -689,7 +714,17 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           }
         >
           <View style={styles.workspacesGlyph}>
-            <Icon name="grid" size={19} color={theme.colors.textSecondary} />
+            {activeWorkspaceDoodle ? (
+              <WorkspaceDoodle
+                name={activeWorkspaceDoodle}
+                size={19}
+                color={theme.colors.textSecondary}
+              />
+            ) : activeWorkspaceIcon ? (
+              <Text style={styles.workspacesEmoji}>{activeWorkspaceIcon}</Text>
+            ) : (
+              <Icon name="grid" size={19} color={theme.colors.textSecondary} />
+            )}
             {hasCompletedSession ? (
               <View style={[styles.workspacesDot, { borderColor: dotRing }]} />
             ) : null}
@@ -707,9 +742,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               haptic="light"
               accessibilityLabel={t("chat.showDocument")}
             >
-              <Text style={[styles.mobileTabLabel, page === 0 && styles.mobileTabLabelActive]}>
-                {t("content.file")}
-              </Text>
+              <Icon
+                name="file"
+                size={17}
+                color={page === 0 ? theme.colors.text : theme.colors.textSecondary}
+              />
             </PressableRow>
             <PressableRow
               style={styles.mobileTab}
@@ -717,9 +754,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               haptic="light"
               accessibilityLabel={t("chat.showChat")}
             >
-              <Text style={[styles.mobileTabLabel, page === 1 && styles.mobileTabLabelActive]}>
-                {t("chat.chat")}
-              </Text>
+              <Icon
+                name="chat-bubble"
+                size={17}
+                color={page === 1 ? theme.colors.text : theme.colors.textSecondary}
+              />
             </PressableRow>
           </View>
         </View>
@@ -1025,9 +1064,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         scrollable={false}
       >
     <View style={styles.filesPaneContent}>
-          {fileActions.canManage || (localBackend && liveFilesCwd) ? (
+          {fileActions.canCreateFolder || (canImportFiles && liveFilesCwd) ? (
             <View style={styles.filesToolbar}>
-              {fileActions.canManage ? (
+              {fileActions.canCreateFolder ? (
                 <PressableRow
                   style={styles.filesPill}
                   onPress={() => fileActions.openNewFolder(filesFolder)}
@@ -1040,18 +1079,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
                 </PressableRow>
               ) : null}
-              {localBackend && liveFilesCwd ? (
-                <PressableRow
-                  style={styles.filesPill}
-                  onPress={() => void importFiles()}
-                  haptic="light"
-                  scale={false}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("chat.importFiles")}
-                >
-                  <Icon name="plus" size={13} color={theme.colors.textSecondary} />
-                  <Text style={styles.filesPillText}>{t("chat.importFiles")}</Text>
-                </PressableRow>
+              {canImportFiles && liveFilesCwd ? (
+                <ImportDropdown onFiles={importFiles} onPhotos={importPhotos} />
               ) : null}
             </View>
           ) : null}
@@ -1141,6 +1170,12 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  workspacesEmoji: {
+    fontSize: 16,
+    lineHeight: 21,
+    textAlign: "center",
+    includeFontPadding: false,
+  },
   workspacesDot: {
     position: "absolute",
     top: 0,
@@ -1187,14 +1222,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
   },
-  mobileTabLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: theme.colors.textSecondary,
-  },
-  mobileTabLabelActive: {
-    color: theme.colors.text,
-  },
   pager: {
     flex: 1,
     flexDirection: "row",
@@ -1240,6 +1267,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
     backgroundColor: theme.colors.surface,
+    zIndex: 20,
   },
   filesPill: {
     flexDirection: "row",

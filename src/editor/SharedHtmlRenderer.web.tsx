@@ -367,6 +367,7 @@ export function SharedHtmlRendererWeb({
           open={tocOpen}
           onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
+          onOpenFiles={onRequestFiles}
         />
       ) : null}
 

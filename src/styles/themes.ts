@@ -22,6 +22,9 @@ export type ThemeName = "light" | "dark";
 export interface ThemeColors {
   primary: string;
   primaryLight: string;
+  /** Bright yellow used for the primary send action. */
+  signature: string;
+  onSignature: string;
   accent: string;
   accentSoft: string;
   background: string;
@@ -112,6 +115,8 @@ export interface ThemeDefinition {
 const lightColors: ThemeColors = {
   primary: "#18181b",
   primaryLight: "#3f3f46",
+  signature: "#ffe600",
+  onSignature: "#18181b",
   accent: "#5b5bd6",
   accentSoft: "#eeeefe",
   background: "#ffffff",
@@ -176,6 +181,8 @@ const lightColors: ThemeColors = {
 const darkColors: ThemeColors = {
   primary: "#f5f5f6",
   primaryLight: "#d4d4d8",
+  signature: "#ffd60a",
+  onSignature: "#18181b",
   accent: "#818cf8",
   accentSoft: "#1e1b4b",
   background: "#17171a",

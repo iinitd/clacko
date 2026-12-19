@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   View,
   Text,
   StyleSheet,
@@ -17,7 +16,13 @@ import { useSessionStore } from "../stores/session-store";
 import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { localProviderPreset } from "../backend/local/presets";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
-import { getBackendPreferences, hiddenWorkspaceKey, toggleBackendWorkspacePin, usePreferencesStore } from "../stores/preferences-store";
+import {
+  getBackendPreferences,
+  hiddenWorkspaceKey,
+  toggleBackendWorkspacePin,
+  usePreferencesStore,
+  workspaceEmojiKey,
+} from "../stores/preferences-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { groupDirectoryWorkspaces, type DirectoryWorkspace } from "./directory-workspaces";
 import { AddWorkspacePane } from "./AddWorkspacePane";
@@ -25,6 +30,8 @@ import { PressableRow, hapticTap } from "../components/PressableRow";
 import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
+import { WorkspaceIconDialog } from "../components/WorkspaceIconDialog";
+import { parseWorkspaceDoodle, WorkspaceDoodle } from "../components/WorkspaceDoodle";
 import { ConnectionBanner, type ConnectionBannerStatus } from "../components/ConnectionBanner";
 import MaskedView from "@react-native-masked-view/masked-view";
 import { THEME } from "../styles/theme";
@@ -68,12 +75,15 @@ function WorkspaceGridIcon({
   active,
   completed,
   favorite,
+  emoji,
 }: {
   running: boolean;
   active: boolean;
   completed: boolean;
   // Favourited (pinned): the glyph warms to yellow with the name.
   favorite: boolean;
+  /** Custom workspace emoji; replaces the grid glyph when idle. */
+  emoji?: string;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -88,26 +98,27 @@ function WorkspaceGridIcon({
     );
   }
 
+  const doodle = parseWorkspaceDoodle(emoji);
+  const tint = favorite
+    ? theme.colors.favorite
+    : active
+      ? theme.colors.text
+      : theme.colors.textSecondary;
   return (
     <View style={styles.rowGlyph}>
-      <Icon
-        name="grid"
-        size={16}
-        color={
-          favorite
-            ? theme.colors.favorite
-            : active
-              ? theme.colors.text
-              : theme.colors.textSecondary
-        }
-      />
+      {doodle ? (
+        <WorkspaceDoodle name={doodle} size={16} color={tint} />
+      ) : emoji ? (
+        <Text style={styles.workspaceEmoji}>{emoji}</Text>
+      ) : (
+        <Icon name="grid" size={16} color={tint} />
+      )}
       {completed ? (
         <View
           style={[
             styles.rowDoneDot,
             {
               borderColor: dotRing,
-              // A favourite row is already gold; a green dot breaks the ramp.
               backgroundColor: favorite ? theme.colors.favorite : theme.colors.success,
             },
           ]}
@@ -203,6 +214,13 @@ export function WorkspacePane({
     boundaryLabel?: string | null;
   } | null>(null);
   const [newWorkspaceVisible, setNewWorkspaceVisible] = useState(false);
+  const [menuRowKey, setMenuRowKey] = useState<string | null>(null);
+  const [emojiTarget, setEmojiTarget] = useState<{
+    connectionId: string;
+    cwd: string;
+    label: string;
+    emoji: string;
+  } | null>(null);
   const operationInFlight = useRef(false);
   const operationGeneration = useRef(0);
   const mounted = useRef(true);
@@ -373,47 +391,65 @@ export function WorkspacePane({
   // directory and every session in it, and opening the folder again brings the
   // row back. Sessions are only archived from the session list, so this never
   // cascades into archiveAgent().
-  function confirmRemoveWorkspace(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
-    const label = ws.label;
-    const active = source.connectionId === activeConnectionId && ws.cwds.includes(activeCwd);
-    Alert.alert(
-      t("workspace.removeWorkspaceTitle", { name: label }),
-      active ? t("workspace.removeWorkspaceActiveBody") : t("workspace.removeWorkspaceBody"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("common.remove"),
-          style: "destructive",
-          onPress: () => {
-            hapticTap("warning");
-            usePreferencesStore.getState().hideWorkspace(source.connectionId, ws.cwd);
-          },
-        },
-      ],
-    );
+  function openEmojiDialog(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
+    setEmojiTarget({
+      connectionId: source.connectionId,
+      cwd: ws.cwd,
+      label: ws.label,
+      emoji: preferences.workspaceEmojis[workspaceEmojiKey(source.connectionId, ws.cwd)] ?? "",
+    });
+  }
+
+  function archiveWorkspace(source: BackendCatalogEntry, ws: DirectoryWorkspace) {
+    setMenuRowKey(null);
+    hapticTap("warning");
+    usePreferencesStore.getState().hideWorkspace(source.connectionId, ws.cwd);
+    showToast(t("workspace.archived"));
   }
 
   function renderRow(source: BackendCatalogEntry, contextKey: string | undefined, ws: DirectoryWorkspace) {
     const key = catalogItemKey(source.connectionId, ws.cwd);
+    const menuOpen = menuRowKey === key;
     const active = source.connectionId === activeConnectionId && ws.cwds.includes(activeCwd);
     const recent = getBackendPreferences(contextKey ?? null).recentWorkspaces.find((entry) => normalizeWorkspaceCwd(entry.cwd) === ws.cwd);
     const pinned = Boolean(recent?.pinnedAt);
+    const emoji = preferences.workspaceEmojis[workspaceEmojiKey(source.connectionId, ws.cwd)];
     const workspaceRunning = ws.sessions.some(({ agent }) =>
       agent.status === "running" ||
       Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
+    const iconView = (favorite: boolean) => (
+      <View style={styles.rowIcon}>
+        <WorkspaceGridIcon
+          running={workspaceRunning || busyKey === key}
+          active={active}
+          completed={workspaceCompleted}
+          favorite={favorite}
+          emoji={emoji}
+        />
+      </View>
+    );
     // Favouriting a workspace paints it with the warm ramp; the star and the
     // name then agree instead of using two different yellows.
     return (
-      <View key={key}>
+      <View
+        key={key}
+        style={[
+          styles.row,
+          menuOpen && (pinned ? styles.rowExpandedFavorite : styles.rowExpanded),
+          active && (pinned ? styles.rowActiveFavorite : styles.rowActive),
+        ]}
+      >
         <PressableRow
-          style={[
-            styles.row,
-            active && (pinned ? styles.rowActiveFavorite : styles.rowActive),
-          ]}
-          onPress={() => void switchTo(source, ws)}
-          onLongPress={() => confirmRemoveWorkspace(source, ws)}
+          onPress={() => {
+            setMenuRowKey(null);
+            void switchTo(source, ws);
+          }}
+          onLongPress={() => {
+            hapticTap("light");
+            setMenuRowKey((current) => (current === key ? null : key));
+          }}
           pressDelay={120}
           delayLongPress={350}
           haptic="selection"
@@ -429,14 +465,7 @@ export function WorkspacePane({
                 {/* The glyph stays outside the mask: painted in the ramp's first
                     stop it joins the name seamlessly, and the status dot keeps
                     its own colour and ring instead of being masked away. */}
-                <View style={styles.rowIcon}>
-                  <WorkspaceGridIcon
-                    running={workspaceRunning || busyKey === key}
-                    active={active}
-                    completed={workspaceCompleted}
-                    favorite
-                  />
-                </View>
+                {iconView(true)}
                 <MaskedView
                   style={styles.favoriteMasked}
                   maskElement={
@@ -460,14 +489,7 @@ export function WorkspacePane({
               </>
             ) : (
               <>
-                <View style={styles.rowIcon}>
-                  <WorkspaceGridIcon
-                    running={workspaceRunning || busyKey === key}
-                    active={active}
-                    completed={workspaceCompleted}
-                    favorite={false}
-                  />
-                </View>
+                {iconView(false)}
                 <View style={styles.rowBody}>
                   <Text style={[styles.rowTitle, active && styles.rowTitleActive]} numberOfLines={1} ellipsizeMode="head">
                     {ws.label}
@@ -497,6 +519,62 @@ export function WorkspacePane({
             ) : null}
           </View>
         </PressableRow>
+        {menuOpen ? (
+          <View style={styles.rowActionBar}>
+            <PressableRow
+              style={styles.rowAction}
+              haptic="light"
+              scale={false}
+              pressTint={false}
+              pressedStyle={styles.rowActionPressed}
+              onPress={() => {
+                setMenuRowKey(null);
+                hapticTap("light");
+                openEmojiDialog(source, ws);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t("workspace.setEmoji")}
+            >
+              <Icon
+                name="edit"
+                size={14}
+                color={pinned ? theme.colors.annotationBorder : theme.colors.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.rowActionText,
+                  pinned && { color: theme.colors.annotationBorder },
+                ]}
+              >
+                {t("workspace.setEmoji")}
+              </Text>
+            </PressableRow>
+            <PressableRow
+              style={styles.rowAction}
+              haptic="warning"
+              scale={false}
+              pressTint={false}
+              pressedStyle={styles.rowActionPressed}
+              onPress={() => archiveWorkspace(source, ws)}
+              accessibilityRole="button"
+              accessibilityLabel={t("workspace.archive")}
+            >
+              <Icon
+                name="archive"
+                size={14}
+                color={pinned ? theme.colors.annotationBorder : theme.colors.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.rowActionText,
+                  pinned && { color: theme.colors.annotationBorder },
+                ]}
+              >
+                {t("workspace.archive")}
+              </Text>
+            </PressableRow>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -531,7 +609,7 @@ export function WorkspacePane({
               accessibilityRole="button"
               accessibilityLabel={t("workspace.manageConnections")}
             >
-              <Icon name="sliders" size={12} color={theme.colors.textSecondary} />
+              <Icon name="link" size={12} color={theme.colors.textSecondary} />
               <Text style={styles.addPillText}>{t("workspace.manageConnections")}</Text>
             </PressableRow>
           ) : (
@@ -863,6 +941,24 @@ export function WorkspacePane({
       </Modal>
     ) : null}
 
+    <WorkspaceIconDialog
+      visible={emojiTarget !== null}
+      title={t("workspace.setEmojiTitle")}
+      message={t("workspace.setEmojiHint")}
+      initialValue={emojiTarget?.emoji ?? ""}
+      onCancel={() => setEmojiTarget(null)}
+      onSubmit={(value) => {
+        const target = emojiTarget;
+        setEmojiTarget(null);
+        if (!target) return;
+        usePreferencesStore.getState().setWorkspaceEmoji(
+          target.connectionId,
+          target.cwd,
+          value,
+        );
+      }}
+    />
+
     </>
   );
 }
@@ -925,6 +1021,40 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   row: {
     borderRadius: 9,
     marginVertical: 1,
+    overflow: "hidden",
+  },
+  rowExpanded: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+  },
+  rowExpandedFavorite: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.annotationBorder,
+  },
+  rowActionBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingTop: 2,
+    paddingBottom: 8,
+  },
+  rowAction: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  rowActionPressed: {
+    opacity: 0.65,
+  },
+  rowActionText: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: theme.colors.textSecondary,
   },
   rowActiveFavorite: {
     backgroundColor: theme.colors.favoriteSoft,
@@ -950,6 +1080,12 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     height: 18,
     alignItems: "center",
     justifyContent: "center",
+  },
+  workspaceEmoji: {
+    fontSize: 14,
+    lineHeight: 18,
+    textAlign: "center",
+    includeFontPadding: false,
   },
 
   rowDoneDot: {

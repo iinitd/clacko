@@ -7,6 +7,7 @@ import { buildWebPreviewHtml } from "./html";
 import { THEME } from "../styles/theme";
 import { DocumentCommentBar } from "../editor/DocumentCommentBar";
 import { Icon } from "../components/Icon";
+import { hapticTap } from "../components/PressableRow";
 import { ExportAction } from "../components/ExportAction";
 import { ExportSheet } from "../components/ExportSheet";
 import { useEditorStore } from "../stores/editor-store";
@@ -17,14 +18,12 @@ import { useFilesStore } from "../stores/files-store";
 import { createPreviewStateScope, readPreviewState, writePreviewState } from "./preview-state";
 import { canExportLongImage } from "../editor/export-long-image";
 import type { ExportMetrics } from "../editor/export-slices";
-import { useSessionStore } from "../stores/session-store";
 import { useI18n } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 export function WebPreview({
   hideInlineCommentBar,
   onRequestFiles,
-  onRequestAgent,
   active = true,
 }: WebPreviewProps) {
   const styles = useThemedStyles(makeStyles);
@@ -39,7 +38,6 @@ export function WebPreview({
   const [exportOpen,setExportOpen]=useState(false);
   const [layoutWidth,setLayoutWidth]=useState(390);
   const metricsRequestsRef=useRef(new Map<string,{resolve:(metrics:ExportMetrics|null)=>void;timer:ReturnType<typeof setTimeout>}>());
-  const isStreaming=useSessionStore(state=>state.isStreaming);
   // Dev keeps the entry visible before a native rebuild so the sheet can be
   // reviewed; it shows a rebuild hint instead of rendering.
   const exportAvailable=canExportLongImage||__DEV__;
@@ -120,62 +118,45 @@ export function WebPreview({
     <View style={styles.container}>
       {snapshot ? (
         <View style={styles.header}>
-          {onRequestFiles ? (
-            <View style={[styles.headerSide, styles.headerLeft]}>
-              <Pressable
-                style={styles.headerAction}
-                onPress={onRequestFiles}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.openFiles")}
-                hitSlop={8}
-              >
-                <View style={styles.headerActionInner}>
-                  <Icon name="folder" size={20} color={theme.colors.textSecondary} />
+          <Pressable
+            style={styles.titleBar}
+            onPress={onRequestFiles ? () => {
+              hapticTap("light");
+              onRequestFiles();
+            } : undefined}
+            disabled={!onRequestFiles}
+            accessibilityRole={onRequestFiles ? "button" : undefined}
+            accessibilityLabel={onRequestFiles ? t("chat.openFiles") : undefined}
+          >
+            <View style={styles.titleRow} pointerEvents="none">
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                {snapshot.title || "Web Preview"}
+              </Text>
+              {onRequestFiles ? (
+                // Outside the centring box: the caret hangs off the title's
+                // right edge without pulling the title left, like DocumentToc.
+                <View style={styles.titleCaret}>
+                  <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
                 </View>
-              </Pressable>
+              ) : null}
             </View>
-          ) : (
-            <View style={styles.headerSide} />
-          )}
-          <View style={styles.headerCenter} pointerEvents="none">
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {snapshot.title || "Web Preview"}
-            </Text>
-          </View>
-          <View style={[styles.headerSide, styles.headerRight]}>
-            {onRequestAgent ? (
-              <Pressable
-                style={styles.headerAction}
-                onPress={onRequestAgent}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.openAgentChat")}
-                hitSlop={8}
-              >
-                <View style={styles.headerActionInner}>
-                  <Icon name="chat" size={20} color={theme.colors.textSecondary} />
-                  {isStreaming ? <View style={styles.agentDot} /> : null}
-                </View>
-              </Pressable>
-            ) : null}
-            {exportAvailable ? (
-              <Pressable
-                style={styles.headerAction}
-                onPress={() => setMenuOpen((value) => !value)}
-                accessibilityRole="button"
-                accessibilityLabel={t("editor.documentInfo")}
-                accessibilityState={{ expanded: menuOpen }}
-                hitSlop={8}
-              >
-                <View style={styles.headerActionInner}>
-                  <Icon
-                    name="more"
-                    size={19}
-                    color={menuOpen ? theme.colors.text : theme.colors.textSecondary}
-                  />
-                </View>
-              </Pressable>
-            ) : null}
-          </View>
+          </Pressable>
+          {exportAvailable ? (
+            <Pressable
+              style={styles.menuButton}
+              onPress={() => setMenuOpen((value) => !value)}
+              accessibilityRole="button"
+              accessibilityLabel={t("editor.documentInfo")}
+              accessibilityState={{ expanded: menuOpen }}
+              hitSlop={8}
+            >
+              <Icon
+                name="more"
+                size={19}
+                color={menuOpen ? theme.colors.text : theme.colors.textMuted}
+              />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -257,52 +238,50 @@ export function WebPreview({
 }
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1, minHeight: 0, backgroundColor: theme.colors.background },
+  // Same geometry and type as DocumentToc so the file and web preview title
+  // bars read as one bar when switching pages.
   header: {
-    height: 48,
-    flexDirection: "row",
-    alignItems: "center",
+    position: "relative",
     backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.borderSoft,
     zIndex: 30,
   },
-  // Both sides share one width so the page title stays on the screen's centre
-  // line even though the right side carries two buttons.
-  headerSide: { width: 88, height: 48, flexDirection: "row", alignItems: "center" },
-  headerLeft: { paddingLeft: THEME.spacing.xs },
-  headerRight: { justifyContent: "flex-end", paddingRight: THEME.spacing.xs },
-  headerAction: {
-    width: 40,
-    height: 40,
-    borderRadius: THEME.radii.md,
-    overflow: "hidden",
+  titleBar: {
+    position: "relative",
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 48,
   },
-  headerActionInner: {
-    width: 40,
-    height: 40,
+  titleRow: {
     alignItems: "center",
     justifyContent: "center",
   },
-  headerCenter: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
-  headerTitle: {
-    maxWidth: "100%",
-    paddingHorizontal: THEME.spacing.sm,
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 0.1,
-    textTransform: "uppercase",
-    color: theme.colors.textMuted,
-  },
-  agentDot: {
+  titleCaret: {
     position: "absolute",
-    top: 6,
-    right: 6,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.colors.success,
-    borderWidth: 1,
-    borderColor: theme.colors.background,
+    right: -18,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+  },
+  menuButton: {
+    position: "absolute",
+    right: THEME.spacing.xs,
+    top: 0,
+    bottom: 0,
+    width: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2,
+  },
+  headerTitle: {
+    flexShrink: 1,
+    textAlign: "center",
+    fontSize: 16,
+    fontWeight: "600",
+    letterSpacing: -0.01,
+    color: theme.colors.text,
   },
   body: { flex: 1, minHeight: 0, position: "relative" },
   menuScrim: {

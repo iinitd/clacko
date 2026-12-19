@@ -1628,6 +1628,10 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       await writeLocalText(normalizeLocalCwd(cwd), path, text);
     },
 
+    async writeBinaryFile(cwd: string, path: string, bytes: Uint8Array): Promise<void> {
+      await writeLocalBinary(normalizeLocalCwd(cwd), path, bytes);
+    },
+
     async createDirectory(cwd: string, path: string): Promise<void> {
       await makeLocalDirectory(normalizeLocalCwd(cwd), path);
     },

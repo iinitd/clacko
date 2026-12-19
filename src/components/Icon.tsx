@@ -8,11 +8,13 @@ import { useTheme } from "../styles/use-appearance";
 export type IconName =
   | "folder"
   | "folder-open"
+  | "link"
   | "edit"
   | "check"
   | "stop"
   | "refresh"
   | "chat"
+  | "chat-bubble"
   | "settings"
   | "chevron-right"
   | "chevron-left"
@@ -67,16 +69,23 @@ export function Icon({
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       {name === "folder-open" ? (
-        <>
-          <Path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V10H3z" {...common} />
-          <Path d="M3 10h18l-2.2 7.6a2 2 0 0 1-1.9 1.4H6.1a2 2 0 0 1-1.9-1.4z" {...common} />
-        </>
+        <Path
+          d="M5.3 14.8L6.7 11.8C7.2 10.2 8.6 9.8 11.5 9.8H17.3C20.1 9.8 21.9 11.5 21.4 13.8C21.2 17.6 18.8 20.3 15.2 20.3H8.8C5.4 20.3 1.8 18.4 1.8 14.2V6.8C1.8 4.2 3.8 3 6.8 3H7.2C8.2 3 9.1 3.2 9.7 4.2L10.3 4.9C10.9 5.4 11.6 5.6 12.6 5.6H14.6C17 5.6 18.4 7.4 18.4 9.8"
+          {...common}
+        />
       ) : null}
       {name === "folder" ? (
         <Path
-          d="M3 6a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"
+          d="M3 8a4 4 0 0 1 4-4h4l2 2.5h4a4 4 0 0 1 4 4V16a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"
           {...common}
         />
+      ) : null}
+      {name === "link" ? (
+        <>
+          <Path d="M9 17H7A5 5 0 0 1 7 7h2" {...common} />
+          <Path d="M15 7h2a5 5 0 1 1 0 10h-2" {...common} />
+          <Line x1="8" y1="12" x2="16" y2="12" {...common} />
+        </>
       ) : null}
       {name === "edit" ? (
         <>
@@ -104,6 +113,12 @@ export function Icon({
       {name === "chat" ? (
         <Path
           d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
+          {...common}
+        />
+      ) : null}
+      {name === "chat-bubble" ? (
+        <Path
+          d="M8.5 4h7A5.5 5.5 0 0 1 21 9.5v3a5.5 5.5 0 0 1-5.5 5.5h-3L8.5 22V18a5.5 5.5 0 0 1-5.5-5.5v-3A5.5 5.5 0 0 1 8.5 4z"
           {...common}
         />
       ) : null}
@@ -165,8 +180,11 @@ export function Icon({
       ) : null}
       {name === "file" ? (
         <>
-          <Path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" {...common} />
-          <Polyline points="14 3 14 9 20 9" {...common} />
+          <Path
+            d="M14 3H9.5A5.5 5.5 0 0 0 4 8.5v7A5.5 5.5 0 0 0 9.5 21h5A5.5 5.5 0 0 0 20 15.5V11z"
+            {...common}
+          />
+          <Path d="M14 3v5.5a2.5 2.5 0 0 0 2.5 2.5H20" {...common} />
         </>
       ) : null}
       {name === "close" ? (
@@ -240,21 +258,36 @@ export function Icon({
       ) : null}
       {name === "grid" ? (
         <>
-          <Rect x="3" y="3" width="7" height="7" rx="1.5" {...common} />
-          <Rect x="14" y="3" width="7" height="7" rx="1.5" {...common} />
-          <Rect x="3" y="14" width="7" height="7" rx="1.5" {...common} />
-          <Rect x="14" y="14" width="7" height="7" rx="1.5" {...common} />
+          <Path
+            d="M6.4 3h.7a3.4 3.4 0 0 1 3.4 3.4V8.5a2 2 0 0 1-2 2H6.4A3.4 3.4 0 0 1 3 7.1V6.4A3.4 3.4 0 0 1 6.4 3z"
+            {...common}
+          />
+          <Path
+            d="M16.9 3h.7A3.4 3.4 0 0 1 21 6.4v.7a3.4 3.4 0 0 1-3.4 3.4h-2.1a2 2 0 0 1-2-2V6.4A3.4 3.4 0 0 1 16.9 3z"
+            {...common}
+          />
+          <Path
+            d="M6.4 13.5h2.1a2 2 0 0 1 2 2v2.1a3.4 3.4 0 0 1-3.4 3.4h-.7A3.4 3.4 0 0 1 3 17.6v-.7a3.4 3.4 0 0 1 3.4-3.4z"
+            {...common}
+          />
+          <Path
+            d="M15.5 13.5h2.1a3.4 3.4 0 0 1 3.4 3.4v.7a3.4 3.4 0 0 1-3.4 3.4h-.7a3.4 3.4 0 0 1-3.4-3.4v-2.1a2 2 0 0 1 2-2z"
+            {...common}
+          />
         </>
       ) : null}
       {name === "image" ? (
         <>
-          <Rect x="3" y="3" width="18" height="18" rx="2" ry="2" {...common} />
+          <Rect x="3" y="3" width="18" height="18" rx="5.5" ry="5.5" {...common} />
           <Circle cx="8.5" cy="8.5" r="1.5" {...common} />
-          <Polyline points="21 15 16 10 5 21" {...common} />
+          <Path
+            d="M5 17l4.2-4.2a1.2 1.2 0 0 1 1.7 0l2.5 2.5 2.4-2.4a1.2 1.2 0 0 1 1.7 0L19 15.5"
+            {...common}
+          />
         </>
       ) : null}
       {name === "send" ? (
-        <Path d="M12 19V5M5 12l7-7 7 7" {...common} />
+        <Path d="M8 15l4-6 4 6" {...common} />
       ) : null}
       {name === "target" ? (
         <>

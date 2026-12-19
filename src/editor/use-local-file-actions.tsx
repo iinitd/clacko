@@ -32,13 +32,10 @@ export function useLocalFileActions({
 }) {
   const { t } = useI18n();
   const client = useConnectionStore((state) => state.client);
-  const canManage = Boolean(
-    cwd &&
-    client?.kind === "local" &&
-    client.createDirectory &&
-    client.moveEntry &&
-    client.trashEntry,
-  );
+  const canCreateFolder = Boolean(cwd && client?.createDirectory);
+  const canMove = Boolean(cwd && client?.moveEntry);
+  const canTrash = Boolean(cwd && client?.trashEntry);
+  const canManage = canCreateFolder || canMove || canTrash;
 
   const [newFolderParent, setNewFolderParent] = useState<{ parent: string } | null>(null);
   const [renameTarget, setRenameTarget] = useState<ManageableEntry | null>(null);
@@ -154,22 +151,36 @@ export function useLocalFileActions({
 
   function openMenu(entry: ManageableEntry) {
     if (!canManage) return;
-    Alert.alert(entry.name, undefined, [
-      ...(entry.kind === "directory"
+    const actions = [
+      ...(entry.kind === "directory" && canCreateFolder
         ? [{
             text: t("files.newFolder"),
             onPress: () => setNewFolderParent({ parent: entry.path }),
           }]
         : []),
-      { text: t("common.rename"), onPress: () => setRenameTarget(entry) },
-      { text: t("files.move"), onPress: () => setMoveTarget(entry) },
-      { text: t("common.delete"), style: "destructive" as const, onPress: () => confirmDelete(entry) },
+      ...(canMove
+        ? [
+            { text: t("common.rename"), onPress: () => setRenameTarget(entry) },
+            { text: t("files.move"), onPress: () => setMoveTarget(entry) },
+          ]
+        : []),
+      ...(canTrash
+        ? [{
+            text: t("common.delete"),
+            style: "destructive" as const,
+            onPress: () => confirmDelete(entry),
+          }]
+        : []),
+    ];
+    if (actions.length === 0) return;
+    Alert.alert(entry.name, undefined, [
+      ...actions,
       { text: t("common.cancel"), style: "cancel" as const },
     ]);
   }
 
   function openNewFolder(parent: string) {
-    if (!canManage) return;
+    if (!canCreateFolder) return;
     setNewFolderParent({ parent });
   }
 
@@ -213,5 +224,5 @@ export function useLocalFileActions({
     </>
   );
 
-  return { canManage, openMenu, openNewFolder, dialogs };
+  return { canManage, canCreateFolder, openMenu, openNewFolder, dialogs };
 }

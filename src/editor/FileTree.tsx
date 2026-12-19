@@ -386,7 +386,7 @@ export const FileTree = memo(function FileTree({
                   />
                 </TouchableOpacity>
               ) : null}
-              {fileActions.canManage && tab === "files" ? (
+              {fileActions.canCreateFolder && tab === "files" ? (
                 <TouchableOpacity
                   onPress={() => fileActions.openNewFolder("")}
                   hitSlop={8}
