@@ -3,7 +3,7 @@ export interface PlantUmlPlaceholder {
   source: string;
 }
 
-const PLACEHOLDER_RE = /<div class="kel-plantuml kel-media-loading" data-kel-plantuml-id="([^"]+)" data-kel-plantuml-source="([^"]+)" data-kel-plantuml-state="loading">[\s\S]*?<\/div>/gi;
+const PLACEHOLDER_RE = /<div class="clacko-plantuml clacko-media-loading" data-clacko-plantuml-id="([^"]+)" data-clacko-plantuml-source="([^"]+)" data-clacko-plantuml-state="loading">[\s\S]*?<\/div>/gi;
 
 export function extractPlantUmlPlaceholders(html: string): PlantUmlPlaceholder[] {
   const placeholders: PlantUmlPlaceholder[] = [];

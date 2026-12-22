@@ -51,6 +51,7 @@ function reduceTimelineEvent(
                 // The live echo has no attachments; keep the ones the optimistic
                 // row was created with.
                 images: item.images ?? existing.images,
+                questionAnswer: item.questionAnswer ?? existing.questionAnswer,
                 optimistic: false,
               }
             : existing,
@@ -64,6 +65,7 @@ function reduceTimelineEvent(
           messageId: item.messageId,
           text: item.text,
           images: item.images,
+          ...(item.questionAnswer ? { questionAnswer: true } : {}),
           timestamp: new Date().toISOString(),
         } satisfies UserMessageItem,
       ];

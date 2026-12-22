@@ -7,7 +7,7 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 
 // A small floating control pinned to the top of the preview that jumps the
 // scroll to the next (or previous) AI-changed block. Only visible when at
-// least one block carries the `.kel-changed` tint. The actual scroll + pulse
+// least one block carries the `.clacko-changed` tint. The actual scroll + pulse
 // happens inside the document shell (`jumpToChangedBlock`); this is just the
 // trigger.
 export function ChangedBlockCursor({

@@ -146,7 +146,7 @@ function watchFirstStreamStep(agentId: string, get: () => SessionStore): void {
 }
 
 function createClientMessageId(): string {
-  return `kel-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return `clacko-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function persistVisibleQueue(
@@ -509,6 +509,7 @@ function installAgentSubscriptions(
     if (typedEvent.type === "timeline" && typedEvent.item.type === "user_message") {
       const echoedText = typedEvent.item.text;
       const echoedMessageId = typedEvent.item.messageId;
+      const echoedImages = typedEvent.item.images;
       if (echoedMessageId) {
         const currentQueue = get().queued;
         const nextQueue = currentQueue.filter((item) => item.messageId !== echoedMessageId);
@@ -527,7 +528,12 @@ function installAgentSubscriptions(
         set((state) => ({
           tail: state.tail.map((it, index) =>
             index === optimisticIdx && it.kind === "user_message"
-              ? { ...it, messageId: echoedMessageId ?? it.messageId, optimistic: false }
+              ? {
+                  ...it,
+                  messageId: echoedMessageId ?? it.messageId,
+                  images: it.images ?? echoedImages,
+                  optimistic: false,
+                }
               : it,
           ),
         }));

@@ -22,5 +22,5 @@ export async function renderPlantUmlToSvg(): Promise<string> {
 export async function renderPlantUmlPlaceholderHtml(
   placeholder: PlantUmlPlaceholder,
 ): Promise<string> {
-  return `<div class="kel-plantuml kel-plantuml-error" data-kel-plantuml-id="${escapeAttr(placeholder.id)}">${escapeHtml(UNSUPPORTED_MESSAGE)}</div>`;
+  return `<div class="clacko-plantuml clacko-plantuml-error" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${escapeHtml(UNSUPPORTED_MESSAGE)}</div>`;
 }

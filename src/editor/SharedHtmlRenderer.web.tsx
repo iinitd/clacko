@@ -55,7 +55,7 @@ function postCommand(
   command: string,
   payload: Record<string, unknown> = {},
 ) {
-  iframe?.contentWindow?.postMessage({ type: "kel-document-command", command, ...payload }, "*");
+  iframe?.contentWindow?.postMessage({ type: "clacko-document-command", command, ...payload }, "*");
 }
 
 export function SharedHtmlRendererWeb({

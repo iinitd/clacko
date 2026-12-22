@@ -318,15 +318,15 @@ const PAGE = `<!DOCTYPE html>
           });
       }
 
-      window.kelTurn = function (delta) {
+      window.clackoPdfTurn = function (delta) {
         if (!doc) return;
         if (MODE === "paged") turnPaged(delta);
         else turnScroll(delta);
       };
 
-      window.kelChunk = function (base64) { chunks.push(base64); };
+      window.clackoPdfChunk = function (base64) { chunks.push(base64); };
 
-      window.kelOpen = function () {
+      window.clackoPdfOpen = function () {
         try {
           var binary = atob(chunks.join(""));
           chunks = [];
@@ -489,10 +489,10 @@ function PdfRenderer() {
     sentRef.current = true;
     for (let start = 0; start < base64.length; start += CHUNK) {
       webviewRef.current?.injectJavaScript(
-        `window.kelChunk(${JSON.stringify(base64.slice(start, start + CHUNK))}); true;`,
+        `window.clackoPdfChunk(${JSON.stringify(base64.slice(start, start + CHUNK))}); true;`,
       );
     }
-    webviewRef.current?.injectJavaScript("window.kelOpen(); true;");
+    webviewRef.current?.injectJavaScript("window.clackoPdfOpen(); true;");
   }, []);
 
   const clearSelection = useCallback(() => {
@@ -624,11 +624,11 @@ function PdfRenderer() {
         />
         <Pressable
           style={[styles.zone, styles.zoneLeft]}
-          onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(-1); true;")}
+          onPress={() => webviewRef.current?.injectJavaScript("window.clackoPdfTurn(-1); true;")}
         />
         <Pressable
           style={[styles.zone, styles.zoneRight]}
-          onPress={() => webviewRef.current?.injectJavaScript("window.kelTurn(1); true;")}
+          onPress={() => webviewRef.current?.injectJavaScript("window.clackoPdfTurn(1); true;")}
         />
         <View pointerEvents="none" style={styles.pagePill}>
           <Text style={styles.pageText}>

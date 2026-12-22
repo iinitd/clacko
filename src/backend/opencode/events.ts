@@ -41,7 +41,7 @@ function uniqueId(): string {
 
 /** A message id in the shape the OpenCode server stores for prompts. */
 export function openCodeMessageId(): string {
-  return `msg_kel_${uniqueId().replace(/-/g, "")}`;
+  return `msg_clacko_${uniqueId().replace(/-/g, "")}`;
 }
 
 interface Journal {
@@ -182,7 +182,15 @@ export class OpenCodeEvents {
     });
     const messageId = serverId;
     this.status(id, "running");
-    this.emit(id, { type: "timeline", item: { type: "user_message", text, messageId } });
+    this.emit(id, {
+      type: "timeline",
+      item: {
+        type: "user_message",
+        text,
+        messageId,
+        ...(files && files.length > 0 ? { images: files.map((file) => file.uri) } : {}),
+      },
+    });
     journal.tools.clear();
     journal.reasoningSeen.clear();
   }
@@ -588,7 +596,20 @@ export class OpenCodeEvents {
       }
       const field = form.fields[form.index] ?? {};
       const key = asString(field.key) ?? `field-${form.index}`;
-      form.answers[key] = this.answerFor(field, selectedActionId, answer);
+      const answerValue = this.answerFor(field, selectedActionId, answer);
+      form.answers[key] = answerValue;
+      // The card disappears as soon as it is answered; echo the choice into
+      // the transcript so the reader can see what was sent.
+      const actionLabel = form.request?.actions?.find((action) => action.id === selectedActionId)?.label;
+      const echoed = answer !== undefined
+        ? answer.trim()
+        : (actionLabel ?? (Array.isArray(answerValue) ? answerValue.join(", ") : String(answerValue ?? ""))).trim();
+      if (echoed) {
+        this.emit(form.sessionID, {
+          type: "timeline",
+          item: { type: "user_message", text: echoed, questionAnswer: true },
+        });
+      }
       form.index += 1;
       // The next question takes the card's place; the form is only sent once
       // every applicable field has an answer.

@@ -165,7 +165,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       }
 
-      window.kelApplyTypography = function (settings) {
+      window.clackoApplyTypography = function (settings) {
         var next = settings || TYPOGRAPHY;
         if (JSON.stringify(next) === JSON.stringify(TYPOGRAPHY)) {
           TYPOGRAPHY = next;
@@ -189,17 +189,17 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
-      window.kelChunk = function (base64) {
+      window.clackoPdfChunk = function (base64) {
         chunks.push(base64);
       };
 
-      window.kelResume = null;
+      window.clackoResume = null;
 
-      window.kelStart = function (cfi) {
-        window.kelResume = cfi || null;
+      window.clackoStart = function (cfi) {
+        window.clackoResume = cfi || null;
       };
 
-      window.kelGoTo = function (target) {
+      window.clackoGoTo = function (target) {
         if (!rendition) return;
         try {
           rendition.display(target);
@@ -208,7 +208,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
-      window.kelBookDone = function () {
+      window.clackoBookDone = function () {
         try {
           var binary = atob(chunks.join(""));
           chunks = [];
@@ -216,7 +216,7 @@ const PAGE_HTML = `<!DOCTYPE html>
           for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           // Hand epub.js the buffer directly: a blob URL cannot be fetched from a
           // file:// page (null origin), which left the book "opening" forever.
-          start(bytes.buffer, window.kelResume);
+          start(bytes.buffer, window.clackoResume);
         } catch (error) {
         }
       };
@@ -259,7 +259,7 @@ const PAGE_HTML = `<!DOCTYPE html>
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             rebuilding = false;
             post({ type: "ready" });
-            if (pendingTheme) window.kelApplyTheme(pendingTheme);
+            if (pendingTheme) window.clackoApplyTheme(pendingTheme);
           }).catch(function (error) {
             rebuilding = false;
             post({ type: "error", message: "display: " + (error && error.message ? error.message : String(error)) });
@@ -364,7 +364,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         }, 400);
       }
 
-      window.kelApplyTheme = function (colors) {
+      window.clackoApplyTheme = function (colors) {
         pendingTheme = colors;
         document.body.style.background = colors.background;
         if (!rendition || !rendition.manager) return;
@@ -507,7 +507,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         setTimeout(function () { watchStall(isDone, abandon, 0); }, 900);
       }
 
-      window.kelTurn = function (delta) {
+      window.clackoPdfTurn = function (delta) {
         if (MODE !== "paged" && scrollByScreen(delta)) return;
         if (!rendition || !rendition.manager || rebuilding) {
           post({ type: "diag", message: "turn ignored: " + (rebuilding ? "rebuilding" : "no rendition") });
@@ -603,7 +603,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         if (!side) return;
         noteTapPath(path);
         post({ type: "tap", delta: side });
-        window.kelTurn(side);
+        window.clackoPdfTurn(side);
       }
 
       function registerTaps(contents) {
@@ -703,7 +703,7 @@ const PAGE_HTML = `<!DOCTYPE html>
         return false;
       }
 
-      window.kelClearSelection = function () {
+      window.clackoClearSelection = function () {
         contentsList().forEach(function (view) {
           if (view && view.window) clearSelectedText(view.window);
         });
@@ -714,7 +714,7 @@ const PAGE_HTML = `<!DOCTYPE html>
       // that does not cancel touches is the only way to keep selection working.
       var lastTapAt = 0;
 
-      window.kelTapAt = function (x, y) {
+      window.clackoTapAt = function (x, y) {
         var now = Date.now();
         // A native tap and the page's own listener can both report the same
         // press; only one of them may turn the page.
@@ -743,12 +743,12 @@ const PAGE_HTML = `<!DOCTYPE html>
         if (isLink(target)) return;
         // A tap on a selection dismisses it; the next tap pages.
         if (hasAnySelection()) {
-          window.kelClearSelection();
+          window.clackoClearSelection();
           return;
         }
         var side = sideFor(x);
         post({ type: "tap", delta: side });
-        window.kelTurn(side);
+        window.clackoPdfTurn(side);
       };
 
       post({ type: "ready-for-book", v: PAGE_VERSION });
@@ -837,7 +837,7 @@ export function EpubReader() {
       const item = toc[index];
       if (!item) return;
       webviewRef.current?.injectJavaScript(
-        `window.kelGoTo(${JSON.stringify(item.href)}); true;`,
+        `window.clackoGoTo(${JSON.stringify(item.href)}); true;`,
       );
     },
     [toc],
@@ -891,7 +891,7 @@ export function EpubReader() {
   // then decides direction, links and selection from the point.
   const handleTap = useCallback((event: { nativeEvent: { x: number; y: number } }) => {
     const { x, y } = event.nativeEvent;
-    webviewRef.current?.injectJavaScript(`window.kelTapAt(${x}, ${y}); true;`);
+    webviewRef.current?.injectJavaScript(`window.clackoTapAt(${x}, ${y}); true;`);
   }, []);
 
   useEffect(() => {
@@ -955,19 +955,19 @@ export function EpubReader() {
     if (!base64 || sentRef.current) return;
     sentRef.current = true;
     webviewRef.current?.injectJavaScript(
-      `window.kelStart(${JSON.stringify(resumeRef.current ?? "")}); true;`,
+      `window.clackoStart(${JSON.stringify(resumeRef.current ?? "")}); true;`,
     );
     for (let start = 0; start < base64.length; start += CHUNK_SIZE) {
       const chunk = base64.slice(start, start + CHUNK_SIZE);
-      webviewRef.current?.injectJavaScript(`window.kelChunk(${JSON.stringify(chunk)}); true;`);
+      webviewRef.current?.injectJavaScript(`window.clackoPdfChunk(${JSON.stringify(chunk)}); true;`);
     }
-    webviewRef.current?.injectJavaScript("window.kelBookDone(); true;");
+    webviewRef.current?.injectJavaScript("window.clackoBookDone(); true;");
   }, []);
 
   useEffect(() => {
     if (!ready) return;
     webviewRef.current?.injectJavaScript(
-      `window.kelApplyTheme(${JSON.stringify(readingTheme)}); true;`,
+      `window.clackoApplyTheme(${JSON.stringify(readingTheme)}); true;`,
     );
   }, [readingTheme, ready]);
 
@@ -976,13 +976,13 @@ export function EpubReader() {
   useEffect(() => {
     if (!ready) return;
     webviewRef.current?.injectJavaScript(
-      `window.kelApplyTypography(${JSON.stringify(typography)}); true;`,
+      `window.clackoApplyTypography(${JSON.stringify(typography)}); true;`,
     );
   }, [ready, typography]);
 
   const clearSelection = useCallback(() => {
     setSelection(null);
-    webviewRef.current?.injectJavaScript("window.kelClearSelection(); true;");
+    webviewRef.current?.injectJavaScript("window.clackoClearSelection(); true;");
   }, []);
 
   useEffect(() => {

@@ -86,7 +86,7 @@ function injectGlobalStyles(background: string) {
         position: absolute;
         inset: 0;
       }
-      #kel-document-composer, #kel-agent-composer {
+      #clacko-document-composer, #clacko-agent-composer {
         transition: padding-bottom 260ms cubic-bezier(0.32, 0.72, 0, 1);
       }
       input, textarea, select, [contenteditable="true"], .tiptap, .ProseMirror {
@@ -94,7 +94,7 @@ function injectGlobalStyles(background: string) {
       }
     }
     @media screen and (max-width: 576px) and (prefers-reduced-motion: reduce) {
-      #kel-document-composer, #kel-agent-composer {
+      #clacko-document-composer, #clacko-agent-composer {
         transition-duration: 0.01ms;
       }
     }

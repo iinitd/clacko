@@ -84,7 +84,7 @@ export function cardContentBox(style: ExportCardStyle): {
  */
 const EXPORT_STYLES =
   `<style data-clacko-export="1">` +
-  `.kel-copy-button{display:none!important}` +
+  `.clacko-copy-button{display:none!important}` +
   `pre{background:transparent!important;border-color:transparent!important;` +
   `border-radius:0!important;box-shadow:none!important}` +
   `</style>`;

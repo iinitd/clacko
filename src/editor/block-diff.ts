@@ -6,7 +6,7 @@
 // editor then tints those blocks so the user can see, at a glance, where the
 // revision landed — without any diff view, review bar, or per-change confirm.
 //
-// This whole file (plus the `.kel-changed` CSS and the store's changedBlockSigs
+// This whole file (plus the `.clacko-changed` CSS and the store's changedBlockSigs
 // field) is deliberately isolated so the feature can be removed cleanly if it
 // doesn't prove useful.
 //

@@ -812,7 +812,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           hint, instead of disappearing on the chat page. */}
       {dockVisible ? (
         <View
-          nativeID={page === 0 ? "kel-document-composer" : "kel-agent-composer"}
+          nativeID={page === 0 ? "clacko-document-composer" : "clacko-agent-composer"}
           style={[
             styles.composerDock,
             { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },

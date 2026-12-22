@@ -9,6 +9,7 @@ import { Icon } from "../components/Icon";
 import { hapticTap } from "../components/PressableRow";
 import { useEditorStore } from "../stores/editor-store";
 import { sendPreviewComment } from "./preview-comment";
+import { askPreviewAgent } from "./preview-agent";
 import type { WebPreviewProps } from "./WebPreview";
 import { useFilesStore } from "../stores/files-store";
 import { createPreviewStateScope, readPreviewState, writePreviewState } from "./preview-state";
@@ -33,7 +34,7 @@ export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBa
   const html = useMemo(() => snapshot ? buildWebPreviewHtml(snapshot) : "", [snapshot]);
   const clearSelection = useCallback(() => {
     setSelectionText(null);
-    iframeRef.current?.contentWindow?.postMessage({ type: "kel-preview-command", command: "clear-selection" }, "*");
+    iframeRef.current?.contentWindow?.postMessage({ type: "clacko-preview-command", command: "clear-selection" }, "*");
   }, []);
   const send = useCallback(async (comment: string, attachments?: BackendAttachment[]) => {
     await sendPreviewComment(comment, selectionText, attachments);
@@ -57,7 +58,7 @@ export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBa
             stateScope,
             message.key,
           ).then((value) => iframeRef.current?.contentWindow?.postMessage({
-            type: "kel-preview-command", command: "preview-state-value", requestId: message.requestId, value,
+            type: "clacko-preview-command", command: "preview-state-value", requestId: message.requestId, value,
           }, "*"));
         }
         if (message.type === "preview-state-set" && typeof message.requestId === "string" && typeof message.key === "string") {
@@ -67,8 +68,23 @@ export function WebPreview({ onRequestFiles, onRequestAgent, hideInlineCommentBa
             message.key,
             message.value,
           ).then((ok) => iframeRef.current?.contentWindow?.postMessage({
-            type: "kel-preview-command", command: "preview-state-set-result", requestId: message.requestId, ok,
+            type: "clacko-preview-command", command: "preview-state-set-result", requestId: message.requestId, ok,
           }, "*"));
+        }
+        if (message.type === "agent-send" && typeof message.requestId === "string" && typeof message.text === "string") {
+          const requestId = message.requestId;
+          void askPreviewAgent(message.text).then(
+            (text) => iframeRef.current?.contentWindow?.postMessage({
+              type: "clacko-preview-command", command: "agent-reply", requestId, ok: true, text,
+            }, "*"),
+            (error) => iframeRef.current?.contentWindow?.postMessage({
+              type: "clacko-preview-command",
+              command: "agent-reply",
+              requestId,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }, "*"),
+          );
         }
       } catch {}
     };

@@ -8,6 +8,55 @@ export interface MappedMessage {
 
 export type MappedPart = MappedMessage;
 
+const normalizeToolName = (name: string): string => name.toLowerCase().replace(/[_-]/g, "");
+
+function answerLabel(question: Record<string, unknown>, value: unknown): string {
+  let text = "";
+  if (typeof value === "string") text = value;
+  else if (typeof value === "number") text = String(value);
+  else if (typeof value === "boolean") return value ? "Yes" : "No";
+  text = text.trim();
+  if (!text) return "";
+  const options = Array.isArray(question.options) ? question.options.map(asRecord) : [];
+  for (const option of options) {
+    const label = asString(option.label);
+    const optionValue = asString(option.value);
+    if (label && (text === label || text === optionValue)) return label;
+  }
+  return text;
+}
+
+/**
+ * OpenCode stores a question's answers in the tool part's metadata. The card
+ * that asked them is gone by the time history is read, so rebuild the reader's
+ * answers as messages to keep the exchange readable.
+ */
+function questionAnswerParts(
+  input: Record<string, unknown>,
+  state: Record<string, unknown>,
+  timestamp: string,
+): MappedPart[] {
+  const metadata = asRecord(state.metadata);
+  const answers = Array.isArray(metadata.answers) ? metadata.answers : null;
+  if (!answers) return [];
+  const questions = Array.isArray(input.questions) ? input.questions.map(asRecord) : [];
+  const mapped: MappedPart[] = [];
+  answers.forEach((rawGroup, index) => {
+    const values = Array.isArray(rawGroup) ? rawGroup : [rawGroup];
+    const question = questions[index] ?? {};
+    const text = values
+      .map((value) => answerLabel(question, value))
+      .filter(Boolean)
+      .join(", ");
+    if (!text) return;
+    mapped.push({
+      item: { type: "user_message", text, questionAnswer: true },
+      timestamp,
+    });
+  });
+  return mapped;
+}
+
 /** Translate one OpenCode v2 session message into writer timeline items. */
 export function mapSessionMessage(raw: unknown): MappedPart[] {
   const message = asRecord(raw);
@@ -97,6 +146,9 @@ export function mapSessionMessage(raw: unknown): MappedPart[] {
           },
           timestamp: isoTime(asRecord(part.time).created, Date.parse(timestamp)),
         });
+        if (normalizeToolName(name) === "question" || normalizeToolName(name) === "askuser") {
+          mapped.push(...questionAnswerParts(input, state, timestamp));
+        }
       }
     });
     // Some providers/proxies expose a single reasoning string on the message

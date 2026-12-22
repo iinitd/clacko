@@ -46,40 +46,40 @@ const {
 assert.equal(typeof applyResolvedDocumentAssetPatch, "function");
 
 const base = `
-  <div class="kel-figure">
-    <img src="kel-file:assets/doc-media/foo.png" alt="figure" />
-    <p class="kel-figure-caption">Caption</p>
+  <div class="clacko-figure">
+    <img src="clacko-file:assets/doc-media/foo.png" alt="figure" />
+    <p class="clacko-figure-caption">Caption</p>
   </div>
-  <div class="kel-figure kel-whiteboard">
-    <img src="kel-file:boards/board.jpg" alt="whiteboard" />
+  <div class="clacko-figure clacko-whiteboard">
+    <img src="clacko-file:boards/board.jpg" alt="whiteboard" />
   </div>
 `;
 
 const placeholder = placeholderDocumentImages(base);
-assert.match(placeholder, /kel-media-loading/);
+assert.match(placeholder, /clacko-media-loading/);
 
 const patchedImage = applyResolvedDocumentAssetPatch(
   placeholder,
   "assets/doc-media/foo.png",
-  `<span class="kel-media" data-kind="image" data-format="image" data-kel-src="assets/doc-media/foo.png"><img src="data:image/png;base64,abc" alt="figure" data-kind="image" data-format="image" data-kel-src="assets/doc-media/foo.png" /></span>`,
+  `<span class="clacko-media" data-kind="image" data-format="image" data-clacko-src="assets/doc-media/foo.png"><img src="data:image/png;base64,abc" alt="figure" data-kind="image" data-format="image" data-clacko-src="assets/doc-media/foo.png" /></span>`,
 );
-assert.doesNotMatch(patchedImage, /kel-media-loading[^>]+assets\/doc-media\/foo\.png/);
+assert.doesNotMatch(patchedImage, /clacko-media-loading[^>]+assets\/doc-media\/foo\.png/);
 assert.match(patchedImage, /data:image\/png;base64,abc/);
 assert.match(patchedImage, /Caption/);
-assert.match(patchedImage, /kel-media-loading[^>]+boards\/board\.jpg/);
+assert.match(patchedImage, /clacko-media-loading[^>]+boards\/board\.jpg/);
 
 const patchedBoard = applyResolvedDocumentAssetPatch(
   patchedImage,
   "boards/board.jpg",
-  `<span class="kel-media" data-kind="whiteboard" data-format="board" data-kel-src="boards/board.jpg"><img src="data:image/jpeg;base64,xyz" alt="whiteboard" data-kind="whiteboard" data-format="board" data-kel-src="boards/board.jpg" /></span>`,
+  `<span class="clacko-media" data-kind="whiteboard" data-format="board" data-clacko-src="boards/board.jpg"><img src="data:image/jpeg;base64,xyz" alt="whiteboard" data-kind="whiteboard" data-format="board" data-clacko-src="boards/board.jpg" /></span>`,
 );
-assert.doesNotMatch(patchedBoard, /kel-media-loading/);
+assert.doesNotMatch(patchedBoard, /clacko-media-loading/);
 assert.match(patchedBoard, /data:image\/jpeg;base64,xyz/);
 
 const untouched = applyResolvedDocumentAssetPatch(
   patchedBoard,
   "missing/path.png",
-  `<span class="kel-media" data-kind="image" data-format="image" data-kel-src="missing/path.png"></span>`,
+  `<span class="clacko-media" data-kind="image" data-format="image" data-clacko-src="missing/path.png"></span>`,
 );
 assert.equal(untouched, patchedBoard);
 

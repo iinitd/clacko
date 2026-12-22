@@ -66,9 +66,9 @@ export async function renderPlantUmlPlaceholderHtml(
 ): Promise<string> {
   try {
     const svg = await renderPlantUmlToSvg(placeholder.source);
-    return `<div class="kel-plantuml kel-plantuml-rendered" data-kel-plantuml-id="${escapeAttr(placeholder.id)}">${svg}</div>`;
+    return `<div class="clacko-plantuml clacko-plantuml-rendered" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${svg}</div>`;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return `<div class="kel-plantuml kel-plantuml-error" data-kel-plantuml-id="${escapeAttr(placeholder.id)}">${escapeHtml(message)}</div>`;
+    return `<div class="clacko-plantuml clacko-plantuml-error" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${escapeHtml(message)}</div>`;
   }
 }

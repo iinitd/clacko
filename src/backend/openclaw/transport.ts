@@ -502,7 +502,7 @@ export class OpenClawTransport {
     catch { throw new OpenClawRpcError("CONNECTION_LOST", "OpenClaw connection was lost while sending the request. Its outcome may be unknown."); }
   }
 
-  private nextRequestId(): string { return `kel-${this.attemptCount}-${++this.requestCount}`; }
+  private nextRequestId(): string { return `clacko-${this.attemptCount}-${++this.requestCount}`; }
   private isActive(attempt: Attempt): boolean { return !this.disposed && this.attempt === attempt; }
 
   private retireAttempt(attempt: Attempt): void {

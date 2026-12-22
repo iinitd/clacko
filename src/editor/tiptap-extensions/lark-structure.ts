@@ -25,9 +25,9 @@ export const LarkBlockAttributes = Extension.create({
         },
         larkDocumentTitle: {
           default: false,
-          parseHTML: (element: HTMLElement) => element.classList.contains("kel-document-title"),
+          parseHTML: (element: HTMLElement) => element.classList.contains("clacko-document-title"),
           renderHTML: (attributes: { larkDocumentTitle?: boolean }) =>
-            attributes.larkDocumentTitle ? { class: "kel-document-title" } : {},
+            attributes.larkDocumentTitle ? { class: "clacko-document-title" } : {},
         },
       },
     }];
@@ -63,9 +63,9 @@ function structureNode(name: string, className: string) {
   });
 }
 
-export const LarkGrid = structureNode("larkGrid", "kel-grid");
-export const LarkColumn = structureNode("larkColumn", "kel-column");
-export const LarkFigure = structureNode("larkFigure", "kel-figure");
+export const LarkGrid = structureNode("larkGrid", "clacko-grid");
+export const LarkColumn = structureNode("larkColumn", "clacko-column");
+export const LarkFigure = structureNode("larkFigure", "clacko-figure");
 
 export const LarkEmbed = Node.create({
   name: "larkEmbed",
@@ -75,19 +75,19 @@ export const LarkEmbed = Node.create({
   addAttributes() {
     return {
       larkBlockId: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-lark-block-id") },
-      kind: { default: "reference", parseHTML: (el: HTMLElement) => el.classList.contains("kel-sheet") ? "sheet" : "reference" },
+      kind: { default: "reference", parseHTML: (el: HTMLElement) => el.classList.contains("clacko-sheet") ? "sheet" : "reference" },
       title: { default: "Referenced Feishu document", parseHTML: (el: HTMLElement) => el.querySelector("strong")?.textContent || "Referenced Feishu document" },
       subtitle: { default: "", parseHTML: (el: HTMLElement) => el.querySelector("small")?.textContent || "" },
       token: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-sheet-token") || el.getAttribute("data-doc-id") },
     };
   },
-  parseHTML() { return [{ tag: "div.kel-embed-card" }]; },
+  parseHTML() { return [{ tag: "div.clacko-embed-card" }]; },
   renderHTML({ node }) {
-    const attrs: Record<string, string> = { class: `kel-embed-card kel-${node.attrs.kind}` };
+    const attrs: Record<string, string> = { class: `clacko-embed-card clacko-${node.attrs.kind}` };
     if (node.attrs.larkBlockId) attrs["data-lark-block-id"] = node.attrs.larkBlockId;
     if (node.attrs.token) attrs[node.attrs.kind === "sheet" ? "data-sheet-token" : "data-doc-id"] = node.attrs.token;
     return ["div", attrs,
-      ["span", { class: "kel-embed-icon" }, node.attrs.kind === "sheet" ? "▦" : "↗"],
+      ["span", { class: "clacko-embed-icon" }, node.attrs.kind === "sheet" ? "▦" : "↗"],
       ["span", {}, ["strong", {}, node.attrs.title], ["small", {}, node.attrs.subtitle]],
     ];
   },

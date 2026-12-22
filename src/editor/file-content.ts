@@ -34,7 +34,7 @@ function escapeAttr(value: string): string {
 }
 
 function buildPlantUmlPlaceholder(id: string, source: string): string {
-  return `<div class="kel-plantuml kel-media-loading" data-kel-plantuml-id="${escapeAttr(id)}" data-kel-plantuml-source="${escapeAttr(encodeURIComponent(source))}" data-kel-plantuml-state="loading">PlantUML preview</div>`;
+  return `<div class="clacko-plantuml clacko-media-loading" data-clacko-plantuml-id="${escapeAttr(id)}" data-clacko-plantuml-source="${escapeAttr(encodeURIComponent(source))}" data-clacko-plantuml-state="loading">PlantUML preview</div>`;
 }
 
 function createMarkdownRenderer(docPath: string) {
@@ -50,7 +50,7 @@ function createMarkdownRenderer(docPath: string) {
     if (!resolved) return defaultImage(token);
     const alt = escapeAttr(token.text || "");
     const title = token.title ? ` title="${escapeAttr(token.title)}"` : "";
-    return `<img src="kel-file:${escapeAttr(resolved)}" alt="${alt}"${title} />`;
+    return `<img src="clacko-file:${escapeAttr(resolved)}" alt="${alt}"${title} />`;
   };
 
   renderer.code = (token) => {
@@ -108,13 +108,13 @@ export function normalizeLarkTags(input: string): string {
   // standard-block pass so our generated class and data attributes survive.
   out = out.replace(
     /<title\b([^>]*)>/gi,
-    (_full, attrs: string) => `<h1 class="kel-document-title"${blockIdAttr(attrs)}>`,
+    (_full, attrs: string) => `<h1 class="clacko-document-title"${blockIdAttr(attrs)}>`,
   ).replace(/<\/title>/gi, "</h1>");
 
   // <callout ...>...</callout> → a highlight block. Lark callouts carry their
   // own presentation in the source (the single source of truth): a
   // `background-color`, a `border-color`, and a leading `emoji`. We render a
-  // `<div class="kel-callout">` that reproduces that tint via CSS variables and
+  // `<div class="clacko-callout">` that reproduces that tint via CSS variables and
   // shows the emoji as a leading marker. On web the Callout TipTap node keeps
   // the div (class/style/data-emoji preserved); on native the raw HTML + shared
   // CSS render it directly. Real Markdown `>` quotes still become <blockquote>,
@@ -126,13 +126,13 @@ export function normalizeLarkTags(input: string): string {
       const border = attr(attrs, "border-color");
       const emoji = attr(attrs, "emoji");
       const styleParts: string[] = [];
-      if (bg) styleParts.push(`--kel-callout-bg:${bg}`);
-      if (border) styleParts.push(`--kel-callout-border:${border}`);
+      if (bg) styleParts.push(`--clacko-callout-bg:${bg}`);
+      if (border) styleParts.push(`--clacko-callout-border:${border}`);
       const style = styleParts.length ? ` style="${styleParts.join(";")}"` : "";
       const emojiAttr = emoji ? ` data-emoji="${emoji.replace(/"/g, "&quot;")}"` : "";
       // Blank line inside the div so marked treats the inner block markup /
       // paragraphs as their own content rather than one opaque HTML blob.
-      return `<div class="kel-callout"${blockIdAttr(attrs)}${emojiAttr}${style}>\n\n${body}\n\n</div>`;
+      return `<div class="clacko-callout"${blockIdAttr(attrs)}${emojiAttr}${style}>\n\n${body}\n\n</div>`;
     },
   );
 
@@ -140,7 +140,7 @@ export function normalizeLarkTags(input: string): string {
   // self-describing: a board records where its rendered asset lives via a
   // `src="<workspace-relative-path>"` attribute (e.g.
   // `src="diagrams/wb-x/preview.jpg"`). Three shapes, in order:
-  //   1. Has src="path": emit a `kel-file:` marker; resolve-doc-images.ts reads
+  //   1. Has src="path": emit a `clacko-file:` marker; resolve-doc-images.ts reads
   //      that exact path over the daemon and inlines it as a data URI.
   //   2. Inline SVG body (`<whiteboard><svg>…</svg></whiteboard>`): render the
   //      SVG directly — it's self-contained and needs no fetch.
@@ -148,7 +148,7 @@ export function normalizeLarkTags(input: string): string {
   //      degrades visibly instead of vanishing.
   const whiteboardOpen = (attrs: string): string => {
     const src = attr(attrs, "src");
-    if (src) return `<div class="kel-figure kel-whiteboard"${blockIdAttr(attrs)}><img src="kel-file:${src}" alt="whiteboard" /></div>`;
+    if (src) return `<div class="clacko-figure clacko-whiteboard"${blockIdAttr(attrs)}><img src="clacko-file:${src}" alt="whiteboard" /></div>`;
     return "";
   };
   // Self-closing / empty: src form or a bare placeholder.
@@ -162,10 +162,10 @@ export function normalizeLarkTags(input: string): string {
       if (marker) return marker;
       // Inline SVG board: keep the <svg> and wrap it with the board badge so
       // it renders locally (no fetch needed). resolve-doc-images.ts only
-      // touches kel-file markers, so this passes through untouched.
+      // touches clacko-file markers, so this passes through untouched.
       const svg = /<svg[\s\S]*?<\/svg>/i.exec(body)?.[0];
       if (svg) {
-        return `<span class="kel-media" data-kind="whiteboard" data-format="board">${svg}</span>`;
+        return `<span class="clacko-media" data-kind="whiteboard" data-format="board">${svg}</span>`;
       }
       return "<p><em>🖼️ [whiteboard]</em></p>";
     },
@@ -177,29 +177,29 @@ export function normalizeLarkTags(input: string): string {
     (_full, attrs: string) => {
       const title = attr(attrs, "title") || "reference";
       const docId = attr(attrs, "doc-id");
-      return `<div class="kel-embed-card kel-reference"${blockIdAttr(attrs)}${docId ? ` data-doc-id="${escapeAttr(docId)}"` : ""}><span class="kel-embed-icon">↗</span><span><strong>${title}</strong><small>Referenced Feishu document</small></span></div>`;
+      return `<div class="clacko-embed-card clacko-reference"${blockIdAttr(attrs)}${docId ? ` data-doc-id="${escapeAttr(docId)}"` : ""}><span class="clacko-embed-icon">↗</span><span><strong>${title}</strong><small>Referenced Feishu document</small></span></div>`;
     },
   );
   out = out.replace(/<cite\b([^>]*)\/>/gi, (_full, attrs: string) => {
     const title = attr(attrs, "title") || "reference";
     const docId = attr(attrs, "doc-id");
-    return `<div class="kel-embed-card kel-reference"${blockIdAttr(attrs)}${docId ? ` data-doc-id="${escapeAttr(docId)}"` : ""}><span class="kel-embed-icon">↗</span><span><strong>${title}</strong><small>Referenced Feishu document</small></span></div>`;
+    return `<div class="clacko-embed-card clacko-reference"${blockIdAttr(attrs)}${docId ? ` data-doc-id="${escapeAttr(docId)}"` : ""}><span class="clacko-embed-icon">↗</span><span><strong>${title}</strong><small>Referenced Feishu document</small></span></div>`;
   });
 
   out = out.replace(
     /<grid\b([^>]*)>/gi,
-    (_full, attrs: string) => `<div class="kel-grid"${blockIdAttr(attrs)}>`,
+    (_full, attrs: string) => `<div class="clacko-grid"${blockIdAttr(attrs)}>`,
   ).replace(/<\/grid>/gi, "</div>");
   out = out.replace(/<column\b([^>]*)>/gi, (_full, attrs: string) => {
     const ratio = Number(attr(attrs, "width-ratio"));
-    const style = Number.isFinite(ratio) && ratio > 0 ? ` style="--kel-column-ratio:${ratio}"` : "";
-    return `<div class="kel-column"${blockIdAttr(attrs)}${style}>`;
+    const style = Number.isFinite(ratio) && ratio > 0 ? ` style="--clacko-column-ratio:${ratio}"` : "";
+    return `<div class="clacko-column"${blockIdAttr(attrs)}${style}>`;
   }).replace(/<\/column>/gi, "</div>");
 
   const sheetCard = (attrs: string) => {
     const token = attr(attrs, "token");
     const sheetId = attr(attrs, "sheet-id");
-    return `<div class="kel-embed-card kel-sheet"${blockIdAttr(attrs)}${token ? ` data-sheet-token="${escapeAttr(token)}"` : ""}${sheetId ? ` data-sheet-id="${escapeAttr(sheetId)}"` : ""}><span class="kel-embed-icon">▦</span><span><strong>Feishu sheet</strong><small>${escapeAttr(sheetId || "Embedded object")}</small></span></div>`;
+    return `<div class="clacko-embed-card clacko-sheet"${blockIdAttr(attrs)}${token ? ` data-sheet-token="${escapeAttr(token)}"` : ""}${sheetId ? ` data-sheet-id="${escapeAttr(sheetId)}"` : ""}><span class="clacko-embed-icon">▦</span><span><strong>Feishu sheet</strong><small>${escapeAttr(sheetId || "Embedded object")}</small></span></div>`;
   };
   out = out.replace(/<sheet\b([^>]*?)\/>/gi, (_full, attrs: string) => sheetCard(attrs));
   out = out.replace(/<sheet\b([^>]*)>[\s\S]*?<\/sheet>/gi, (_full, attrs: string) => sheetCard(attrs));
@@ -208,7 +208,7 @@ export function normalizeLarkTags(input: string): string {
   // asset lives: a renderable image records its own workspace-relative path in
   // `local-src` (e.g. `local-src="assets/doc-media/foo.jpg"`), while `src` may
   // still hold the upstream Feishu file token so the doc can be pushed back
-  // precisely. We emit a `kel-file:<path>` marker that resolve-doc-images.ts
+  // precisely. We emit a `clacko-file:<path>` marker that resolve-doc-images.ts
   // reads over the daemon. Resolution order:
   //   1. `local-src` present → use it (the recorded local path).
   //   2. no local-src, but `src` is a real URL / data URI / path → leave the
@@ -222,9 +222,9 @@ export function normalizeLarkTags(input: string): string {
     /^(https?:|data:)/i.test(s) || s.includes("/") || /\.[a-z0-9]{2,4}$/i.test(s);
   out = out.replace(/<img\b([^>]*?)\/?>(?:<\/img>)?/gi, (full, attrs: string) => {
     const src = attr(attrs, "src");
-    // Already a kel-file marker (produced by the whiteboard rule above, or a
+    // Already a clacko-file marker (produced by the whiteboard rule above, or a
     // re-run over already-normalized html): leave untouched.
-    if (/^kel-file:/i.test(src)) return full;
+    if (/^clacko-file:/i.test(src)) return full;
     const decode = (s: string) =>
       s
         .replace(/&#xA;/gi, " ")
@@ -240,10 +240,10 @@ export function normalizeLarkTags(input: string): string {
     // 1. Explicitly recorded local path wins.
     const localSrc = attr(attrs, "local-src");
     const id = blockIdAttr(attrs);
-    if (localSrc) return `<div class="kel-figure"${id}><img src="kel-file:${localSrc}" alt="${label}" />${caption ? `<p class="kel-figure-caption">${caption}</p>` : ""}</div>`;
+    if (localSrc) return `<div class="clacko-figure"${id}><img src="clacko-file:${localSrc}" alt="${label}" />${caption ? `<p class="clacko-figure-caption">${caption}</p>` : ""}</div>`;
     // 2. A real URL / data URI / path in src → render directly.
     if (src && /^(https?:|data:)/i.test(src)) return full;
-    if (src && looksLikePath(src)) return `<div class="kel-figure"${id}><img src="kel-file:${src}" alt="${label}" />${caption ? `<p class="kel-figure-caption">${caption}</p>` : ""}</div>`;
+    if (src && looksLikePath(src)) return `<div class="clacko-figure"${id}><img src="clacko-file:${src}" alt="${label}" />${caption ? `<p class="clacko-figure-caption">${caption}</p>` : ""}</div>`;
     // 3. Bare token or empty → not self-describing; placeholder.
     return `<p><em>🖼️ [${label}]</em></p>`;
   });
@@ -272,7 +272,7 @@ function wrapTablesForPreview(html: string): string {
   // the inner wrapper remains the only horizontal scroller.
   return html.replace(
     /<table\b[\s\S]*?<\/table>/gi,
-    (table) => `<div class="kel-table-clip"><div class="tableWrapper">${table}</div></div>`,
+    (table) => `<div class="clacko-table-clip"><div class="tableWrapper">${table}</div></div>`,
   );
 }
 
@@ -371,8 +371,8 @@ const FULL_DOCUMENT = /<html[\s>]|<head[\s>]/i;
 
 // A framed document keeps its own markup, so its images never pass through the
 // editor's marker pipeline. Rewrite the local ones here: workspace-relative
-// sources become `kel-file:` markers, and absolute `file://` sources (written by
-// a desktop tool that exported the page) become `kel-abs:` markers that the
+// sources become `clacko-file:` markers, and absolute `file://` sources (written by
+// a desktop tool that exported the page) become `clacko-abs:` markers that the
 // resolver maps back into the workspace at load time. Remote URLs are left for
 // the frame to fetch itself.
 function rewriteFrameImages(raw: string, docPath: string): string {
@@ -386,11 +386,11 @@ function rewriteFrameImages(raw: string, docPath: string): string {
       } catch {
         // Keep the raw form when it isn't valid percent-encoding.
       }
-      return tag.replace(/\bsrc="[^"]*"/i, `src="kel-abs:${abs}"`);
+      return tag.replace(/\bsrc="[^"]*"/i, `src="clacko-abs:${abs}"`);
     }
     const resolved = resolveDocumentLink(docPath, src);
     if (!resolved) return tag;
-    return tag.replace(/\bsrc="[^"]*"/i, `src="kel-file:${resolved}"`);
+    return tag.replace(/\bsrc="[^"]*"/i, `src="clacko-file:${resolved}"`);
   });
 }
 
@@ -410,8 +410,8 @@ export function htmlFileToHtml(path: string, raw: string, view: "code" | "previe
   // is shown inside a frame instead and scaled to the available width.
   if (FULL_DOCUMENT.test(raw)) {
     return (
-      `<div class="kel-html-frame" data-kel-html-doc="1" data-kel-html-path="${escapeAttr(path)}">` +
-      `<iframe class="kel-html-doc" sandbox="allow-same-origin" ` +
+      `<div class="clacko-html-frame" data-clacko-html-doc="1" data-clacko-html-path="${escapeAttr(path)}">` +
+      `<iframe class="clacko-html-doc" sandbox="allow-same-origin" ` +
       `srcdoc="${escapeSrcdoc(rewriteFrameImages(raw, path))}"></iframe></div>`
     );
   }

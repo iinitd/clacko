@@ -82,6 +82,8 @@ interface LocalSession {
   agent: BackendAgent;
   systemPrompt: string;
   messages: ModelMessage[];
+  /** Send time of each message (epoch ms, 0 when unknown), parallel to `messages`. */
+  messageTimes: number[];
   entries: BackendTimelineEntry[];
   epoch: string;
   seq: number;
@@ -95,6 +97,7 @@ interface PersistedLocalSession {
   agent: BackendAgent;
   systemPrompt: string;
   messages: ModelMessage[];
+  messageTimes?: number[];
   entries: BackendTimelineEntry[];
   epoch: string;
   seq: number;
@@ -136,6 +139,17 @@ function interruptedDuringRun(message: string, startedAt: number): boolean {
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BASE64 = 6_000_000;
 
+function imageAttachments(attachments?: BackendAttachment[]): BackendAttachment[] {
+  if (!attachments?.length) return [];
+  return attachments
+    .filter((item) => item.mime.startsWith("image/") && item.base64.length <= MAX_IMAGE_BASE64)
+    .slice(0, MAX_IMAGES);
+}
+
+function imageDataUri(image: BackendAttachment): string {
+  return `data:${image.mime};base64,${image.base64}`;
+}
+
 /**
  * Images stay inline as content parts. Anything else is written into the
  * workspace, because the model can only reach a file that exists there.
@@ -145,9 +159,7 @@ async function stageAttachments(
   attachments?: BackendAttachment[],
 ): Promise<{ images: BackendAttachment[]; paths: string[] }> {
   if (!attachments?.length) return { images: [], paths: [] };
-  const images = attachments
-    .filter((item) => item.mime.startsWith("image/") && item.base64.length <= MAX_IMAGE_BASE64)
-    .slice(0, MAX_IMAGES);
+  const images = imageAttachments(attachments);
   const others = attachments.filter((item) => !images.includes(item));
   const cwd = normalizeLocalCwd(session.agent.cwd);
   const paths: string[] = [];
@@ -177,7 +189,7 @@ function userContent(
     { type: "text" as const, text: note },
     ...images.map((image) => ({
       type: "image" as const,
-      image: `data:${image.mime};base64,${image.base64}`,
+      image: imageDataUri(image),
       mediaType: image.mime,
     })),
   ];
@@ -402,6 +414,100 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/**
+ * The model has no clock of its own, so "today" must come from the prompt.
+ * Called per turn, so a session left open overnight sees the new date.
+ */
+export function currentDateNote(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(date);
+  const month = new Intl.DateTimeFormat("en-US", { month: "long" }).format(date);
+  const iso = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `Today is ${weekday}, ${date.getDate()} ${month} ${date.getFullYear()} (${iso}). Local time is ${time}${zone ? ` (${zone})` : ""}.`;
+}
+
+function utcOffset(date: Date): string {
+  const minutes = -date.getTimezoneOffset();
+  const sign = minutes >= 0 ? "+" : "-";
+  const absolute = Math.abs(minutes);
+  const hours = Math.floor(absolute / 60);
+  const rest = absolute % 60;
+  return `UTC${sign}${hours}${rest ? `:${String(rest).padStart(2, "0")}` : ""}`;
+}
+
+/** Short send-time stamp shown to the model in front of each user turn. */
+function messageTimestamp(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const iso = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${iso} ${time} ${utcOffset(date)}`;
+}
+
+/**
+ * The system prompt says what today is, but historical turns arrive without
+ * dates. A session left open for days otherwise reads every earlier message as
+ * "today"; stamp each user turn with the time it was actually sent. Old prefixes
+ * stay byte-identical between turns, so provider prompt caches still hit.
+ */
+function withMessageTimes(messages: ModelMessage[], times: number[]): ModelMessage[] {
+  return messages.map((message, index) => {
+    const time = times[index];
+    if (message.role !== "user" || !time) return message;
+    const stamp = `[${messageTimestamp(time)}]`;
+    if (typeof message.content === "string") {
+      return { ...message, content: `${stamp}\n${message.content}` };
+    }
+    const content = message.content.slice();
+    const textIndex = content.findIndex((part) => part.type === "text");
+    if (textIndex === -1) {
+      content.unshift({ type: "text" as const, text: stamp });
+    } else {
+      const part = content[textIndex]!;
+      if (part.type !== "text") return message;
+      content[textIndex] = { ...part, text: `${stamp}\n${part.text}` };
+    }
+    return { ...message, content };
+  });
+}
+
+/**
+ * Sessions saved before message times were stored can still recover them from
+ * the timeline entries; match the newest user messages so capped transcripts
+ * line up with the surviving history.
+ */
+function backfillMessageTimes(
+  messages: ModelMessage[],
+  entries: BackendTimelineEntry[],
+): number[] {
+  const userTimes = entries
+    .filter((entry) => entry.item.type === "user_message" && !entry.item.questionAnswer)
+    .map((entry) => Date.parse(entry.timestamp))
+    .filter((time) => Number.isFinite(time));
+  const userIndexes = messages
+    .map((message, index) => (message.role === "user" ? index : -1))
+    .filter((index) => index >= 0);
+  const times = messages.map(() => 0);
+  if (userTimes.length === 0 || userIndexes.length === 0) return times;
+  const matched = Math.min(userTimes.length, userIndexes.length);
+  const timeOffset = userTimes.length - matched;
+  const indexOffset = userIndexes.length - matched;
+  for (let i = 0; i < matched; i += 1) {
+    times[userIndexes[indexOffset + i]!] = userTimes[timeOffset + i]!;
+  }
+  // Assistant and tool messages share the send time of the user turn they answer.
+  let current = 0;
+  return times.map((time) => {
+    if (time > 0) {
+      current = time;
+      return time;
+    }
+    return current;
+  });
+}
+
 function uniqueId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -469,7 +575,16 @@ function entriesFromMessages(messages: ModelMessage[]): BackendTimelineEntry[] {
         : parts.filter((part) => part.type === "text")
             .map((part) => String(part.text ?? ""))
             .join("");
-      if (text.trim()) push({ type: "user_message", text });
+      const images = parts
+        .filter((part) => part.type === "image" && typeof part.image === "string" && part.image.length > 0)
+        .map((part) => String(part.image));
+      if (text.trim() || images.length > 0) {
+        push({
+          type: "user_message",
+          text,
+          ...(images.length > 0 ? { images } : {}),
+        });
+      }
     } else if (message.role === "assistant") {
       for (const part of parts) {
         if (part.type === "reasoning" && typeof part.text === "string" && part.text) {
@@ -503,6 +618,37 @@ function entriesFromMessages(messages: ModelMessage[]): BackendTimelineEntry[] {
     }
   }
   return entries;
+}
+
+/**
+ * Persisted transcripts saved before images joined the timeline still carry
+ * them inside the model history. Copy those back onto the matching user rows
+ * so an existing conversation shows its pictures again.
+ */
+function withImagesFromHistory(
+  entries: BackendTimelineEntry[],
+  rebuilt: BackendTimelineEntry[],
+): BackendTimelineEntry[] {
+  const historyUsers = rebuilt.filter(
+    (entry): entry is BackendTimelineEntry & { item: Extract<BackendTimelineItem, { type: "user_message" }> } =>
+      entry.item.type === "user_message",
+  );
+  if (!historyUsers.some((entry) => entry.item.images?.length)) return entries;
+  const next = entries.slice();
+  let sourceIndex = historyUsers.length - 1;
+  for (let index = next.length - 1; index >= 0 && sourceIndex >= 0; index -= 1) {
+    const entry = next[index]!;
+    if (entry.item.type !== "user_message" || entry.item.questionAnswer) continue;
+    const source = historyUsers[sourceIndex];
+    sourceIndex -= 1;
+    if (!source?.item.images?.length) continue;
+    if (entry.item.images?.length || source.item.text !== entry.item.text) continue;
+    next[index] = {
+      ...entry,
+      item: { ...entry.item, images: source.item.images },
+    };
+  }
+  return next;
 }
 
 /** Fold legacy per-delta entries into one entry per streamed message. */
@@ -570,6 +716,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         agent: { ...session.agent, cwd: localRelativeCwd(session.agent.cwd) },
         systemPrompt: session.systemPrompt,
         messages: session.messages,
+        messageTimes: session.messageTimes,
         entries: session.entries,
         epoch: session.epoch,
         seq: session.seq,
@@ -594,7 +741,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
   const lastUserText = (entries: BackendTimelineEntry[]): string | undefined => {
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       const item = entries[index]?.item;
-      if (item?.type === "user_message" && item.text.trim()) return item.text;
+      if (item?.type === "user_message" && !item.questionAnswer && item.text.trim()) return item.text;
     }
     return undefined;
   };
@@ -626,6 +773,12 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         const providerId = providers.some((entry) => entry.id === parsed.agent!.provider)
           ? parsed.agent.provider
           : providers[0]?.id ?? "local-0";
+        const messages = Array.isArray(parsed.messages) ? parsed.messages : [];
+        const storedEntries = coalesceTimelineEntries(parsed.entries);
+        const messageTimes =
+          Array.isArray(parsed.messageTimes) && parsed.messageTimes.length === messages.length
+            ? parsed.messageTimes.map((time) => (typeof time === "number" && time > 0 ? time : 0))
+            : backfillMessageTimes(messages, storedEntries);
         sessions.set(parsed.agent.id, {
           agent: {
             ...parsed.agent,
@@ -634,13 +787,13 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
             status: parsed.agent.status === "running" ? "idle" : parsed.agent.status,
           },
           systemPrompt: parsed.systemPrompt || SYSTEM_PROMPT,
-          messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+          messages,
+          messageTimes,
           ...(parsed.summary && typeof parsed.summary.text === "string"
             ? { summary: parsed.summary }
             : {}),
           entries: (() => {
-            const stored = coalesceTimelineEntries(parsed.entries);
-            const messages = Array.isArray(parsed.messages) ? parsed.messages : [];
+            const stored = storedEntries;
             const rebuilt = entriesFromMessages(messages);
             const userMessages = (list: BackendTimelineEntry[]) =>
               list.filter((entry) => entry.item.type === "user_message").length;
@@ -649,7 +802,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
             // rebuild the transcript from the history so nothing stays missing.
             return rebuilt.length > 0 && userMessages(rebuilt) > userMessages(stored)
               ? rebuilt
-              : stored;
+              : withImagesFromHistory(stored, rebuilt);
           })(),
           epoch: parsed.epoch || uniqueId("local-epoch"),
           seq: typeof parsed.seq === "number" ? parsed.seq : parsed.entries.length,
@@ -696,7 +849,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
   // Questions the agent is waiting on, keyed by request id.
   const pendingQuestions = new Map<
     string,
-    { resolve: (answer: string | null) => void; labels: Map<string, string> }
+    { resolve: (answer: string | null) => void; labels: Map<string, string>; session: LocalSession }
   >();
 
   const publishStatus = (next: ConnectionState) => {
@@ -927,6 +1080,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       },
       systemPrompt: systemPrompt.trim() || SYSTEM_PROMPT,
       messages: [],
+      messageTimes: [],
       entries: [],
       epoch: uniqueId("local-epoch"),
       seq: 0,
@@ -1036,6 +1190,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           role: "user",
           content: userContent(userText, files.images, files.paths),
         });
+        session.messageTimes.push(Date.now());
       }
       if (!apiEnabled) {
         throw new Error("Model API is disabled for this workspace.");
@@ -1110,7 +1265,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
             })),
           };
           const answer = new Promise<string | null>((resolve) => {
-            pendingQuestions.set(id, { resolve, labels });
+            pendingQuestions.set(id, { resolve, labels, session });
             // Never leave the turn hanging if the reader walks away.
             setTimeout(() => {
               if (pendingQuestions.delete(id)) resolve(null);
@@ -1144,12 +1299,15 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       }
       const systemPrompt = [
         session.systemPrompt,
+        `# Current date\n\n${currentDateNote()}\nUser messages start with the local date, time and UTC offset they were sent at, in square brackets; use them to tell how much time passed between turns.`,
         instructions ? `# Project instructions\n\n${instructions}` : "",
         memory ? `# Memory\n${memory}` : "",
         summaryNote,
       ]
         .filter(Boolean)
         .join("\n\n");
+      const sentAt = session.messageTimes.slice(window.omitted);
+      const modelMessages = withMessageTimes(window.messages, sentAt);
       const reasoningPref = usePreferencesStore.getState().modelReasoning[modelId];
       const effort = reasoningPref?.enabled
         ? (["low", "medium", "high", "xhigh", "max"] as const)
@@ -1179,7 +1337,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         model,
         ...(providerOptions ? { providerOptions } : {}),
         system: systemPrompt,
-        messages: replayThinking ? withThinkingSignatures(window.messages) : window.messages,
+        messages: replayThinking ? withThinkingSignatures(modelMessages) : modelMessages,
         ...(replayThinking
           ? {
               // The step after a tool call is where unsigned thinking used to
@@ -1303,6 +1461,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         try {
           const responseMessages = await result.responseMessages;
           session.messages.push(...responseMessages);
+          for (let i = 0; i < responseMessages.length; i += 1) session.messageTimes.push(Date.now());
         } catch {
           // The visible transcript is already complete; history can retry on the next turn.
         }
@@ -1551,10 +1710,14 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       if (session.agent.status === "running") {
         throw new Error("This session is already running.");
       }
+      // Keep the chosen images on the timeline item so history restored from
+      // the persisted session still shows them.
+      const images = imageAttachments(sendOptions?.attachments).map(imageDataUri);
       emit(session, {
         type: "user_message",
         text,
         messageId: sendOptions?.messageId,
+        ...(images.length > 0 ? { images } : {}),
       });
       void runTurn(session, text, sendOptions?.attachments);
     },
@@ -1577,6 +1740,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           // A failed attempt can leave an assistant fragment or tool call behind
           // the prompt. Drop that debris so the retry starts from the prompt.
           session.messages.splice(index + 1);
+          session.messageTimes.splice(index + 1);
         }
       }
       if (!prompt) {
@@ -1585,6 +1749,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         const fallback = (expectedText ?? "").trim();
         if (!fallback) throw new Error("There is no user message to retry.");
         session.messages.push({ role: "user", content: fallback });
+        session.messageTimes.push(Date.now());
         prompt = fallback;
       }
       console.log("[local] retry", { agentId, length: prompt.length });
@@ -1673,6 +1838,12 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       const selected = response.selectedActionId
         ? pending.labels.get(response.selectedActionId) ?? null
         : null;
+      const echoed = (selected ?? response.answer ?? "").trim();
+      if (response.behavior !== "deny" && echoed) {
+        // The card disappears once answered; echo the reader's choice into the
+        // transcript so it stays visible and survives a reload.
+        emit(pending.session, { type: "user_message", text: echoed, questionAnswer: true });
+      }
       pending.resolve(response.behavior === "deny" ? null : selected);
     },
 

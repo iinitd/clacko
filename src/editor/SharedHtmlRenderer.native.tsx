@@ -49,7 +49,7 @@ function injectCommand(webview: WebView | null, command: string, payload: Record
   webview?.injectJavaScript(`
     (function () {
       var message = ${encoded};
-      var commands = window.__kelDocumentCommands || {};
+      var commands = window.__clackoDocumentCommands || {};
       var fn = commands[message.command];
       if (typeof fn !== "function") return true;
       if (message.command === "replaceAsset") fn(message.path, message.html);
@@ -190,7 +190,7 @@ export function SharedHtmlRendererNative({
               if (!window.ReactNativeWebView) return;
               window.ReactNativeWebView.postMessage(JSON.stringify(Object.assign({ type: 'exportMetrics', requestId: requestId }, payload)));
             }
-            var root = document.getElementById('kel-root');
+            var root = document.getElementById('clacko-root');
             if (!root) {
               var body = document.body;
               root = body && body.children.length === 1 ? body.firstElementChild : body;

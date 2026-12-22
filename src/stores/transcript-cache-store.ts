@@ -18,6 +18,10 @@ const MAX_ITEMS = 300;
 const MAX_CHARS = 300_000;
 const MAX_SESSIONS_CHARS = 400_000;
 const MAX_PERSISTED_SESSIONS = 4;
+// Images are data URIs and much bigger than text. The open conversation keeps
+// them in memory so switching back paints the real transcript at once; only
+// the single cold-start snapshot persists a bounded set of them.
+const MAX_PERSISTED_IMAGE_CHARS = 1_200_000;
 const SAVE_DELAY_MS = 1_200;
 
 export interface CachedTranscript {
@@ -89,7 +93,13 @@ function bySavedAt(map: Record<string, CachedTranscript>): string[] {
 async function persistSessions(map: Record<string, CachedTranscript>): Promise<void> {
   const keys = bySavedAt(map).slice(-MAX_PERSISTED_SESSIONS);
   const kept: Record<string, CachedTranscript> = {};
-  for (const key of keys) kept[key] = map[key]!;
+  // The in-memory map keeps images for fast switching; the persisted copy stays
+  // text-only so several sessions never exhaust AsyncStorage on the web.
+  for (const key of keys) {
+    const snapshot = map[key]!;
+    const trimmed = trimImagePayload(snapshot.tail, snapshot.head, 0);
+    kept[key] = { ...snapshot, tail: trimmed.tail, head: trimmed.head };
+  }
   let raw = JSON.stringify(kept);
   while (raw.length > MAX_SESSIONS_CHARS && Object.keys(kept).length > 1) {
     delete kept[bySavedAt(kept)[0]!];
@@ -124,11 +134,38 @@ export function useCachedTranscript(
 }
 
 function cacheableItems(items: StreamItem[]): StreamItem[] {
-  return items.slice(-MAX_ITEMS).map((item) => {
-    // Attached images are data URIs and can be larger than the whole transcript.
-    if (item.kind !== "user_message" || !item.images?.length) return item;
-    return { ...item, images: undefined };
-  });
+  return items.slice(-MAX_ITEMS);
+}
+
+/**
+ * Keep attached images only while the total data-URI budget allows, newest
+ * message first. A message's images are kept or dropped together so a cached
+ * bubble never claims to have fewer pictures than were sent.
+ */
+function trimImagePayload(
+  tail: StreamItem[],
+  head: StreamItem[],
+  maxChars: number,
+): Pick<CachedTranscript, "tail" | "head"> {
+  const budget = { remaining: maxChars };
+  const slim = (items: StreamItem[]): StreamItem[] => {
+    const next = items.slice();
+    for (let index = next.length - 1; index >= 0; index -= 1) {
+      const item = next[index]!;
+      if (item.kind !== "user_message" || !item.images?.length) continue;
+      const size = item.images.reduce((sum, uri) => sum + uri.length, 0);
+      if (size <= budget.remaining) {
+        budget.remaining -= size;
+      } else {
+        next[index] = { ...item, images: undefined };
+      }
+    }
+    return next;
+  };
+  // The streaming head is newer than anything already committed to the tail.
+  const slimHead = slim(head);
+  const slimTail = slim(tail);
+  return { tail: slimTail, head: slimHead };
 }
 
 function sessionTitle(connectionId: string | null, agentId: string): string {
@@ -175,14 +212,19 @@ async function saveSnapshot(): Promise<void> {
   // An empty conversation is usually a session whose history is still loading,
   // not one that was cleared. Keep the last real transcript for cold start.
   if (snapshot.tail.length === 0 && snapshot.head.length === 0) return;
-  let raw = JSON.stringify(snapshot);
-  while (raw.length > MAX_CHARS && snapshot.tail.length > 1) {
-    snapshot.tail = snapshot.tail.slice(Math.ceil(snapshot.tail.length / 4));
-    raw = JSON.stringify(snapshot);
+  const trimmed = trimImagePayload(snapshot.tail, snapshot.head, MAX_PERSISTED_IMAGE_CHARS);
+  const persisted: CachedTranscript = { ...snapshot, tail: trimmed.tail, head: trimmed.head };
+  const maxRaw = MAX_CHARS + MAX_PERSISTED_IMAGE_CHARS;
+  let raw = JSON.stringify(persisted);
+  while (raw.length > maxRaw && persisted.tail.length > 1) {
+    persisted.tail = persisted.tail.slice(Math.ceil(persisted.tail.length / 4));
+    raw = JSON.stringify(persisted);
   }
-  if (raw.length > MAX_CHARS) return;
+  if (raw.length > maxRaw) return;
   try {
     await AsyncStorage.setItem(CACHE_KEY, raw);
+    // Keep the full image set in memory; the persisted copy is bounded only to
+    // fit storage.
     useTranscriptCacheStore.getState().setSnapshot(snapshot);
   } catch {
     // A failed cache write must not affect the live session.

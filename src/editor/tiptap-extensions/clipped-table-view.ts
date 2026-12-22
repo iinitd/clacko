@@ -23,7 +23,7 @@ export class ClippedTableView implements NodeView {
     this.node = node;
     this.cellMinWidth = cellMinWidth;
     this.dom = document.createElement("div");
-    this.dom.className = "kel-table-clip";
+    this.dom.className = "clacko-table-clip";
     this.inner = new TableView(node, cellMinWidth, view, HTMLAttributes);
     this.dom.appendChild(this.inner.dom);
     this.contentDOM = this.inner.contentDOM;

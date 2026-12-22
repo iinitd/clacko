@@ -197,7 +197,7 @@ export class OpenClawSessionRegistry {
     const profile = profiles.find((profile) => profile.id === agentId);
     if (!profile) throw new Error(`OpenClaw profile ${agentId} is not configured on this gateway.`);
     const idempotencyKey = uniqueId();
-    const key = `agent:${agentId}:kel:${idempotencyKey}`;
+    const key = `agent:${agentId}:clacko:${idempotencyKey}`;
 
     if (!this.transport.hasMethod("sessions.create")) {
       if (!this.transport.hasMethod("sessions.patch")) throw new OpenClawRpcError("NOT_IMPLEMENTED", "This OpenClaw gateway does not expose sessions.create or sessions.patch for new conversations.");

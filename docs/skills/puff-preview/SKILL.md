@@ -95,16 +95,31 @@ loader pulls it in.
 
 ## Persistent state
 
-Use `window.kelPreviewState.get(key)` / `.set(key, value)` for anything you
+Use `window.clackoPreviewState.get(key)` / `.set(key, value)` for anything you
 want to survive navigation and refresh. The state is scoped by `(cwd,
 rootPath)`, so each project gets its own namespace. Values must be
 JSON-serializable; the API resolves to `null` on a miss and `false` if set
 fails.
 
 ```js
-const todos = (await kelPreviewState.get("todos")) ?? [];
-await kelPreviewState.set("todos", nextTodos);
+const todos = (await clackoPreviewState.get("todos")) ?? [];
+await clackoPreviewState.set("todos", nextTodos);
 ```
+
+## Agent bridge
+
+The preview can send a message to the currently active agent session and await
+its text reply:
+
+```js
+const reply = await window.clackoPreviewAgent.send("Summarize the current todos.");
+```
+
+`send(text)` returns a `Promise<string>` with the assistant reply for that turn. The message appears in the active chat session like a
+normal user turn. Calls fail when there is no active agent session, the agent
+is already busy (streaming or has queued messages), the session changes before
+the reply, or the reply does not arrive within 120 seconds. Messages are capped
+at 12,000 characters.
 
 ## Selections and comments
 
@@ -119,7 +134,7 @@ meaningful ranges.
 - The iframe runs with `allow-scripts allow-forms allow-modals allow-popups
   allow-popups-to-escape-sandbox allow-downloads`. No `allow-same-origin` —
   so `document.cookie`, `localStorage`, and cross-origin reads are blocked;
-  that is intentional. Use `kelPreviewState` instead of `localStorage`.
+  that is intentional. Use `clackoPreviewState` instead of `localStorage`.
 - The frame is mobile-first. Design for ~360 CSS px minimum, use flex/grid,
   avoid fixed widths.
 - **No page-level horizontal scrollbar.** The page/body must never scroll

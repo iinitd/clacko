@@ -1,7 +1,7 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 
 // A Lark callout rendered as a highlight block. StarterKit has no node for a
-// generic `<div class="kel-callout">`, so TipTap would otherwise drop the
+// generic `<div class="clacko-callout">`, so TipTap would otherwise drop the
 // wrapper and keep only its inner paragraphs — losing the tint, accent border,
 // and leading emoji. This node parses that div (carrying its inline style and
 // data-emoji through), lets block content live inside it, and renders the same
@@ -40,13 +40,13 @@ export const Callout = Node.create({
   },
 
   parseHTML() {
-    return [{ tag: "div.kel-callout" }];
+    return [{ tag: "div.clacko-callout" }];
   },
 
   renderHTML({ HTMLAttributes }) {
     return [
       "div",
-      mergeAttributes(HTMLAttributes, { class: "kel-callout" }),
+      mergeAttributes(HTMLAttributes, { class: "clacko-callout" }),
       0,
     ];
   },

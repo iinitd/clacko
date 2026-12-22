@@ -34,7 +34,7 @@ const expectations = [
   ],
   [
     "wide tables are wrapped in a clipping shell before the local scroller",
-    /className\s*=\s*\"kel-table-clip\"/,
+    /className\s*=\s*\"clacko-table-clip\"/,
     clippedTableView,
   ],
   [
@@ -44,7 +44,7 @@ const expectations = [
   ],
   [
     "the clipping shell prevents tables from widening the page",
-    /\.tiptap \.kel-table-clip\s*\{[\s\S]{0,240}width:\s*100%[\s\S]{0,240}overflow-x:\s*hidden/,
+    /\.tiptap \.clacko-table-clip\s*\{[\s\S]{0,240}width:\s*100%[\s\S]{0,240}overflow-x:\s*hidden/,
     docCss,
   ],
   [

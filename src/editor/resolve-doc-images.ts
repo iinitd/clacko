@@ -5,7 +5,7 @@
 // own workspace-relative path in the tag (e.g.
 // `<img src="assets/doc-media/foo.jpg">`, `<whiteboard src="diagrams/x.svg">`).
 // `file-content.ts` rewrites those into a marker form —
-// `<img src="kel-file:<relative-path>" ...>` — and this module turns each marker
+// `<img src="clacko-file:<relative-path>" ...>` — and this module turns each marker
 // into a `data:` URI by reading that exact path through the daemon. The app
 // therefore does NOT depend on any directory layout, filename convention, or
 // external index: whatever path the document states is what gets loaded. A path
@@ -177,15 +177,15 @@ function svgDimensions(bytes: Uint8Array): { width: number; height: number } | n
 }
 
 // Matches the marker `file-content.ts` emits for a document-declared asset path.
-const MARKER_RE = /<img\b[^>]*?\bsrc="kel-file:([^"]+)"[^>]*?>/gi;
+const MARKER_RE = /<img\b[^>]*?\bsrc="clacko-file:([^"]+)"[^>]*?>/gi;
 
 // A complete HTML document is shown inside a frame, so its images are markers
 // inside the frame's `srcdoc` attribute rather than in this page's own DOM.
 const IFRAME_RE = /<iframe\b[^>]*>/gi;
-// `kel-abs:` marks an absolute `file://` source from another machine's export;
+// `clacko-abs:` marks an absolute `file://` source from another machine's export;
 // it is mapped back into the workspace when the document is loaded.
-const FRAME_MARKER_RE = /\bsrc="kel-(?:file|abs):[^"]*"/i;
-const FRAME_TAG_RE = /<img\b[^>]*\bsrc="kel-(?:file|abs):[^"]*"[^>]*>/gi;
+const FRAME_MARKER_RE = /\bsrc="clacko-(?:file|abs):[^"]*"/i;
+const FRAME_TAG_RE = /<img\b[^>]*\bsrc="clacko-(?:file|abs):[^"]*"[^>]*>/gi;
 
 function unescapeHtml(value: string): string {
   return value
@@ -204,12 +204,12 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-// Map a frame marker back to a workspace-relative path. `kel-file:` is already
-// relative; `kel-abs:` is a filesystem path, kept only when it lives inside the
+// Map a frame marker back to a workspace-relative path. `clacko-file:` is already
+// relative; `clacko-abs:` is a filesystem path, kept only when it lives inside the
 // workspace the app is connected to.
 function workspacePathForMarker(cwd: string, src: string): string | null {
-  if (/^kel-file:/i.test(src)) return normalizePath(src.slice("kel-file:".length));
-  const abs = src.slice("kel-abs:".length).replace(/\\/g, "/");
+  if (/^clacko-file:/i.test(src)) return normalizePath(src.slice("clacko-file:".length));
+  const abs = src.slice("clacko-abs:".length).replace(/\\/g, "/");
   const root = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
   if (abs === root) return null;
   if (!abs.startsWith(`${root}/`)) return null;
@@ -220,7 +220,7 @@ function frameMarkers(html: string): string[] {
   const paths: string[] = [];
   for (const frame of html.matchAll(IFRAME_RE)) {
     const tag = frame[0]!;
-    if (!/kel-html-doc/i.test(tag)) continue;
+    if (!/clacko-html-doc/i.test(tag)) continue;
     const srcdoc = /\bsrcdoc="([^"]*)"/i.exec(tag);
     if (!srcdoc) continue;
     const inner = unescapeHtml(srcdoc[1]!);
@@ -235,8 +235,8 @@ function frameMarkers(html: string): string[] {
 export function documentAssetPaths(html: string, cwd?: string | null): string[] {
   const paths = [...html.matchAll(MARKER_RE)].map((match) => normalizePath(match[1]!));
   for (const marker of frameMarkers(html)) {
-    if (/^kel-file:/i.test(marker)) {
-      paths.push(normalizePath(marker.slice("kel-file:".length)));
+    if (/^clacko-file:/i.test(marker)) {
+      paths.push(normalizePath(marker.slice("clacko-file:".length)));
     } else if (cwd) {
       const path = workspacePathForMarker(cwd, marker);
       if (path) paths.push(path);
@@ -262,7 +262,7 @@ export function hasImageMarkers(html: string): boolean {
   return frameMarkers(html).length > 0;
 }
 
-// Cheap synchronous pass: turn every `kel-file:` marker into a lightweight
+// Cheap synchronous pass: turn every `clacko-file:` marker into a lightweight
 // placeholder box (no file reads, no base64) so the document text can render
 // instantly and the UI stays responsive. The real assets are inlined later by
 // `resolveDocumentImages`. Placeholders reserve visible space and name the kind
@@ -272,7 +272,7 @@ export function placeholderDocumentImages(html: string): string {
     const alt = attrOf(tag, "alt") || "image";
     const kind = alt === "whiteboard" ? "whiteboard" : "image";
     const badge = kind === "whiteboard" ? "board" : "image";
-    return `<span class="kel-media kel-media-loading" data-kind="${kind}" data-format="${badge}" data-kel-src="${path}">${
+    return `<span class="clacko-media clacko-media-loading" data-kind="${kind}" data-format="${badge}" data-clacko-src="${path}">${
       kind === "whiteboard" ? "board" : "image"
     }…</span>`;
   });
@@ -291,13 +291,13 @@ function replacementHtmlForTag(tag: string, path: string, asset: ResolvedAsset |
       ? ` width="${asset.width}" height="${asset.height}"`
       : "";
   const img =
-    `<img src="${asset.uri}" alt="${alt}"${sizeAttr} data-kind="${kind}" data-format="${badge}" data-kel-src="${path}" />`;
-  return `<span class="kel-media" data-kind="${kind}" data-format="${badge}" data-kel-src="${path}">${img}</span>`;
+    `<img src="${asset.uri}" alt="${alt}"${sizeAttr} data-kind="${kind}" data-format="${badge}" data-clacko-src="${path}" />`;
+  return `<span class="clacko-media" data-kind="${kind}" data-format="${badge}" data-clacko-src="${path}">${img}</span>`;
 }
 
 // Inline every marker inside a framed document. The frame is one opaque
 // document to this page, so its images are rewritten in place (src -> data
-// URI) and the whole srcdoc is re-escaped, rather than wrapped in kel-media.
+// URI) and the whole srcdoc is re-escaped, rather than wrapped in clacko-media.
 async function resolveFrameImages(cwd: string, inner: string): Promise<string> {
   const tags = [...inner.matchAll(FRAME_TAG_RE)];
   if (tags.length === 0) return inner;
@@ -326,7 +326,7 @@ export async function resolveDocumentFrames(cwd: string | null, html: string): P
   let out = html;
   for (const frame of frames) {
     const tag = frame[0]!;
-    if (!/kel-html-doc/i.test(tag)) continue;
+    if (!/clacko-html-doc/i.test(tag)) continue;
     const srcdoc = /\bsrcdoc="([^"]*)"/i.exec(tag);
     if (!srcdoc) continue;
     const inner = unescapeHtml(srcdoc[1]!);
@@ -346,7 +346,7 @@ export function applyResolvedDocumentAssetPatch(
 ): string {
   const normalized = normalizePath(path);
   const marker = new RegExp(
-    `<img\\b[^>]*\\bsrc="kel-file:${escapeRegExp(normalized)}"[^>]*?>`,
+    `<img\\b[^>]*\\bsrc="clacko-file:${escapeRegExp(normalized)}"[^>]*?>`,
     "gi",
   );
   if (marker.test(html)) {
@@ -354,7 +354,7 @@ export function applyResolvedDocumentAssetPatch(
     return html.replace(marker, replacementHtml);
   }
   const placeholder = new RegExp(
-    `<span class="kel-media kel-media-loading"[^>]*data-kel-src="${escapeRegExp(normalized)}"[^>]*>[\\s\\S]*?<\\/span>`,
+    `<span class="clacko-media clacko-media-loading"[^>]*data-clacko-src="${escapeRegExp(normalized)}"[^>]*>[\\s\\S]*?<\\/span>`,
     "gi",
   );
   if (placeholder.test(html)) {
@@ -388,9 +388,9 @@ export async function resolveDocumentImagePatches(
   return resolveDocumentFrames(cwd, nextHtml);
 }
 
-// Replace every `kel-file:` marker in `html` with an inline data URI, or a text
+// Replace every `clacko-file:` marker in `html` with an inline data URI, or a text
 // placeholder when the file can't be read. Each resolved asset is wrapped in a
-// <span.kel-media> that carries a corner badge (data-kind marks whiteboards) so
+// <span.clacko-media> that carries a corner badge (data-kind marks whiteboards) so
 // the reader can tell a real picture apart from an exported whiteboard. Returns
 // the html unchanged when there are no markers.
 export async function resolveDocumentImages(

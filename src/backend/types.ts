@@ -140,7 +140,14 @@ export interface BackendPermissionResponse {
 }
 
 export type BackendTimelineItem =
-  | { type: "user_message"; text: string; messageId?: string; images?: string[] }
+  | {
+      type: "user_message";
+      text: string;
+      messageId?: string;
+      images?: string[];
+      /** The reader's answer to an agent question, not a typed prompt. */
+      questionAnswer?: boolean;
+    }
   // Live text is incremental; a history entry contains the text for that entry.
   | { type: "assistant_message"; text: string; messageId?: string; replace?: boolean }
   | { type: "reasoning"; text: string }

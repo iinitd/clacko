@@ -29,7 +29,7 @@ const expectations = [
   ],
   [
     "the shared shell includes the document bridge commands",
-    /window\.__kelDocumentCommands\s*=\s*\{/,
+    /window\.__clackoDocumentCommands\s*=\s*\{/,
     sharedShell,
   ],
   [
@@ -39,7 +39,7 @@ const expectations = [
   ],
   [
     "the shared shell still wraps content in the standard tiptap class for shared css",
-    /id="kel-root" class="tiptap"/,
+    /id="clacko-root" class="tiptap"/,
     sharedShell,
   ],
   [
@@ -54,7 +54,7 @@ const expectations = [
   ],
   [
     "native renderer injects commands directly into the shared shell",
-    /window\.__kelDocumentCommands \|\| \{\}/,
+    /window\.__clackoDocumentCommands \|\| \{\}/,
     sharedNative,
   ],
   [

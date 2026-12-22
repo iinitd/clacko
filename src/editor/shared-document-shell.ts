@@ -11,8 +11,8 @@ export const SHARED_DOCUMENT_SHELL_VERSION = "2026-11-24-open-local-links";
 // live asset replacement.
 const BRIDGE_SCRIPT = `
 (function () {
-  var root = document.getElementById('kel-root');
-  var flashWrap = document.getElementById('kel-flash');
+  var root = document.getElementById('clacko-root');
+  var flashWrap = document.getElementById('clacko-flash');
   var lastRange = null;
   var marks = [];
 
@@ -29,13 +29,13 @@ const BRIDGE_SCRIPT = `
   // A complete HTML document renders in a frame at its own size; scale it down
   // so a page-sized canvas (3840x2560 screenshots) fits the screen.
   function fitHtmlFrames() {
-    var frames = document.querySelectorAll('iframe.kel-html-doc');
+    var frames = document.querySelectorAll('iframe.clacko-html-doc');
     for (var i = 0; i < frames.length; i += 1) {
       (function (frame) {
         // A page-sized document keeps growing as its images decode; measure
         // again each time the frame finishes loading.
-        if (!frame.getAttribute('data-kel-fit-bound')) {
-          frame.setAttribute('data-kel-fit-bound', '1');
+        if (!frame.getAttribute('data-clacko-fit-bound')) {
+          frame.setAttribute('data-clacko-fit-bound', '1');
           frame.addEventListener('load', function () {
             window.requestAnimationFrame(fitHtmlFrames);
           });
@@ -76,8 +76,8 @@ const BRIDGE_SCRIPT = `
   document.addEventListener('click', function (event) {
     var target = event.target;
     while (target && target !== document) {
-      if (target.classList && target.classList.contains('kel-empty-action')) {
-        post({ type: target.getAttribute('data-kel-action') || 'open_files' });
+      if (target.classList && target.classList.contains('clacko-empty-action')) {
+        post({ type: target.getAttribute('data-clacko-action') || 'open_files' });
         return;
       }
       target = target.parentNode;
@@ -97,12 +97,12 @@ const BRIDGE_SCRIPT = `
       }
       for (var i = 0; i < blocks.length; i++) {
         let pre = blocks[i];
-        if (pre.querySelector('.kel-copy-button')) continue;
+        if (pre.querySelector('.clacko-copy-button')) continue;
         let code = pre.querySelector('code') || pre;
         let button = document.createElement('button');
         button.type = 'button';
-        button.className = 'kel-copy-button';
-        button.setAttribute('data-kel-copy', '1');
+        button.className = 'clacko-copy-button';
+        button.setAttribute('data-clacko-copy', '1');
         button.setAttribute('aria-label', 'Copy code');
         var copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
         var checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
@@ -215,7 +215,7 @@ const BRIDGE_SCRIPT = `
     rects.forEach(function (rect) {
       if (rect.width < 1 || rect.height < 1) return;
       var el = document.createElement('span');
-      el.className = 'kel-preview-selection';
+      el.className = 'clacko-preview-selection';
       el.style.cssText =
         'position:absolute;pointer-events:none;z-index:2147483000;' +
         'left:' + (rect.left + window.scrollX) + 'px;' +
@@ -279,13 +279,13 @@ const BRIDGE_SCRIPT = `
   document.addEventListener('click', function (event) {
     var target = event.target;
     while (target && target !== document.body) {
-      if (target.getAttribute && target.getAttribute('data-kel-src')) break;
+      if (target.getAttribute && target.getAttribute('data-clacko-src')) break;
       target = target.parentNode;
     }
-    if (target && target.getAttribute && target.getAttribute('data-kel-src')) {
+    if (target && target.getAttribute && target.getAttribute('data-clacko-src')) {
       event.preventDefault();
       clearSelection();
-      var path = target.getAttribute('data-kel-src');
+      var path = target.getAttribute('data-clacko-src');
       var kind = target.getAttribute('data-kind') === 'whiteboard' ? 'whiteboard' : 'image';
       post({ type: 'imageRef', path: path, kind: kind });
       return;
@@ -313,19 +313,19 @@ const BRIDGE_SCRIPT = `
   });
 
   function setImageRef(path) {
-    var all = document.querySelectorAll('.kel-media[data-kel-src]');
+    var all = document.querySelectorAll('.clacko-media[data-clacko-src]');
     all.forEach(function (el) {
-      var on = !!path && el.getAttribute('data-kel-src') === path;
-      el.classList.toggle('kel-ref-selected', on);
+      var on = !!path && el.getAttribute('data-clacko-src') === path;
+      el.classList.toggle('clacko-ref-selected', on);
     });
   }
 
   function flash() {
     if (!flashWrap) return;
-    flashWrap.classList.remove('kel-doc-flash');
+    flashWrap.classList.remove('clacko-doc-flash');
     void flashWrap.offsetWidth;
-    flashWrap.classList.add('kel-doc-flash');
-    setTimeout(function () { flashWrap.classList.remove('kel-doc-flash'); }, 1300);
+    flashWrap.classList.add('clacko-doc-flash');
+    setTimeout(function () { flashWrap.classList.remove('clacko-doc-flash'); }, 1300);
   }
 
   function restoreScroll(offset) {
@@ -342,13 +342,13 @@ const BRIDGE_SCRIPT = `
 
   function replaceAsset(path, html) {
     if (!path) return false;
-    var targets = document.querySelectorAll('.kel-media-loading[data-kel-src], img[src^="kel-file:"]');
+    var targets = document.querySelectorAll('.clacko-media-loading[data-clacko-src], img[src^="clacko-file:"]');
     var replaced = false;
     targets.forEach(function (target) {
-      var elPath = target.getAttribute('data-kel-src');
+      var elPath = target.getAttribute('data-clacko-src');
       if (!elPath && target.tagName === 'IMG') {
         var src = target.getAttribute('src') || '';
-        if (src.indexOf('kel-file:') === 0) elPath = src.slice('kel-file:'.length);
+        if (src.indexOf('clacko-file:') === 0) elPath = src.slice('clacko-file:'.length);
       }
       if (elPath !== path) return;
       if (target.tagName === 'IMG') {
@@ -368,7 +368,7 @@ const BRIDGE_SCRIPT = `
 
   function replacePlantUml(id, html) {
     if (!id) return false;
-    var target = document.querySelector('[data-kel-plantuml-id="' + id.replace(/"/g, '\\"') + '"]');
+    var target = document.querySelector('[data-clacko-plantuml-id="' + id.replace(/"/g, '\\"') + '"]');
     if (!target) return false;
     var parser = document.createElement('template');
     parser.innerHTML = html || '';
@@ -385,7 +385,7 @@ const BRIDGE_SCRIPT = `
       if (!range || range.collapsed) return;
       clearOverlayMarks();
       var mark = document.createElement('mark');
-      mark.className = 'kel-ai-working';
+      mark.className = 'clacko-ai-working';
       range.surroundContents(mark);
       lastRange = null;
       if (sel && sel.removeAllRanges) sel.removeAllRanges();
@@ -393,7 +393,7 @@ const BRIDGE_SCRIPT = `
   }
 
   function clearWorking() {
-    var marks = document.querySelectorAll('mark.kel-ai-working');
+    var marks = document.querySelectorAll('mark.clacko-ai-working');
     marks.forEach(function (m) {
       var parent = m.parentNode;
       while (m.firstChild) parent.insertBefore(m.firstChild, m);
@@ -417,30 +417,30 @@ const BRIDGE_SCRIPT = `
     var kids = root.children;
     var count = 0;
     for (var i = 0; i < kids.length; i++) {
-      if (want[sigOf(kids[i])]) { kids[i].classList.add('kel-changed'); count++; }
-      else kids[i].classList.remove('kel-changed');
+      if (want[sigOf(kids[i])]) { kids[i].classList.add('clacko-changed'); count++; }
+      else kids[i].classList.remove('clacko-changed');
     }
     post({ type: 'changedBlocks', count: count });
   }
 
   var changedCursor = -1;
   function jumpToChangedBlock(direction) {
-    var marked = document.querySelectorAll('.kel-changed');
+    var marked = document.querySelectorAll('.clacko-changed');
     if (!marked || marked.length === 0) return;
     var step = direction === 'prev' ? -1 : 1;
     changedCursor = ((changedCursor + step) % marked.length + marked.length) % marked.length;
     var target = marked[changedCursor];
     if (!target) return;
-    target.classList.remove('kel-changed-pulse');
+    target.classList.remove('clacko-changed-pulse');
     void target.offsetWidth;
-    target.classList.add('kel-changed-pulse');
+    target.classList.add('clacko-changed-pulse');
     if (target.scrollIntoView) {
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    setTimeout(function () { target.classList.remove('kel-changed-pulse'); }, 1400);
+    setTimeout(function () { target.classList.remove('clacko-changed-pulse'); }, 1400);
   }
 
-  window.__kelDocumentCommands = {
+  window.__clackoDocumentCommands = {
     clearSelection: clearSelection,
     setImageRef: setImageRef,
     flash: flash,
@@ -456,8 +456,8 @@ const BRIDGE_SCRIPT = `
 
   window.addEventListener('message', function (event) {
     var message = event.data;
-    if (!message || message.type !== 'kel-document-command') return;
-    var command = window.__kelDocumentCommands[message.command];
+    if (!message || message.type !== 'clacko-document-command') return;
+    var command = window.__clackoDocumentCommands[message.command];
     if (typeof command !== 'function') return;
     if (message.command === 'replaceAsset') command(message.path, message.html);
     else if (message.command === 'replacePlantUml') command(message.id, message.html);
@@ -480,11 +480,11 @@ const READER_CSS = `
   html, body { height: 100%; overflow: hidden; }
   /* One page occupies the screen. The page itself may scroll when a single
      block is taller than the viewport (a long poem, a big image). */
-  #kel-flash {
+  #clacko-flash {
     height: 100vh;
     overflow: hidden;
   }
-  #kel-root.tiptap {
+  #clacko-root.tiptap {
     height: 100vh;
     width: 100vw;
     max-width: none;
@@ -493,8 +493,8 @@ const READER_CSS = `
     padding: 20px 22px 28px;
     overflow-y: auto;
   }
-  #kel-root img { max-width: 100%; height: auto; }
-  #kel-reader-page {
+  #clacko-root img { max-width: 100%; height: auto; }
+  #clacko-reader-page {
     position: fixed;
     right: 12px;
     bottom: 10px;
@@ -508,21 +508,21 @@ const READER_CSS = `
   }
   /* Tap zones: the host's own horizontal pager owns the swipe gesture, so a
      page turns on a tap in the side margins. */
-  .kel-reader-zone {
+  .clacko-reader-zone {
     position: fixed;
     top: 0;
     bottom: 0;
     width: 14%;
     z-index: 4;
   }
-  #kel-reader-prev { left: 0; }
-  #kel-reader-next { right: 0; }
+  #clacko-reader-prev { left: 0; }
+  #clacko-reader-next { right: 0; }
 `;
 
 const READER_SCRIPT = `
   (function () {
-    var flash = document.getElementById('kel-flash');
-    var root = document.getElementById('kel-root');
+    var flash = document.getElementById('clacko-flash');
+    var root = document.getElementById('clacko-root');
     if (!flash || !root) return;
 
     // Laying out the whole book as one column flow makes every page turn cost
@@ -533,7 +533,7 @@ const READER_SCRIPT = `
     var PAD_BOTTOM = 28;
 
     var label = document.createElement('div');
-    label.id = 'kel-reader-page';
+    label.id = 'clacko-reader-page';
     document.body.appendChild(label);
 
     var nodes = Array.prototype.slice.call(root.children);
@@ -609,7 +609,7 @@ const READER_SCRIPT = `
     function bind(id, delta) {
       var el = document.createElement('div');
       el.id = id;
-      el.className = 'kel-reader-zone';
+      el.className = 'clacko-reader-zone';
       var last = 0;
       function turn(event) {
         if (event) {
@@ -631,8 +631,8 @@ const READER_SCRIPT = `
       document.body.appendChild(el);
     }
 
-    bind('kel-reader-prev', -1);
-    bind('kel-reader-next', 1);
+    bind('clacko-reader-prev', -1);
+    bind('clacko-reader-next', 1);
 
     function relayout() {
       var keep = page;
@@ -662,7 +662,7 @@ export function buildSharedDocumentHtml(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <meta name="kel-shell" content="${SHARED_DOCUMENT_SHELL_VERSION}" />
+  <meta name="clacko-shell" content="${SHARED_DOCUMENT_SHELL_VERSION}" />
   <style>
     html, body { margin: 0; padding: 0; background: #fafafa; -webkit-text-size-adjust: 100%; }
     body {
@@ -673,13 +673,13 @@ export function buildSharedDocumentHtml(
       overflow-x: hidden;
       word-wrap: break-word;
     }
-    #kel-root {
+    #clacko-root {
       padding: 16px;
       min-height: 100vh;
       box-sizing: border-box;
       outline: none;
     }
-    .kel-empty-document {
+    .clacko-empty-document {
       min-height: calc(100vh - 32px);
       display: flex;
       flex-direction: column;
@@ -692,18 +692,18 @@ export function buildSharedDocumentHtml(
       font-size: 14px;
       text-align: center;
     }
-    .kel-html-frame {
+    .clacko-html-frame {
       width: 100%;
       overflow: hidden;
       margin: 0 auto;
     }
-    iframe.kel-html-doc {
+    iframe.clacko-html-doc {
       display: block;
       border: 0;
       transform-origin: top left;
       background: #ffffff;
     }
-    .kel-empty-action {
+    .clacko-empty-action {
       appearance: none;
       padding: 5px 12px;
       border-radius: 999px;
@@ -725,8 +725,8 @@ export function buildSharedDocumentHtml(
   </style>
 </head>
 <body>
-  <div id="kel-flash">
-    <div id="kel-root" class="tiptap">${contentHtml}</div>
+  <div id="clacko-flash">
+    <div id="clacko-root" class="tiptap">${contentHtml}</div>
   </div>
   <script>${BRIDGE_SCRIPT.replace(/<\/script/gi, "<\\/script")}</script>
   ${reader ? `<script>${READER_SCRIPT}</script>` : ""}

@@ -114,7 +114,7 @@ function imageFileToHtml(path: string, dataUrl: string, size: { width: number; h
   // keeps the picture inside it. Together they make a stretched preview
   // impossible even if a stylesheet gives the image a fixed height.
   const ratio = size ? `aspect-ratio:${size.width}/${size.height};object-fit:contain;` : "";
-  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;"><img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(name)}" style="display:block;width:100%;max-width:100%;height:auto;${ratio}border-radius:12px;" /><div style="font-size:13px;color:var(--kel-caption,#64748b);word-break:break-all;text-align:center;">${escapeHtml(name)}</div></div>`;
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;"><img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(name)}" style="display:block;width:100%;max-width:100%;height:auto;${ratio}border-radius:12px;" /><div style="font-size:13px;color:var(--clacko-caption,#64748b);word-break:break-all;text-align:center;">${escapeHtml(name)}</div></div>`;
 }
 
 // Load a workspace file into the editor and remember it as the last-opened

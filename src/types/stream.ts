@@ -12,6 +12,8 @@ export interface UserMessageItem {
   text: string;
   /** Attached images as data URIs, in the order they were chosen. */
   images?: string[];
+  /** The reader's answer to an agent question, not a typed prompt. */
+  questionAnswer?: boolean;
   timestamp: string;
   optimistic?: boolean;
 }

@@ -5,14 +5,14 @@ import type { ThemeName } from "../styles/themes";
 // single source means a highlighted passage looks identical on both platforms.
 export const EDITOR_DOC_CSS = `
   .annotation-highlight {
-    background-color: var(--kel-highlight, #fef08a);
-    border-bottom: 2px solid var(--kel-highlight-border, #eab308);
+    background-color: var(--clacko-highlight, #fef08a);
+    border-bottom: 2px solid var(--clacko-highlight-border, #eab308);
     border-radius: 2px;
     padding: 1px 0;
     cursor: pointer;
   }
   .annotation-highlight:hover {
-    background-color: var(--kel-highlight-hover, #fde047);
+    background-color: var(--clacko-highlight-hover, #fde047);
   }
   /* Text selected for a comment follows the same signature yellow instead of
      the platform's default grey. */
@@ -31,12 +31,12 @@ export const EDITOR_DOC_CSS = `
     margin: 0 auto;
     color: #18181b;
     /* Inline image captions reference this so they can follow the theme. */
-    --kel-caption: #64748b;
+    --clacko-caption: #64748b;
     /* One highlight colour for annotations, marks and selections. */
-    --kel-highlight: #fef08a;
-    --kel-highlight-hover: #fde047;
-    --kel-highlight-border: #eab308;
-    --kel-highlight-selection: #fde047;
+    --clacko-highlight: #fef08a;
+    --clacko-highlight-hover: #fde047;
+    --clacko-highlight-border: #eab308;
+    --clacko-highlight-selection: #fde047;
   }
   .tiptap[contenteditable="false"] { cursor: default; }
   .tiptap p,
@@ -48,15 +48,15 @@ export const EDITOR_DOC_CSS = `
   .tiptap h4,
   .tiptap h5,
   .tiptap h6,
-  .tiptap .kel-callout,
-  .tiptap .kel-embed-card,
-  .tiptap .kel-figure-caption {
+  .tiptap .clacko-callout,
+  .tiptap .clacko-embed-card,
+  .tiptap .clacko-figure-caption {
     overflow-wrap: anywhere;
     word-break: break-word;
   }
   .tiptap p { margin: 0.7em 0; line-height: 1.65; }
   .tiptap h1 { font-size: 1.85em; font-weight: 720; letter-spacing: -0.022em; line-height: 1.3; margin-top: 1.1em; margin-bottom: 0.6em; }
-  .tiptap h1.kel-document-title { font-size: 2.1em; margin-top: 0; margin-bottom: 0.9em; }
+  .tiptap h1.clacko-document-title { font-size: 2.1em; margin-top: 0; margin-bottom: 0.9em; }
   .tiptap h2 { font-size: 1.4em; font-weight: 660; letter-spacing: -0.018em; line-height: 1.35; margin-top: 1.6em; margin-bottom: 0.5em; }
   .tiptap h3 { font-size: 1.18em; font-weight: 640; letter-spacing: -0.012em; margin-top: 1.3em; margin-bottom: 0.4em; }
   .tiptap h4, .tiptap h5, .tiptap h6 { font-size: 1.04em; font-weight: 640; margin-top: 1.1em; margin-bottom: 0.3em; }
@@ -67,17 +67,17 @@ export const EDITOR_DOC_CSS = `
      background-color / border-color (exposed as CSS variables in
      file-content.ts), falling back to a neutral grey. The emoji is drawn as a
      leading marker via data-emoji so the body text stays clean. */
-  .tiptap .kel-callout {
+  .tiptap .clacko-callout {
     position: relative;
-    background-color: var(--kel-callout-bg, #f8fafc);
-    border: 1px solid var(--kel-callout-border, #e2e8f0);
+    background-color: var(--clacko-callout-bg, #f8fafc);
+    border: 1px solid var(--clacko-callout-border, #e2e8f0);
     border-left-width: 4px;
     border-radius: 8px;
     padding: 12px 14px 12px 16px;
     margin: 0.75em 0;
   }
-  .tiptap .kel-callout[data-emoji] { padding-left: 44px; }
-  .tiptap .kel-callout[data-emoji]::before {
+  .tiptap .clacko-callout[data-emoji] { padding-left: 44px; }
+  .tiptap .clacko-callout[data-emoji]::before {
     content: attr(data-emoji);
     position: absolute;
     left: 14px;
@@ -85,20 +85,20 @@ export const EDITOR_DOC_CSS = `
     font-size: 18px;
     line-height: 1.4;
   }
-  .tiptap .kel-callout > :first-child { margin-top: 0; }
-  .tiptap .kel-callout > :last-child { margin-bottom: 0; }
-  .tiptap .kel-grid {
+  .tiptap .clacko-callout > :first-child { margin-top: 0; }
+  .tiptap .clacko-callout > :last-child { margin-bottom: 0; }
+  .tiptap .clacko-grid {
     display: flex;
     align-items: flex-start;
     gap: 12px;
     margin: 0.9em 0;
     min-width: 0;
   }
-  .tiptap .kel-column { flex: var(--kel-column-ratio, 1) 1 0; min-width: 0; }
-  .tiptap .kel-figure { margin: 1em 0; text-align: center; }
-  .tiptap .kel-figure > .kel-media, .tiptap .kel-figure > img { max-width: 100%; }
-  .tiptap .kel-figure .kel-figure-caption { margin-top: 7px; color: #8f959e; font-size: 12px; line-height: 1.45; }
-  .tiptap .kel-embed-card {
+  .tiptap .clacko-column { flex: var(--clacko-column-ratio, 1) 1 0; min-width: 0; }
+  .tiptap .clacko-figure { margin: 1em 0; text-align: center; }
+  .tiptap .clacko-figure > .clacko-media, .tiptap .clacko-figure > img { max-width: 100%; }
+  .tiptap .clacko-figure .clacko-figure-caption { margin-top: 7px; color: #8f959e; font-size: 12px; line-height: 1.45; }
+  .tiptap .clacko-embed-card {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -109,10 +109,10 @@ export const EDITOR_DOC_CSS = `
     background: #fafbfc;
     color: #4e5969;
   }
-  .tiptap .kel-embed-card .kel-embed-icon { font-size: 22px; color: #00a870; }
-  .tiptap .kel-reference .kel-embed-icon { color: #3370ff; }
-  .tiptap .kel-embed-card strong, .tiptap .kel-embed-card small { display: block; }
-  .tiptap .kel-embed-card small { margin-top: 2px; color: #8f959e; font-size: 12px; }
+  .tiptap .clacko-embed-card .clacko-embed-icon { font-size: 22px; color: #00a870; }
+  .tiptap .clacko-reference .clacko-embed-icon { color: #3370ff; }
+  .tiptap .clacko-embed-card strong, .tiptap .clacko-embed-card small { display: block; }
+  .tiptap .clacko-embed-card small { margin-top: 2px; color: #8f959e; font-size: 12px; }
   .tiptap code {
     background-color: #ededf0;
     border-radius: 6px;
@@ -123,7 +123,7 @@ export const EDITOR_DOC_CSS = `
     overflow-wrap: anywhere;
     word-break: break-word;
   }
-  .tiptap mark { background-color: var(--kel-highlight, #fef08a); border-radius: 2px; padding: 1px 0; }
+  .tiptap mark { background-color: var(--clacko-highlight, #fef08a); border-radius: 2px; padding: 1px 0; }
   .tiptap a {
     color: #5b5bd6;
     text-decoration: underline;
@@ -143,19 +143,19 @@ export const EDITOR_DOC_CSS = `
      the format (png/jpg/svg) and distinguish a real picture from an exported
      whiteboard. The badge text comes from data-format; whiteboards also get a
      distinct tint via data-kind. */
-  .tiptap .kel-media {
+  .tiptap .clacko-media {
     position: relative;
     display: inline-block;
     max-width: 100%;
     line-height: 0;
   }
-  .tiptap .kel-media img { display: block; }
+  .tiptap .clacko-media img { display: block; }
   /* Lightweight placeholder shown while a real asset is still being read +
      inlined (see resolve-doc-images.ts). Reserves visible space and names the
      kind so a long document renders its text instantly and stays responsive
      instead of blocking on 14MB of base64; the real image replaces it on the
      next content reload. */
-  .tiptap .kel-media-loading {
+  .tiptap .clacko-media-loading {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -172,25 +172,25 @@ export const EDITOR_DOC_CSS = `
     border: 1px dashed #cbd5e1;
     border-radius: 8px;
   }
-  .tiptap .kel-media-loading::after { content: none; }
-  .tiptap .kel-plantuml {
+  .tiptap .clacko-media-loading::after { content: none; }
+  .tiptap .clacko-plantuml {
     display: block;
     margin: 1em 0;
     overflow: auto hidden;
   }
-  .tiptap .kel-plantuml.kel-media-loading {
+  .tiptap .clacko-plantuml.clacko-media-loading {
     min-width: 0;
     min-height: 120px;
     text-transform: none;
     letter-spacing: 0;
   }
-  .tiptap .kel-plantuml svg {
+  .tiptap .clacko-plantuml svg {
     display: block;
     max-width: 100%;
     height: auto;
     margin: 0 auto;
   }
-  .tiptap .kel-plantuml-error {
+  .tiptap .clacko-plantuml-error {
     padding: 14px 16px;
     color: #991b1b;
     background: #fef2f2;
@@ -202,15 +202,15 @@ export const EDITOR_DOC_CSS = `
   }
   /* In preview (read-only) mode an embedded asset can be tapped to become the
      AI-comment reference, so hint that it's interactive. */
-  .tiptap[contenteditable="false"] .kel-media { cursor: pointer; }
+  .tiptap[contenteditable="false"] .clacko-media { cursor: pointer; }
   /* The currently-referenced asset gets a slate ring so the user sees what the
      comment bar is pointing at. */
-  .tiptap .kel-media.kel-ref-selected {
+  .tiptap .clacko-media.clacko-ref-selected {
     outline: 3px solid #64748b;
     outline-offset: 2px;
     border-radius: 4px;
   }
-  .tiptap .kel-media::after {
+  .tiptap .clacko-media::after {
     content: attr(data-format);
     position: absolute;
     top: 6px;
@@ -226,7 +226,7 @@ export const EDITOR_DOC_CSS = `
     border-radius: 4px;
     pointer-events: none;
   }
-  .tiptap .kel-media[data-kind="whiteboard"]::after {
+  .tiptap .clacko-media[data-kind="whiteboard"]::after {
     background: rgba(37, 99, 235, 0.82);
   }
   /* Tables may be wider than the prose column, but they must scroll inside
@@ -234,7 +234,7 @@ export const EDITOR_DOC_CSS = `
      markdown tables readable without crushing every column to fit. On web
      TipTap wraps tables in div.tableWrapper via its node view; on native
      file-content.ts adds the same wrapper. */
-  .tiptap .kel-table-clip {
+  .tiptap .clacko-table-clip {
     display: block;
     box-sizing: border-box;
     width: 100%;
@@ -289,8 +289,8 @@ export const EDITOR_DOC_CSS = `
   }
   .tiptap tr:last-child td { border-bottom: none; }
   @media (max-width: 680px) {
-    .tiptap .kel-grid { gap: 8px; }
-    .tiptap h1.kel-document-title { font-size: 1.65em; }
+    .tiptap .clacko-grid { gap: 8px; }
+    .tiptap h1.clacko-document-title { font-size: 1.65em; }
   }
   .tiptap pre {
     background-color: #f1f1f3;
@@ -319,7 +319,7 @@ export const EDITOR_DOC_CSS = `
   .tiptap pre code .tok-keyword { color: #7c3aed; font-weight: 600; }
   .tiptap pre code .tok-literal { color: #1d4ed8; }
   .tiptap pre { padding-right: 40px; }
-  .kel-copy-button {
+  .clacko-copy-button {
     position: absolute;
     top: 5px;
     right: 5px;
@@ -340,17 +340,17 @@ export const EDITOR_DOC_CSS = `
     -webkit-appearance: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .kel-copy-button svg { width: 14px; height: 14px; }
-  .kel-copy-button:active,
-  .kel-copy-button:hover {
+  .clacko-copy-button svg { width: 14px; height: 14px; }
+  .clacko-copy-button:active,
+  .clacko-copy-button:hover {
     opacity: .95;
   }
-  .kel-copy-button.is-copied {
+  .clacko-copy-button.is-copied {
     opacity: 1;
     color: #22c55e;
   }
-  .kel-ai-pending { background-color: #e2e8f0; border-bottom: 2px dashed #94a3b8; }
-  @keyframes kel-ai-pulse {
+  .clacko-ai-pending { background-color: #e2e8f0; border-bottom: 2px dashed #94a3b8; }
+  @keyframes clacko-ai-pulse {
     0%   { box-shadow: 0 0 0 0 rgba(234,179,8,0.45); }
     50%  { box-shadow: 0 0 7px 2px rgba(234,179,8,0.4); }
     100% { box-shadow: 0 0 0 0 rgba(234,179,8,0.45); }
@@ -358,19 +358,19 @@ export const EDITOR_DOC_CSS = `
   /* A commented span the AI is actively revising: gentle pulse + a small
      "revising" chip, so the user sees exactly where work is happening while
      the turn runs, instead of staring at a static document. */
-  .tiptap mark.kel-ai-working {
-    background-color: var(--kel-highlight);
-    border-bottom: 2px dashed var(--kel-highlight-border);
+  .tiptap mark.clacko-ai-working {
+    background-color: var(--clacko-highlight);
+    border-bottom: 2px dashed var(--clacko-highlight-border);
     border-radius: 3px;
-    animation: kel-ai-pulse 1.4s ease-in-out infinite;
+    animation: clacko-ai-pulse 1.4s ease-in-out infinite;
     position: relative;
   }
-  .tiptap mark.kel-ai-working::after {
+  .tiptap mark.clacko-ai-working::after {
     content: none;
   }
   /* Only the first fragment of a multi-block highlight carries the chip, so a
      single highlight shows one "revising…" banner instead of one per line. */
-  .tiptap mark.kel-ai-working-lead::after {
+  .tiptap mark.clacko-ai-working-lead::after {
     content: "✦ revising…";
     position: absolute;
     top: -1.35em;
@@ -385,12 +385,12 @@ export const EDITOR_DOC_CSS = `
     font-weight: 600;
     pointer-events: none;
   }
-  @keyframes kel-doc-flash {
+  @keyframes clacko-doc-flash {
     0% { background-color: rgba(100,116,139,0.16); }
     100% { background-color: transparent; }
   }
-  .kel-doc-flash .tiptap {
-    animation: kel-doc-flash 1.2s ease-out;
+  .clacko-doc-flash .tiptap {
+    animation: clacko-doc-flash 1.2s ease-out;
   }
   /* EXPERIMENTAL — paragraph-level "the AI changed this" tint. After the agent
      revises the open file, the blocks that are new-or-modified relative to the
@@ -399,23 +399,23 @@ export const EDITOR_DOC_CSS = `
      an inset box-shadow so it never shifts the text) reads as "updated" without
      the loud yellow of a user highlight; a brief fade-in draws the eye when it
      first appears. Display-only: it just stays until the next revision. */
-  .tiptap .kel-changed {
+  .tiptap .clacko-changed {
     background-color: #ecfdf5;
     box-shadow: inset 3px 0 0 0 #34d399;
     border-radius: 3px;
-    animation: kel-changed-in 0.6s ease-out;
+    animation: clacko-changed-in 0.6s ease-out;
   }
-  @keyframes kel-changed-in {
+  @keyframes clacko-changed-in {
     0% { background-color: #bbf7d0; }
     100% { background-color: #ecfdf5; }
   }
   /* Pulse applied by the "jump to next diff" cursor so the landed-on block
      flashes briefly on scroll-in. */
-  .tiptap .kel-changed-pulse,
-  .kel-changed-pulse {
-    animation: kel-changed-pulse 1.2s ease-out;
+  .tiptap .clacko-changed-pulse,
+  .clacko-changed-pulse {
+    animation: clacko-changed-pulse 1.2s ease-out;
   }
-  @keyframes kel-changed-pulse {
+  @keyframes clacko-changed-pulse {
     0% { background-color: #86efac; }
     60% { background-color: #bbf7d0; }
     100% { background-color: #ecfdf5; }
@@ -427,11 +427,11 @@ export const EDITOR_DOC_DARK_CSS = `
   html, body { background: #17171a; color: #e4e4e7; color-scheme: dark; }
   .tiptap {
     color: #e4e4e7;
-    --kel-caption: #85858e;
-    --kel-highlight: rgba(250,204,21,0.48);
-    --kel-highlight-hover: rgba(250,204,21,0.62);
-    --kel-highlight-border: #facc15;
-    --kel-highlight-selection: #facc15;
+    --clacko-caption: #85858e;
+    --clacko-highlight: rgba(250,204,21,0.48);
+    --clacko-highlight-hover: rgba(250,204,21,0.62);
+    --clacko-highlight-border: #facc15;
+    --clacko-highlight-selection: #facc15;
   }
   .tiptap h1, .tiptap h2, .tiptap h3,
   .tiptap h4, .tiptap h5, .tiptap h6 { color: #ececef; }
@@ -439,27 +439,27 @@ export const EDITOR_DOC_DARK_CSS = `
   /* Lark callouts carry their pastel tint as an inline CSS variable. In dark
      mode keep the accent on the left edge but replace the pale fill with a
      neutral panel so the block doesn't glow white. */
-  .tiptap .kel-callout {
+  .tiptap .clacko-callout {
     background-color: #202024 !important;
     border-color: #35353b;
-    border-left-color: var(--kel-callout-border, #414147);
+    border-left-color: var(--clacko-callout-border, #414147);
   }
-  .tiptap .kel-embed-card { background: #1c1c20; color: #d4d4d8; }
-  .tiptap .kel-embed-card small,
-  .tiptap .kel-figure .kel-figure-caption { color: #85858e; }
+  .tiptap .clacko-embed-card { background: #1c1c20; color: #d4d4d8; }
+  .tiptap .clacko-embed-card small,
+  .tiptap .clacko-figure .clacko-figure-caption { color: #85858e; }
   .tiptap code { background-color: #29292e; color: #e4e4e7; }
-  .tiptap mark { background-color: var(--kel-highlight); color: inherit; }
+  .tiptap mark { background-color: var(--clacko-highlight); color: inherit; }
   /* Lark blocks carry their tint as an inline background. Map those to the
      signature highlight in dark mode instead of leaving a pale grey block. */
   .tiptap p[style*="background-color" i],
   .tiptap li[style*="background-color" i],
   .tiptap blockquote[style*="background-color" i] {
-    background-color: var(--kel-highlight) !important;
+    background-color: var(--clacko-highlight) !important;
   }
   .tiptap a { color: #a5b4fc; text-decoration-color: rgba(165,180,252,0.4); }
   .tiptap hr { background: #303036; }
-  .tiptap .kel-media-loading { color: #85858e; background: #29292e; border-color: #414147; }
-  .tiptap .kel-plantuml-error { color: #fca5a5; background: #2a1414; border-color: #7f1d1d; }
+  .tiptap .clacko-media-loading { color: #85858e; background: #29292e; border-color: #414147; }
+  .tiptap .clacko-plantuml-error { color: #fca5a5; background: #2a1414; border-color: #7f1d1d; }
   .tiptap th, .tiptap td { border-bottom-color: #35353b; }
   .tiptap th { color: #a1a1aa; border-bottom-color: #414147; }
   .tiptap pre { background-color: #1c1c20; color: #e4e4e7; border-color: #35353b; }
@@ -468,26 +468,26 @@ export const EDITOR_DOC_DARK_CSS = `
   .tiptap pre code .tok-number { color: #fbbf24; }
   .tiptap pre code .tok-keyword { color: #c4b5fd; }
   .tiptap pre code .tok-literal { color: #93c5fd; }
-  .kel-copy-button { color: #a1a1aa; }
-  .kel-ai-pending { background-color: #29292e; border-bottom-color: #52525b; }
-  .tiptap mark.kel-ai-working-lead::after { background: #e3e3e7; color: #17171a; }
-  .kel-doc-flash .tiptap { animation: kel-doc-flash-dark 1.2s ease-out; }
-  @keyframes kel-doc-flash-dark {
+  .clacko-copy-button { color: #a1a1aa; }
+  .clacko-ai-pending { background-color: #29292e; border-bottom-color: #52525b; }
+  .tiptap mark.clacko-ai-working-lead::after { background: #e3e3e7; color: #17171a; }
+  .clacko-doc-flash .tiptap { animation: clacko-doc-flash-dark 1.2s ease-out; }
+  @keyframes clacko-doc-flash-dark {
     0% { background-color: rgba(148,163,184,0.16); }
     100% { background-color: transparent; }
   }
-  .tiptap .kel-changed { background-color: #123527; box-shadow: inset 3px 0 0 0 #34d399; }
-  @keyframes kel-changed-in {
+  .tiptap .clacko-changed { background-color: #123527; box-shadow: inset 3px 0 0 0 #34d399; }
+  @keyframes clacko-changed-in {
     0% { background-color: #14532d; }
     100% { background-color: #123527; }
   }
-  @keyframes kel-changed-pulse {
+  @keyframes clacko-changed-pulse {
     0% { background-color: #166534; }
     60% { background-color: #14532d; }
     100% { background-color: #123527; }
   }
-  .tiptap .kel-empty-document { color: #85858e; }
-  .tiptap .kel-media::after { background: rgba(0,0,0,0.72); color: #fff; }
+  .tiptap .clacko-empty-document { color: #85858e; }
+  .tiptap .clacko-media::after { background: rgba(0,0,0,0.72); color: #fff; }
 `;
 
 /**

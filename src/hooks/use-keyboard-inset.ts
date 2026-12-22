@@ -31,7 +31,7 @@ export function useKeyboardInset(): number {
       // the visual viewport. Capture the resting visual height before focus so
       // keyboard clearance never depends on that moving value.
       let restingViewportHeight = vv.height;
-      const keyboardCacheKey = `kel-keyboard-inset:${Math.round(window.innerWidth)}`;
+      const keyboardCacheKey = `clacko-keyboard-inset:${Math.round(window.innerWidth)}`;
       let cachedKeyboardInset = 0;
       try {
         const storedInset = Number(window.sessionStorage.getItem(keyboardCacheKey));
@@ -155,7 +155,7 @@ export function useKeyboardInset(): number {
             update();
           }, 270);
           const composer = target instanceof Element
-            ? target.closest<HTMLElement>("#kel-document-composer, #kel-agent-composer")
+            ? target.closest<HTMLElement>("#clacko-document-composer, #clacko-agent-composer")
             : null;
           if (composer) composer.style.paddingBottom = `${cachedKeyboardInset + 4}px`;
           lastInsetRef.current = cachedKeyboardInset;

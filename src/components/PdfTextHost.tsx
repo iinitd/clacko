@@ -53,9 +53,9 @@ const PAGE = `<!DOCTYPE html>
         return out.replace(/[ \\t]+\\n/g, "\\n").replace(/[ \\t]{2,}/g, " ").trim();
       }
 
-      window.kelChunk = function (base64) { chunks.push(base64); };
+      window.clackoPdfChunk = function (base64) { chunks.push(base64); };
 
-      window.kelExtract = function () {
+      window.clackoPdfExtract = function () {
         try {
           var binary = atob(chunks.join(""));
           chunks = [];
@@ -160,10 +160,10 @@ export function PdfTextHost() {
     sentRef.current = current.id;
     for (let start = 0; start < current.base64.length; start += CHUNK) {
       webviewRef.current?.injectJavaScript(
-        `window.kelChunk(${JSON.stringify(current.base64.slice(start, start + CHUNK))}); true;`,
+        `window.clackoPdfChunk(${JSON.stringify(current.base64.slice(start, start + CHUNK))}); true;`,
       );
     }
-    webviewRef.current?.injectJavaScript("window.kelExtract(); true;");
+    webviewRef.current?.injectJavaScript("window.clackoPdfExtract(); true;");
   }, []);
 
   const onMessage = useCallback(
