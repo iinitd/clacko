@@ -17,6 +17,7 @@ import {
   StyleSheet,
   Animated,
   Easing,
+  BackHandler,
   Platform,
   PanResponder,
   ScrollView,
@@ -26,7 +27,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { THEME } from "../../src/styles/theme";
-import { HalfSheet } from "../../src/components/HalfSheet";
 import { useTheme, useThemedStyles, ThemeDefinition } from "../../src/styles/use-appearance";
 import { AgentChatPanel } from "../../src/agent/AgentChatPanel";
 import { ComposerModelBar } from "../../src/agent/ModelSwitcher";
@@ -34,7 +34,9 @@ import { useComposerStatusHint } from "../../src/components/ComposerField";
 import { Icon } from "../../src/components/Icon";
 import { ImportDropdown } from "../../src/components/ImportDropdown";
 import { PressableRow } from "../../src/components/PressableRow";
+import { RingSpinner } from "../../src/components/RingSpinner";
 import { ContentPreview } from "../../src/content/ContentPreview";
+import { ActivityStrip } from "../../src/content/ContentActivityBanner";
 import { SharedComposer } from "../../src/components/SharedComposer";
 import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
@@ -58,6 +60,7 @@ import { previewDirectoryEntries, useFilesStore } from "../../src/stores/files-s
 import { usePreferencesStore, workspaceEmojiKey } from "../../src/stores/preferences-store";
 import { parseWorkspaceDoodle, WorkspaceDoodle } from "../../src/components/WorkspaceDoodle";
 import { useKeyboardInset } from "../../src/hooks/use-keyboard-inset";
+import { useCompactLayout } from "../../src/hooks/use-compact-layout";
 import { useRouter } from "expo-router";
 import { useContentStore } from "../../src/content/content-store";
 import { useWebPreviewStore } from "../../src/web-preview/web-preview-store";
@@ -69,9 +72,6 @@ import { dismissKeyboard } from "../../src/utils/dismiss-keyboard";
 import { startVisibilityAwarePoller } from "../../src/utils/visibility-poller";
 import { PdfTextHost } from "../../src/components/PdfTextHost";
 
-const COMPACT_BREAKPOINT = 576;
-const PHONE_PORTRAIT_MAX_SHORT_SIDE = 700;
-
 // Main Files/Chat segments: fixed width so the selection pill can slide with
 // the pager instead of snapping when the page settles.
 const TAB_TRACK_WIDTH = 220;
@@ -79,24 +79,6 @@ const TAB_PADDING = 2;
 const TAB_GAP = 2;
 const TAB_WIDTH = (TAB_TRACK_WIDTH - TAB_PADDING * 2 - TAB_GAP) / 2;
 const TAB_TRAVEL = TAB_WIDTH + TAB_GAP;
-
-// A phone in portrait should keep the mobile shell even when its reported
-// viewport is wider than the desktop breakpoint (foldables, desktop-site mode,
-// or an embedded web view). iPadOS uses a Macintosh user agent, so tablets are
-// only caught by the phone-sized short-side check.
-function isPhonePortraitWeb(): boolean {
-  if (Platform.OS !== "web" || typeof window === "undefined") return false;
-  const portrait = window.innerHeight >= window.innerWidth;
-  if (!portrait) return false;
-  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  if (/iPhone|iPod/i.test(userAgent)) return true;
-  if (/Android/i.test(userAgent) && /Mobile/i.test(userAgent)) return true;
-  const touch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-  const shortSide = Math.min(window.screen?.width ?? 0, window.screen?.height ?? 0);
-  return touch && shortSide > 0 && shortSide <= PHONE_PORTRAIT_MAX_SHORT_SIDE;
-}
-
-
 
 /**
  * A composer that cannot send still has to answer a tap: say why instead of
@@ -333,7 +315,7 @@ export default function WriterSessionScreen() {
   }, [workspaceCwd, client, filesCwd, root, rootLoading, preferencesHydrated, restoreGeneration]);
 
   const { width: screenWidth } = useWindowDimensions();
-  const isCompact = screenWidth < COMPACT_BREAKPOINT || isPhonePortraitWeb();
+  const isCompact = useCompactLayout();
   return (
     <View style={styles.writerContainer}>
       <ToastHost />
@@ -373,11 +355,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
-  const tocOpen = useEditorStore((s) => s.tocOpen);
   // A composer that cannot send says why when tapped, instead of silently
   // swallowing the touch.
   const disabledHint = useComposerStatusHint();
   const activePluginId = useContentStore((state) => state.active.pluginId);
+  const chromeHidden = useEditorStore((state) => state.documentChromeHidden);
   // A session finishing in another workspace leaves an unread completion mark;
   // the workspaces icon carries a dot so that is visible without opening the
   // workspace sheet first.
@@ -427,6 +409,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     [showingFilesPreview, filesCwd, filesFolder, previewRoot],
   );
   const openDocumentPath = useEditorStore((state) => state.documentPath);
+  const documentMinimized = useEditorStore((state) => state.documentMinimized);
+  const documentTitle = useEditorStore((state) => state.documentTitle);
+  const documentContent = useEditorStore((state) => state.content);
+  const webPreviewTitle = useWebPreviewStore((state) => state.snapshot?.title);
   const localBackend = useConnectionStore((state) => state.client?.kind === "local");
   const importClient = useConnectionStore((state) => state.client);
   const canImportFiles = Boolean(importClient?.writeBinaryFile);
@@ -438,23 +424,67 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     onChanged: () => setFilesRefreshToken((token) => token + 1),
   });
 
+  const opening = useWriterOpeningStore((state) => state.opening);
+  const openingError = useWriterOpeningStore((state) => state.error);
+  const openingTarget = useWriterOpeningStore((state) => state.target);
+  const openingErrorForActive =
+    openingError &&
+    (!openingTarget?.connectionId || openingTarget.connectionId === activeConnectionId)
+      ? openingError
+      : null;
+  const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
+  const connectionStatus = useActiveConnectionStatus();
+  // The document page doubles as the workspace "desktop": with no document
+  // open it shows the file browser directly (from the very first frame);
+  // minimizing a document brings the same browser up over the still-mounted
+  // renderer.
+  const documentPageEmpty =
+    (activePluginId === "markdown" || activePluginId === "lark-working-copy") &&
+    !openDocumentPath &&
+    documentContent.trim().length === 0;
+  const browserVisible = documentMinimized || documentPageEmpty;
+
   // Two full-width pages — document and conversation — live side by side in a
   // pager. The header tabs and a horizontal swipe both slide between them, and
   // both stay mounted so a switch never reloads the document or the transcript.
-  const [page, setPage] = useState(0);
-  // The conversation's session list dims the dock that lives outside the panel.
-  const [chatSwitcherOpen, setChatSwitcherOpen] = useState(false);
-
-  const chatSwitcherControl = useRef<(() => void) | null>(null);
-
   // Both overlays belong to one page: the outline to the document, the session
   // list to the conversation. Changing pages closes the one being left, so its
-  // scrim never stays over a composer it no longer explains — the swipe is not
-  // blocked behind an overlay, and the panel folds away with it.
+  // panel folds away with it and the swipe is never blocked behind an overlay.
+  const [page, setPage] = useState(0);
+
+  const chatSwitcherControl = useRef<(() => void) | null>(null);
+  const [chatSessionsOpen, setChatSessionsOpen] = useState(false);
+  const [chatSessionTitle, setChatSessionTitle] = useState("");
+  const handleChatSessionListChange = useCallback((open: boolean, title: string) => {
+    setChatSessionsOpen(open);
+    setChatSessionTitle(title);
+  }, []);
+
+  // Leaving the document page folds its outline away and disarms its
+  // scroll-fade; the chat page keeps its own state (session list / details
+  // panel) across a page switch. Returning to the document page re-arms with a
+  // fresh scroll baseline, so an off-screen WebView's stray events can never
+  // make the chat chrome translucent.
   useEffect(() => {
-    if (page !== 0) useEditorStore.getState().setTocOpen(false);
-    if (page === 0) chatSwitcherControl.current?.();
+    useEditorStore.getState().setDocumentChromeArmed(page === 0);
+    if (page !== 0) {
+      useEditorStore.getState().setTocOpen(false);
+    }
   }, [page]);
+  // Top tabs and composer dock fade to translucent while the document scrolls
+  // (either direction) and return to full opacity when touched.
+  const chromeOpacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.timing(chromeOpacity, {
+      toValue: chromeHidden ? 0.15 : 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [chromeHidden, chromeOpacity]);
+  const revealChrome = useCallback(() => {
+    useEditorStore.getState().revealDocumentChrome();
+  }, []);
 
   const pageX = useRef(new Animated.Value(0)).current;
   const tabPillX = pageX.interpolate({
@@ -481,16 +511,16 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     // While reconnecting the cached tree only covers folders that were expanded
     // last time, so start at its root instead of an uncached subfolder.
     setFilesFolder(folderForOpenDocument());
-    useEditorStore.getState().openFilesSheet();
+    useEditorStore.getState().minimizeDocument();
   }, [folderForOpenDocument]);
   const finishImport = useCallback(async (result: WorkspaceImportResult) => {
     if (result.canceled) return;
     setFilesRefreshToken((token) => token + 1);
     // Importing is a read action: leave the browser and open what arrived,
-    // the same way picking a file in the sheet does.
+    // the same way picking a file does.
     const first = result.paths[0];
     if (first && liveFilesCwd && await openWorkspaceDocument(liveFilesCwd, first)) {
-      useEditorStore.getState().closeFilesSheet();
+      useEditorStore.getState().restoreDocument();
       useEditorStore.getState().showDocumentView();
     }
     showToast(
@@ -515,36 +545,48 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       showToast(error instanceof Error ? error.message : t("files.couldNotImport"));
     }
   }, [finishImport, importClient, liveFilesCwd, filesFolder, t]);
-  // Android hardware back (and any host close request) walks up the folder
-  // stack before closing the sheet.
-  // The file sheet lives in the editor store so the document header can open
-  // it from inside the renderer.
-  const filesSheetOpen = useEditorStore((state) => state.filesSheetOpen);
-  // The local workspace has no file watcher: while the file sheet is open, its
-  // listing is polled so files the agent (or another app) wrote show up.
-  const filesSheetWasOpen = useRef(false);
+  // The local workspace has no file watcher: while the file browser is on
+  // screen, its listing is polled so files the agent (or another app) wrote
+  // show up.
+  const browserWasVisible = useRef(false);
   useEffect(() => {
-    const opened = filesSheetOpen && !filesSheetWasOpen.current;
-    filesSheetWasOpen.current = filesSheetOpen;
+    const opened = browserVisible && !browserWasVisible.current;
+    browserWasVisible.current = browserVisible;
     if (!opened) return;
     void sweepDocumentInbox();
-    const folder = folderForOpenDocument();
-    setFilesFolder(folder);
+    setFilesFolder(folderForOpenDocument());
     setFilesRefreshToken((token) => token + 1);
-  }, [filesSheetOpen, folderForOpenDocument]);
+  }, [browserVisible, folderForOpenDocument]);
 
   useEffect(() => {
-    if (!filesSheetOpen) return;
+    if (!browserVisible) return;
     return startVisibilityAwarePoller(
       () => setFilesRefreshToken((token) => token + 1),
       5000,
       { runImmediately: true },
     );
-  }, [filesSheetOpen]);
-  const closeFiles = useCallback(() => {
-    dismissKeyboard();
-    useEditorStore.getState().closeFilesSheet();
-  }, []);
+  }, [browserVisible]);
+
+  // Android hardware back walks up the folder stack in the file browser first,
+  // then restores the minimized document, then leaves the browser alone.
+  useEffect(() => {
+    if (Platform.OS !== "android" || !browserVisible) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (pageRef.current !== 0) return false;
+      if (filesFolder) {
+        setFilesFolder(
+          filesFolder.includes("/") ? filesFolder.slice(0, filesFolder.lastIndexOf("/")) : "",
+        );
+        return true;
+      }
+      if (documentMinimized) {
+        useEditorStore.getState().restoreDocument();
+        return true;
+      }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [browserVisible, documentMinimized, filesFolder]);
   const openWorkspaces = useCallback(() => {
     dismissKeyboard();
     setNavOpen(true);
@@ -569,6 +611,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     dismissKeyboard();
     goToPage(1);
   }, [goToPage]);
+  // The live agent strip inside a document card asks for the conversation page
+  // through the store so every renderer shares one path without prop drilling.
+  const agentPageToken = useEditorStore((state) => state.agentPageToken);
+  useEffect(() => {
+    if (agentPageToken > 0) openAgent();
+  }, [agentPageToken, openAgent]);
   const closeAgent = useCallback(() => {
     dismissKeyboard();
     goToPage(0);
@@ -581,7 +629,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // forward so the reader sees what they just opened.
   const documentViewToken = useEditorStore((state) => state.documentViewToken);
   useEffect(() => {
-    if (documentViewToken > 0) showDocument();
+    if (documentViewToken > 0) {
+      // Making the document page visible always brings the document back from
+      // the file browser.
+      useEditorStore.getState().restoreDocument();
+      showDocument();
+    }
   }, [documentViewToken, showDocument]);
   // Choosing a workspace closes the sheet. Files are a separate sheet, opened
   // from the document header, so there is no page to jump to here.
@@ -681,8 +734,127 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // The one dock follows the page: the document page keeps its comment box, the
   // chat page its message input. A local workspace without a key still gets the
   // same input on both pages, disabled with the "not configured" hint, so the
-  // two pages never disagree about whether there is somewhere to type.
+  // two pages never disagree about whether there is somewhere to type. The dock
+  // stays put while the file browser is showing; the browser and its return
+  // anchor sit above it.
   const dockVisible = page === 0 ? hasInput : true;
+  // What the bottom anchor returns to when the document page is minimized.
+  // A document carries its own title; a web preview only has its snapshot.
+  const returnTargetTitle =
+    documentTitle ??
+    (activePluginId === "web-preview" ? webPreviewTitle || "Web Preview" : null);
+  const returnTargetAction = documentTitle
+    ? t("editor.restoreDocument")
+    : t("editor.restorePreview");
+
+  // The folder browser sits on a grey "desktop" canvas, wrapped in one rounded
+  // card so it reads as a folder rather than a full-bleed page. Shared by the
+  // settled empty state (no document open yet) and the overlay that covers a
+  // minimized document while its renderer stays mounted.
+  const renderFileBrowser = (bottomInset = 10) => (
+    <View style={[styles.filesCanvas, { paddingBottom: bottomInset }]}>
+      {filesCwd ? (
+        <SidebarPreviewSlots
+          framed
+          onOpened={() => {
+            useEditorStore.getState().restoreDocument();
+            showDocument();
+          }}
+        />
+      ) : null}
+      <View style={styles.folderCard}>
+        {filesCwd ? (
+          <DirectoryColumn
+              cwd={filesCwd}
+              path={filesFolder}
+              cachedEntries={cachedFiles}
+              activePath={openDocumentPath}
+              refreshToken={filesRefreshToken + filesRefreshSignal}
+              canManage={fileActions.canManage}
+              onEntryLongPress={fileActions.openMenu}
+              dialogs={fileActions.dialogs}
+              statusBar={<ActivityStrip onPress={openAgent} />}
+              toolbar={
+                fileActions.canCreateFolder || (canImportFiles && liveFilesCwd) ? (
+                  <View style={styles.filesToolbarActions}>
+                    {fileActions.canCreateFolder ? (
+                      <PressableRow
+                        style={styles.filesPill}
+                        onPress={() => fileActions.openNewFolder(filesFolder)}
+                        haptic="light"
+                        scale={false}
+                        accessibilityRole="button"
+                        accessibilityLabel={t("files.newFolder")}
+                      >
+                        <Icon name="plus" size={13} color={theme.colors.textSecondary} />
+                        <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
+                      </PressableRow>
+                    ) : null}
+                    {canImportFiles && liveFilesCwd ? (
+                      <ImportDropdown onFiles={importFiles} onPhotos={importPhotos} />
+                    ) : null}
+                  </View>
+                ) : undefined
+              }
+              onNavigate={setFilesFolder}
+              onOpenFile={async (path) => {
+                await openWorkspaceDocument(filesCwd, path);
+                useEditorStore.getState().restoreDocument();
+                showDocument();
+              }}
+            />
+        ) : openingErrorForActive ? (
+          <View style={styles.filesState}>
+            <Text style={styles.filesStateTitle}>{t("content.openFailed")}</Text>
+            <Text style={styles.filesStateBody}>{openingErrorForActive}</Text>
+            <View style={styles.filesStateActions}>
+              <PressableRow
+                style={styles.filesStateButton}
+                scale={false}
+                haptic="light"
+                onPress={() => void useWriterOpeningStore.getState().retry()}
+                accessibilityRole="button"
+                accessibilityLabel={t("common.retry")}
+              >
+                <Text style={styles.filesStateButtonText}>{t("common.retry")}</Text>
+              </PressableRow>
+              <PressableRow
+                style={styles.filesStateButton}
+                scale={false}
+                haptic="light"
+                onPress={openWorkspaces}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.openWorkspaces")}
+              >
+                <Text style={styles.filesStateButtonText}>{t("chat.openWorkspaces")}</Text>
+              </PressableRow>
+            </View>
+          </View>
+        ) : opening ||
+          isSwitchingConnection ||
+          connectionStatus === "connecting" ||
+          connectionStatus === "idle" ? (
+          <View style={styles.filesState}>
+            <RingSpinner size={16} tone="muted" />
+            <Text style={styles.filesStateBody}>{t("content.openingWorkspace")}</Text>
+          </View>
+        ) : (
+          <View style={styles.filesState}>
+            <PressableRow
+              style={styles.filesStateButton}
+              scale={false}
+              haptic="light"
+              onPress={openWorkspaces}
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.openWorkspaces")}
+            >
+              <Text style={styles.filesStateButtonText}>{t("chat.openWorkspaces")}</Text>
+            </PressableRow>
+          </View>
+        )}
+      </View>
+    </View>
+  );
   const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
   const connectionFormPage = pickingConnection || addConnectionOpen || Boolean(editingConnectionId);
   const navTitle = editingConnectionId
@@ -695,16 +867,15 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
 
 
   return (
-    <View
-      style={[
-        styles.mobileContainer,
-        {
-          paddingTop: topInset,
-        },
-      ]}
-      {...pageSwipeResponder.panHandlers}
-    >
-      <View style={styles.mobileTabBar}>
+    <View style={styles.mobileContainer} {...pageSwipeResponder.panHandlers}>
+      {/* Status bar + tab bar share one animated surface: white together, and
+          in zen mode both fade as one layer over the grey canvas. */}
+      <Animated.View
+        onTouchStart={revealChrome}
+        style={{ backgroundColor: theme.colors.background, opacity: chromeOpacity }}
+      >
+        <View style={{ height: topInset }} />
+        <View style={styles.mobileTabBar}>
         <PressableRow
           style={styles.mobileTabAction}
           onPress={openWorkspaces}
@@ -773,34 +944,102 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         >
           <Icon name="user" size={19} color={theme.colors.textSecondary} />
         </PressableRow>
-      </View>
+        </View>
+      </Animated.View>
 
       <Animated.View
         style={[styles.pager, { width: screenWidth * 2, transform: [{ translateX: pageX }] }]}
       >
         <View style={[styles.page, { width: screenWidth }]}>
-          <View style={styles.pageFill}>
-            <ContentPreview
-              hideHeader
-              hideInlineCommentBar
-              onRequestFiles={openFiles}
-              onRequestWorkspaces={openWorkspaces}
-              onRequestAgent={openAgent}
-              active
-            />
-          </View>
+          {documentPageEmpty ? (
+            // No document open yet: the document page is the workspace desktop
+            // from the first frame. There is no separate empty-document page.
+            <View style={styles.pageFill}>{renderFileBrowser()}</View>
+          ) : (
+            <View style={styles.pageFill}>
+              {/* The renderer stays mounted while minimized: the file browser
+                  is laid over it, so restoring the document does not reload a
+                  WebView or lose the reading position. */}
+              <ContentPreview
+                hideHeader
+                hideInlineCommentBar
+                onRequestFiles={openFiles}
+                onRequestWorkspaces={openWorkspaces}
+                onRequestAgent={openAgent}
+                active
+              />
+              {documentMinimized ? (
+                <View style={styles.fileBrowserOverlay}>
+                  {renderFileBrowser(6)}
+                  <PressableRow
+                    style={styles.returnAnchor}
+                    onPress={() => {
+                      dismissKeyboard();
+                      useEditorStore.getState().restoreDocument();
+                    }}
+                    haptic="light"
+                    scale={false}
+                    accessibilityRole="button"
+                    accessibilityLabel={returnTargetAction}
+                  >
+                    <View style={styles.returnAnchorInner}>
+                      <Icon name="file" size={16} color={theme.colors.textSecondary} />
+                      <Text style={styles.returnAnchorTitle} numberOfLines={1}>
+                        {returnTargetTitle ?? returnTargetAction}
+                      </Text>
+                      <View style={styles.returnAnchorAction}>
+                        <Text style={styles.returnAnchorActionText}>
+                          {returnTargetAction}
+                        </Text>
+                        <Icon name="chevron-up" size={14} color={theme.colors.textSecondary} />
+                      </View>
+                    </View>
+                  </PressableRow>
+                </View>
+              ) : null}
+            </View>
+          )}
         </View>
         <View style={[styles.page, { width: screenWidth }]}>
-          <View style={styles.pageFill}>
-            <AgentChatPanel
-              showInput={false}
-              avoidKeyboard={false}
-              showHeader={false}
-              active={page === 1}
-              onRequestClose={closeAgent}
-              onSwitcherOpenChange={setChatSwitcherOpen}
-              switcherControl={chatSwitcherControl}
-            />
+          <View style={styles.chatCanvas}>
+            <View style={styles.chatCard}>
+              <AgentChatPanel
+                showInput={false}
+                avoidKeyboard={false}
+                showHeader={false}
+                active={page === 1}
+                onRequestClose={closeAgent}
+                switcherControl={chatSwitcherControl}
+                onSessionListChange={handleChatSessionListChange}
+                containerStyle={styles.chatCardFill}
+              />
+            </View>
+            {chatSessionsOpen ? (
+              <PressableRow
+                style={styles.chatReturnAnchor}
+                onPress={() => {
+                  dismissKeyboard();
+                  chatSwitcherControl.current?.();
+                }}
+                haptic="light"
+                scale={false}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.restoreSession")}
+              >
+                <View style={styles.returnAnchorInner}>
+                  <Icon name="chat-bubble" size={16} color={theme.colors.textSecondary} />
+                  <Text style={styles.returnAnchorTitle} numberOfLines={1}>
+                    {chatSessionTitle || t("chat.sessions")}
+                  </Text>
+                  <View style={styles.returnAnchorAction}>
+                    <Text style={styles.returnAnchorActionText}>
+                      {t("chat.restoreSession")}
+                    </Text>
+                    <Icon name="chevron-up" size={14} color={theme.colors.textSecondary} />
+                  </View>
+                </View>
+              </PressableRow>
+            ) : null}
           </View>
         </View>
       </Animated.View>
@@ -811,40 +1050,25 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           Without a model key the same box stays put, disabled with the setup
           hint, instead of disappearing on the chat page. */}
       {dockVisible ? (
-        <View
+        <Animated.View
           nativeID={page === 0 ? "clacko-document-composer" : "clacko-agent-composer"}
+          onTouchStart={revealChrome}
           style={[
             styles.composerDock,
-            { paddingBottom: dockPadBottom, paddingRight: THEME.spacing.xl },
+            {
+              paddingBottom: dockPadBottom,
+              paddingRight: THEME.spacing.xl,
+              opacity: chromeOpacity,
+            },
           ]}
         >
-          <SharedComposer page={page} insetX={THEME.spacing.xl} />
+          <SharedComposer page={page} />
           {/* Same bar on both pages: the comment and the chat message go to the
               same session, so the model and thinking choice belongs here too.
               Without a local key there is no model to choose, so it stays away. */}
           {localBackend && !apiReady ? null : <ComposerModelBar />}
           <DisabledComposerHint hint={disabledHint} />
-          {tocOpen ? (
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => useEditorStore.getState().setTocOpen(false)}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.closeOutline")}
-            >
-              <View style={styles.dockScrim} />
-            </Pressable>
-          ) : null}
-          {page === 1 && chatSwitcherOpen ? (
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => chatSwitcherControl.current?.()}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.closeSessionList")}
-            >
-              <View style={styles.dockScrim} />
-            </Pressable>
-          ) : null}
-        </View>
+        </Animated.View>
       ) : null}
 
       {/* The left sheet is the workspace list. */}
@@ -1054,65 +1278,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         </View>
       </Modal>
 
-      {/* Files open as a half sheet from the document header, so browsing
-          never goes through the workspace list. */}
-      <HalfSheet
-        visible={filesSheetOpen}
-        title={t("common.files")}
-        onClose={closeFiles}
-        heightRatio={0.6}
-        scrollable={false}
-      >
-    <View style={styles.filesPaneContent}>
-          {fileActions.canCreateFolder || (canImportFiles && liveFilesCwd) ? (
-            <View style={styles.filesToolbar}>
-              {fileActions.canCreateFolder ? (
-                <PressableRow
-                  style={styles.filesPill}
-                  onPress={() => fileActions.openNewFolder(filesFolder)}
-                  haptic="light"
-                  scale={false}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("files.newFolder")}
-                >
-                  <Icon name="plus" size={13} color={theme.colors.textSecondary} />
-                  <Text style={styles.filesPillText}>{t("files.newFolder")}</Text>
-                </PressableRow>
-              ) : null}
-              {canImportFiles && liveFilesCwd ? (
-                <ImportDropdown onFiles={importFiles} onPhotos={importPhotos} />
-              ) : null}
-            </View>
-          ) : null}
-          <View style={styles.filesBody}>
-            <SidebarPreviewSlots
-              onOpened={() => {
-                closeFiles();
-                showDocument();
-              }}
-            />
-            {filesCwd ? (
-              <DirectoryColumn
-                cwd={filesCwd}
-                path={filesFolder}
-                cachedEntries={cachedFiles}
-                activePath={openDocumentPath}
-                refreshToken={filesRefreshToken + filesRefreshSignal}
-                canManage={fileActions.canManage}
-                onEntryLongPress={fileActions.openMenu}
-                dialogs={fileActions.dialogs}
-                onNavigate={setFilesFolder}
-                onOpenFile={async (path) => {
-                  await openWorkspaceDocument(filesCwd, path);
-                  closeFiles();
-                  showDocument();
-                }}
-              />
-            ) : null}
-          </View>
-        </View>
-
-      </HalfSheet>
     </View>
   );
 }
@@ -1144,7 +1309,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   mobileContainer: {
     flex: 1,
-    backgroundColor: theme.colors.background,
+    backgroundColor: theme.colors.canvas,
   },
   mobileTabBar: {
     flexDirection: "row",
@@ -1240,7 +1405,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   composerDock: {
     backgroundColor: theme.colors.background,
     paddingHorizontal: THEME.spacing.xl,
-    paddingTop: THEME.spacing.md,
+    // Top spacing lives in SharedComposer: normal input keeps 12pt above the
+    // pill, while a selection chip starts right after the canvas gap.
   },
   navBody: {
     flex: 1,
@@ -1255,19 +1421,157 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   navPage: {
     height: "100%",
   },
-  filesPaneContent: {
+  // Grey canvas behind the file browser card ("desktop").
+  filesCanvas: {
     flex: 1,
     minHeight: 0,
+    paddingHorizontal: 6,
+    paddingTop: 10,
+    paddingBottom: 10,
+    backgroundColor: theme.colors.canvas,
   },
-  filesToolbar: {
+  folderCard: {
+    flex: 1,
+    minHeight: 0,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
+    overflow: "hidden",
+  },
+  // Opening / failure states of the workspace, shown inside the folder card so
+  // the document page never drops back to a separate empty-document page.
+  filesState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: THEME.spacing.md,
+    paddingHorizontal: THEME.spacing.xl,
+    paddingVertical: THEME.spacing.xxl,
+  },
+  filesStateTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: theme.colors.text,
+    textAlign: "center",
+  },
+  filesStateBody: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: theme.colors.textMuted,
+    textAlign: "center",
+  },
+  filesStateActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 4,
+  },
+  filesStateButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderMuted,
+    backgroundColor: theme.colors.background,
+  },
+  filesStateButtonText: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: theme.colors.textMuted,
+  },
+  // Sits over the still-mounted document renderer inside the document page.
+  fileBrowserOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+    backgroundColor: theme.colors.canvas,
+  },
+  // Chat page: same grey canvas + rounded card geometry as the document and
+  // file browser pages; the transcript sits on the white card surface.
+  chatCanvas: {
+    flex: 1,
+    minHeight: 0,
+    paddingHorizontal: 6,
+    paddingTop: 10,
+    paddingBottom: 10,
+    backgroundColor: theme.colors.canvas,
+  },
+  chatCard: {
+    flex: 1,
+    minHeight: 0,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
+    overflow: "hidden",
+  },
+  // Bottom anchor when the chat is minimized to the session list: same card
+  // treatment as the document's "back to file" anchor.
+  chatReturnAnchor: {
+    marginTop: 6,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 6,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.surface,
+    shadowColor: theme.colors.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  chatCardFill: {
+    backgroundColor: theme.colors.background,
+  },
+  // Bottom anchor of the minimized document: same card treatment and width as
+  // the folder card above (10pt side inset, radius 18, hairline border), just a
+  // little shorter. Says which file is underneath and restores it.
+  returnAnchor: {
+    marginHorizontal: 6,
+    marginBottom: 10,
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: 6,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.surface,
+    shadowColor: theme.colors.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  returnAnchorInner: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-    paddingHorizontal: THEME.spacing.xl,
-    paddingVertical: THEME.spacing.sm,
-    backgroundColor: theme.colors.surface,
-    zIndex: 20,
+    gap: THEME.spacing.sm,
+    minHeight: 22,
+  },
+  returnAnchorTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.colors.textSecondary,
+  },
+  returnAnchorAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  // Both lines of text share size and weight; only the colour carries the
+  // hierarchy (file name primary, action secondary).
+  returnAnchorActionText: {
+    fontSize: 14,
+    color: theme.colors.textSecondary,
+  },
+  filesToolbarActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   filesPill: {
     flexDirection: "row",
@@ -1284,18 +1588,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 12,
     fontWeight: "500",
     color: theme.colors.textSecondary,
-  },
-  filesBody: {
-    flex: 1,
-    minWidth: 0,
-  },
-  dockScrim: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: theme.colors.overlaySoft,
   },
   pageSheet: {
     flex: 1,
@@ -1319,11 +1611,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   pageSheetHeaderFlush: {
     borderBottomWidth: 0,
-  },
-  filesHeaderActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
   },
   sheetTabRow: {
     paddingHorizontal: THEME.spacing.lg,

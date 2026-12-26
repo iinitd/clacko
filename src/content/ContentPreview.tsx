@@ -17,7 +17,7 @@ import { EditorView } from "../editor/EditorView";
 import { useContentStore } from "./content-store";
 import { getPlugin } from "../plugins";
 import type { PreviewRendererProps } from "../plugins";
-import { ContentActivityBanner } from "./ContentActivityBanner";
+import { ActivityStrip, ContentActivityBanner } from "./ContentActivityBanner";
 import { useSessionStore } from "../stores/session-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
@@ -215,7 +215,9 @@ export const ContentPreview = memo(function ContentPreview(
       </View>
       )}
 
-      <ContentActivityBanner onPress={props.onRequestAgent} />
+      {props.hideHeader ? null : (
+        <ContentActivityBanner onPress={props.onRequestAgent} />
+      )}
 
       <View style={styles.renderer}>
         {showBlankFallback ? (
@@ -223,6 +225,23 @@ export const ContentPreview = memo(function ContentPreview(
             onRequestFiles={props.onRequestFiles}
             onRequestWorkspaces={props.onRequestWorkspaces}
           />
+        ) : props.hideHeader ? (
+          // Mobile shell: the document is a rounded card on the grey desktop
+          // canvas, matching the folder card, instead of a full-bleed page.
+          // The agent banner sits under the card as a same-style one-line card.
+          <View style={styles.documentCanvas}>
+            <View style={styles.documentCard}>
+              <Renderer
+                onRequestFiles={props.onRequestFiles}
+                onRequestAgent={props.onRequestAgent}
+                hideInlineCommentBar={props.hideInlineCommentBar}
+                active={props.active}
+              />
+              <View pointerEvents="box-none" style={styles.documentStripSlot}>
+                <ActivityStrip onPress={() => useEditorStore.getState().requestAgentPage()} />
+              </View>
+            </View>
+          </View>
         ) : (
           <Renderer
             onRequestFiles={props.onRequestFiles}
@@ -301,6 +320,38 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flex: 1,
     minHeight: 0,
     minWidth: 0,
+  },
+  // Grey desktop canvas around the document card; same inset and radius as the
+  // file browser card so switching between them keeps one geometry.
+  documentCanvas: {
+    position: "relative",
+    flex: 1,
+    minHeight: 0,
+    paddingHorizontal: 6,
+    paddingTop: 10,
+    paddingBottom: 10,
+    backgroundColor: theme.colors.canvas,
+  },
+  documentCard: {
+    position: "relative",
+    zIndex: 1,
+    flex: 1,
+    minHeight: 0,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
+    // Deliberately no overflow: "hidden" here masks the WKWebView's remote
+    // content layer on iOS and leaves the document blank (scrollbar only).
+    // The header and the WebView round their own corners instead.
+  },
+  // Floating live agent pill over the bottom of the document card.
+  documentStripSlot: {
+    position: "absolute",
+    left: 10,
+    right: 10,
+    bottom: 10,
+    zIndex: 15,
   },
   blankFallback: {
     flex: 1,

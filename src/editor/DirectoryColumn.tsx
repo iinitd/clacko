@@ -43,6 +43,13 @@ export function DirectoryColumn({
   canManage = false,
   onEntryLongPress,
   dialogs,
+  toolbar,
+  statusBar,
+  rootTitle,
+  onRootUp,
+  filesOpenable = true,
+  connectionId,
+  onStateChange,
   onNavigate,
   onOpenFile,
 }: {
@@ -53,6 +60,20 @@ export function DirectoryColumn({
   canManage?: boolean;
   onEntryLongPress?: (entry: Entry) => void;
   dialogs?: ReactNode;
+  /** Folder-level actions shown in a toolbar row under the folder header. */
+  toolbar?: ReactNode;
+  /** Optional live status row between the folder title and the toolbar. */
+  statusBar?: ReactNode;
+  /** Title shown at the root instead of the folder's basename. */
+  rootTitle?: string;
+  /** When set, the back button at the root goes one level above `cwd`. */
+  onRootUp?: () => void;
+  /** False for pickers where tapping a file must not open it. */
+  filesOpenable?: boolean;
+  /** Browse a specific connection instead of the active one (new-workspace picker). */
+  connectionId?: string | null;
+  /** Reports directory loading / failure so a host can gate its own actions. */
+  onStateChange?: (loading: boolean, error: string | null) => void;
   // Workspace-relative path of the open document; its row is highlighted so
   // the current file is easy to spot inside the folder.
   activePath?: string | null;
@@ -69,8 +90,15 @@ export function DirectoryColumn({
   const storedView = usePreferencesStore((state) => state.sidebarView);
   const setView = usePreferencesStore((state) => state.setSidebarView);
   const isGrid = storedView === "grid";
-  const client = useConnectionStore((state) => state.client);
-  const connectionStatus = useActiveConnectionStatus();
+  const activeClient = useConnectionStore((state) => state.client);
+  const activeStatus = useActiveConnectionStatus();
+  const scopedConnection = useConnectionStore((state) =>
+    connectionId ? state.connections.find((entry) => entry.id === connectionId) : undefined,
+  );
+  const client = connectionId ? scopedConnection?.client ?? null : activeClient;
+  const connectionStatus = connectionId
+    ? scopedConnection?.connectionState.status ?? "idle"
+    : activeStatus;
   const [entries, setEntries] = useState<Entry[]>(() => cachedEntries ? sortEntries(cachedEntries) : []);
   const [localRefresh, setLocalRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -131,10 +159,17 @@ export function DirectoryColumn({
       ]
     : entries;
 
+  useEffect(() => {
+    onStateChange?.(loading, error);
+  }, [error, loading, onStateChange]);
+
   const atRoot = path.length === 0;
   const parent = atRoot ? "" : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   const workspaceName = cwd.split("/").filter(Boolean).pop() || "Files";
-  const title = atRoot ? workspaceName : path.split("/").filter(Boolean).pop() || path;
+  const title = atRoot
+    ? rootTitle ?? workspaceName
+    : path.split("/").filter(Boolean).pop() || path;
+  const canGoUp = !atRoot || Boolean(onRootUp);
 
   async function openFile(entry: Entry) {
     if (openingPath) return;
@@ -155,24 +190,37 @@ export function DirectoryColumn({
       onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}
     >
       <View style={styles.headerRow}>
-        <PressableRow
-          style={styles.header}
-          onPress={() => onNavigate(parent)}
-          disabled={atRoot}
-          haptic="light"
-          scale={false}
-          accessibilityLabel={atRoot ? title : t("files.upOneFolder")}
-        >
-          <View style={[styles.headerInner, !atRoot && styles.headerInnerNested]}>
-            <View style={[styles.back, atRoot && styles.backHidden]}>
-              <Icon name="chevron-right" size={15} color={theme.colors.textSecondary} />
-            </View>
-            <Text style={styles.title} numberOfLines={1}>
-              {title}
-            </Text>
-            {loading ? <RingSpinner size={14} tone="muted" /> : null}
+        {canGoUp ? (
+          <View style={styles.backSlot}>
+            <PressableRow
+              style={styles.backButton}
+              onPress={() => {
+                if (atRoot) onRootUp?.();
+                else onNavigate(parent);
+              }}
+              haptic="light"
+              scale={false}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={t("files.upOneFolder")}
+            >
+              <Icon name="chevron-left" size={20} color={theme.colors.textSecondary} strokeWidth={2} />
+            </PressableRow>
           </View>
-        </PressableRow>
+        ) : null}
+        <View style={styles.headerTitleRow} pointerEvents="none">
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
+          </Text>
+          {loading ? (
+            <View style={styles.titleLoading}>
+              <RingSpinner size={14} tone="muted" />
+            </View>
+          ) : null}
+        </View>
+      </View>
+      <View pointerEvents="box-none" style={styles.statusSlot}>{statusBar}</View>
+      <View style={styles.toolbarRow}>
         <PressableRow
           style={styles.viewToggle}
           onPress={() => setView(isGrid ? "list" : "grid")}
@@ -187,6 +235,7 @@ export function DirectoryColumn({
             color={theme.colors.textSecondary}
           />
         </PressableRow>
+        {toolbar ? <View style={styles.toolbarActions}>{toolbar}</View> : null}
       </View>
       {error ? (
         <Text style={styles.error}>{error}</Text>
@@ -216,10 +265,23 @@ export function DirectoryColumn({
                 <PressableRow
                   style={[styles.tile, active && styles.tileActive]}
                   onPress={() =>
-                    entry.kind === "directory" ? onNavigate(entry.path) : void openFile(entry)
+                    entry.kind === "directory"
+                      ? onNavigate(entry.path)
+                      : filesOpenable
+                        ? void openFile(entry)
+                        : undefined
                   }
-                  disabled={entry.kind === "file" && openingPath !== null}
-                  onLongPress={onEntryLongPress ? () => onEntryLongPress(entry) : undefined}
+                  disabled={
+                    entry.kind === "file" &&
+                    (!filesOpenable || openingPath !== null)
+                  }
+                  onLongPress={
+                    entry.kind === "directory" || filesOpenable
+                      ? onEntryLongPress
+                        ? () => onEntryLongPress(entry)
+                        : undefined
+                      : undefined
+                  }
                   delayLongPress={350}
                   haptic="selection"
                   scale={0.96}
@@ -252,10 +314,23 @@ export function DirectoryColumn({
               <PressableRow
                 style={[styles.row, active && styles.rowActive]}
                 onPress={() =>
-                  entry.kind === "directory" ? onNavigate(entry.path) : void openFile(entry)
+                  entry.kind === "directory"
+                    ? onNavigate(entry.path)
+                    : filesOpenable
+                      ? void openFile(entry)
+                      : undefined
                 }
-                disabled={entry.kind === "file" && openingPath !== null}
-                onLongPress={onEntryLongPress ? () => onEntryLongPress(entry) : undefined}
+                disabled={
+                  entry.kind === "file" &&
+                  (!filesOpenable || openingPath !== null)
+                }
+                onLongPress={
+                  entry.kind === "directory" || filesOpenable
+                    ? onEntryLongPress
+                      ? () => onEntryLongPress(entry)
+                      : undefined
+                    : undefined
+                }
                 pressDelay={180}
                 delayLongPress={350}
                 haptic="selection"
@@ -299,22 +374,89 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.background,
   },
   headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.borderSoft,
-  },
-  header: {
-    flex: 1,
-  },
-  // Same box and same right inset as the sheet's close button, so the two
-  // icons line up on one column.
-  viewToggle: {
-    width: 32,
-    height: 32,
+    position: "relative",
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: THEME.spacing.lg,
+    paddingHorizontal: 48,
+    paddingVertical: THEME.spacing.sm,
+    zIndex: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.background,
+  },
+  // Floating live agent pill over the bottom of the folder card; the slot
+  // itself is touch-transparent outside the pill.
+  statusSlot: {
+    position: "absolute",
+    bottom: 10,
+    left: 10,
+    right: 10,
+    zIndex: 30,
+  },
+  // Slot for vertical centring only; the touch target is the 36×36 button
+  // around the icon, not the whole left side of the title row.
+  backSlot: {
+    position: "absolute",
+    left: 6,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+  },
+  backButton: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTitleRow: {
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    maxWidth: "100%",
+  },
+  // Loading spinner hangs off the text instead of sitting in its flex row, so
+  // the title stays centred on the text alone.
+  titleLoading: {
+    position: "absolute",
+    right: -20,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+  },
+  title: {
+    flexShrink: 1,
+    fontSize: 17,
+    fontWeight: "500",
+    letterSpacing: 0.2,
+    textAlign: "center",
+    color: theme.colors.text,
+  },
+  // Folder-level action row under the navigation title: view switch on the
+  // left, folder actions on the right. zIndex keeps the import dropdown above
+  // the listing.
+  toolbarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.xs,
+    zIndex: 20,
+  },
+  toolbarActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  viewToggle: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    // Pull the glyph itself flush with the title / grid content edge.
+    marginLeft: -8,
   },
   gridContent: {
     paddingHorizontal: THEME.spacing.lg,
@@ -347,40 +489,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   tileNameActive: {
     color: theme.colors.primary,
-  },
-  // The whole header row is the touch target for going up one folder; the
-  // arrow is only the visual affordance.
-  // One left inset for the sheet: the title, the folder icons, the preview rows
-  // and the preview cards all start at the same place.
-  headerInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 44,
-    paddingLeft: THEME.spacing.lg,
-    paddingRight: THEME.spacing.lg,
-    paddingVertical: THEME.spacing.sm,
-  },
-  // Room for the back arrow, which is positioned absolutely.
-  headerInnerNested: {
-    paddingLeft: THEME.spacing.md + 30,
-  },
-  back: {
-    position: "absolute",
-    left: THEME.spacing.sm,
-    width: 26,
-    height: 26,
-    alignItems: "center",
-    justifyContent: "center",
-    transform: [{ rotate: "180deg" }],
-  },
-  backHidden: {
-    opacity: 0,
-  },
-  title: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "600",
-    color: theme.colors.text,
   },
   scroll: {
     flex: 1,

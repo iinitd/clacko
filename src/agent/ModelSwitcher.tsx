@@ -673,7 +673,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingTop: 7,
+    paddingTop: 6,
     paddingLeft: 4,
   },
   // A quiet chip: it needs an edge to read as tappable, but a hairline and the

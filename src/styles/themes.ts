@@ -30,6 +30,8 @@ export interface ThemeColors {
   background: string;
   backgroundSecondary: string;
   surface: string;
+  /** Grey desktop canvas behind the mobile card pages (slightly deeper than surface). */
+  canvas: string;
   border: string;
   borderSoft: string;
   borderMuted: string;
@@ -122,6 +124,7 @@ const lightColors: ThemeColors = {
   background: "#ffffff",
   backgroundSecondary: "#fafafa",
   surface: "#f4f4f5",
+  canvas: "#ececef",
   border: "rgba(128,128,128,0.22)",
   borderSoft: "rgba(128,128,128,0.18)",
   borderMuted: "rgba(128,128,128,0.25)",
@@ -188,6 +191,7 @@ const darkColors: ThemeColors = {
   background: "#17171a",
   backgroundSecondary: "#1c1c20",
   surface: "#29292e",
+  canvas: "#202024",
   border: "rgba(128,128,128,0.22)",
   borderSoft: "rgba(128,128,128,0.18)",
   borderMuted: "rgba(128,128,128,0.25)",

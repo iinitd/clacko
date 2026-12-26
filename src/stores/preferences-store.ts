@@ -191,8 +191,10 @@ interface PreferencesStore {
   globalQuietProcess: boolean;
   setGlobalQuietProcess: (quiet: boolean) => void;
   // How the file pane lists a workspace: the expandable tree, or a grid of the
-  // folder you are in.
+  // folder you are in. New installs start on the grid; older installs that
+  // never chose keep the old list default via the migration below.
   sidebarView: "list" | "grid";
+  sidebarViewChosen: boolean;
   setSidebarView: (view: "list" | "grid") => void;
   collapsedWorkspaceSources: Record<string, boolean>;
   toggleWorkspaceSource: (connectionId: string) => void;
@@ -306,8 +308,9 @@ export const usePreferencesStore = create<PreferencesStore>()(
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       globalQuietProcess: false,
       setGlobalQuietProcess: (globalQuietProcess) => set({ globalQuietProcess }),
-      sidebarView: "list",
-      setSidebarView: (sidebarView) => set({ sidebarView }),
+      sidebarView: "grid",
+      sidebarViewChosen: false,
+      setSidebarView: (sidebarView) => set({ sidebarView, sidebarViewChosen: true }),
       commentPrompt: DEFAULT_COMMENT_PROMPT,
       setCommentPrompt: (commentPrompt) => set({ commentPrompt }),
       collapsedWorkspaceSources: {},
@@ -526,6 +529,11 @@ export const usePreferencesStore = create<PreferencesStore>()(
         return {
           ...current,
           ...saved,
+          // Grid is the new default for the folder views; an install that never
+          // toggled the old list default moves to grid, a deliberate choice
+          // stays as the user left it.
+          sidebarView: saved.sidebarViewChosen ? saved.sidebarView ?? "grid" : "grid",
+          sidebarViewChosen: Boolean(saved.sidebarViewChosen),
           firstLaunchAt: typeof saved.firstLaunchAt === "string"
             ? saved.firstLaunchAt
             : inferFirstLaunchAt(saved),

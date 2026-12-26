@@ -7,6 +7,7 @@ import { AppState, Appearance, StyleSheet, Platform } from "react-native";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { usePreferencesStore, type AppearancePreference } from "../src/stores/preferences-store";
 import { useSessionStore } from "../src/stores/session-store";
+import { useConnectionStore } from "../src/stores/connection-store";
 import { useAgentActivityStore } from "../src/stores/agent-activity-store";
 import { useTheme } from "../src/styles/use-appearance";
 import { beginBackgroundRun, endBackgroundRun } from "../modules/clacko-background";
@@ -291,6 +292,27 @@ export default function RootLayout() {
       if (state === "active") {
         void sweepDocumentInbox();
         void openLastImportedDocument();
+        // iOS suspends the event stream while the app is in the background, so
+        // a turn can finish there with part of its text never received. Once
+        // back in front, reconcile a settled session from authoritative
+        // history; running turns keep receiving live updates (or reconcile
+        // through the transport's reconnect path).
+        const session = useSessionStore.getState();
+        const client = useConnectionStore.getState().client;
+        const agentId = session.agentId;
+        if (agentId && client) {
+          void client
+            .fetchAgent(agentId)
+            .then((fetched) => {
+              if (!fetched || fetched.agent.status === "running") return;
+              const current = useSessionStore.getState();
+              if (current.agentId !== agentId) return;
+              return current.catchUpAgent();
+            })
+            .catch(() => {
+              // A foreground refresh is best-effort; reconnect still rebases.
+            });
+        }
       }
       // Config writes are debounced; persist the last edit before iOS can
       // suspend the app.
@@ -308,7 +330,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <GestureHandlerRootView style={styles.container}>
-        <StatusBar style="auto" />
+        <StatusBar style={theme.mode === "dark" ? "light" : "dark"} />
         <Slot />
       </GestureHandlerRootView>
     </SafeAreaProvider>

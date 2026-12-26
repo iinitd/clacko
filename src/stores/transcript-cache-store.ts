@@ -120,7 +120,15 @@ export function useCachedTranscript(
   connectionId: string | null,
   agentId: string | null,
 ): CachedTranscript | null {
+  // A brand-new session has no transcript yet: showing the last session's
+  // snapshot while its agent is being created mixed records between sessions.
+  const initializingWithoutAgent = useSessionStore(
+    (state) =>
+      state.agentId === null &&
+      (state.agentStatus === "initializing" || state.agentStatus === "error"),
+  );
   return useTranscriptCacheStore((state) => {
+    if (initializingWithoutAgent) return null;
     if (agentId) {
       // Agent ids are unique across connections, so a hit under another
       // connection key (captured while connecting) is still this session.
@@ -128,6 +136,9 @@ export function useCachedTranscript(
         state.sessions[transcriptCacheKey(connectionId, agentId)] ??
         Object.values(state.sessions).find((entry) => entry.agentId === agentId);
       if (remembered) return remembered;
+      // The single cold-start snapshot belongs to the session it was saved
+      // from; never fall back to it for a different agent.
+      return state.snapshot?.agentId === agentId ? state.snapshot : null;
     }
     return state.snapshot;
   });

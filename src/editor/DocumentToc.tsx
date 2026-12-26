@@ -1,5 +1,15 @@
-import { useMemo } from "react";
-import { Pressable, View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+} from "react-native";
 
 import type { DocumentHeading } from "./file-content";
 import { Icon } from "../components/Icon";
@@ -7,6 +17,8 @@ import { hapticTap } from "../components/PressableRow";
 import { ExportAction } from "../components/ExportAction";
 import { THEME } from "../styles/theme";
 import { useEditorStore } from "../stores/editor-store";
+import { useCompactLayout } from "../hooks/use-compact-layout";
+import { dismissKeyboard } from "../utils/dismiss-keyboard";
 import { fileContentToHtml } from "./file-content";
 import { hasImageMarkers, placeholderDocumentImages, resolveDocumentImages } from "./resolve-doc-images";
 import { useFilesStore } from "../stores/files-store";
@@ -14,9 +26,14 @@ import { useI18n } from "../i18n";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 /**
- * The document title bar. Tapping it toggles a table-of-contents drawer built
- * from the document's headings. Selecting a heading scrolls the editor to it
- * (the parent wires `onSelect` to a platform-specific scroll).
+ * The document title bar. On the mobile shell, tapping the title toggles the
+ * table-of-contents drawer built from the document's headings, and the right
+ * button minimizes the document back to the workspace file browser. On the
+ * desktop panes the right button keeps toggling the outline and the document
+ * actions (share / screenshot) live in the same panel.
+ *
+ * Selecting a heading scrolls the editor to it (the parent wires `onSelect` to
+ * a platform-specific scroll).
  */
 export function DocumentToc({
   title,
@@ -24,7 +41,6 @@ export function DocumentToc({
   open,
   onToggle,
   onSelect,
-  onOpenFiles,
   onExport,
   onShare,
 }: {
@@ -33,13 +49,10 @@ export function DocumentToc({
   open: boolean;
   onToggle: () => void;
   onSelect: (index: number) => void;
-  /** Opens the file list. Omitted where there is no workspace behind the page. */
-  onOpenFiles?: () => void;
   /**
-   * Renders the document panel's action row and turns the right-hand trigger
-   * into a details button. Omitted for renderers that cannot produce a long
-   * image (EPUB, PDF, image), which keeps their title bar exactly as before.
-   * Opens the screenshot sheet, which is the image export flow.
+   * Renders the document panel's action row. Omitted for renderers that cannot
+   * produce a long image (EPUB, PDF, image). Opens the screenshot sheet, which
+   * is the image export flow.
    */
   onExport?: () => void;
   /** Hands the document to the system share sheet. */
@@ -48,6 +61,7 @@ export function DocumentToc({
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
+  const compact = useCompactLayout();
   const hasToc = headings.length > 0;
   const documentPath = useEditorStore((state) => state.documentPath);
   const documentView = useEditorStore((state) => state.documentView);
@@ -100,10 +114,71 @@ export function DocumentToc({
   // renderers that only ever had an outline (EPUB, image, PDF), keep the old
   // trigger and the old outline-only panel untouched.
   const hasActions = Boolean(onExport || onShare);
+  const canToggleToc = hasToc || hasActions;
+  const toggleToc = () => {
+    if (!canToggleToc) return;
+    hapticTap("light");
+    // The outline drops into the document card; on small screens an open
+    // keyboard would shrink the card enough to clip the panel, so fold the
+    // keyboard first (only when opening).
+    if (!open) dismissKeyboard();
+    onToggle();
+  };
+  // Collapsing a document goes back to the file browser; an open outline panel
+  // belongs to the document and must not reappear when it is restored.
+  // The dropdown animates both ways: the panel stays mounted while it slides
+  // back up and fades out, and reopening mid-close reverses smoothly.
+  const [panelMounted, setPanelMounted] = useState(open);
+  const panelProgress = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== "web";
+    if (open) {
+      setPanelMounted(true);
+      Animated.timing(panelProgress, {
+        toValue: 1,
+        duration: 170,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver,
+      }).start();
+      return;
+    }
+    Animated.timing(panelProgress, {
+      toValue: 0,
+      duration: 130,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver,
+    }).start(({ finished }) => {
+      if (finished) setPanelMounted(false);
+    });
+  }, [open, panelProgress]);
+
+  const minimize = () => {
+    hapticTap("light");
+    dismissKeyboard();
+    if (open) onToggle();
+    useEditorStore.getState().minimizeDocument();
+  };
 
   return (
     <View style={styles.wrap}>
-      {hasSource ? (
+      {compact ? (
+        // Mobile: minimize on the left, the preview/source toggle (when the
+        // file has editable source) on the right; the title itself drops down
+        // the outline.
+        <Pressable
+          style={({ pressed }) => [styles.viewButton, pressed && styles.filesButtonPressed]}
+          onPress={minimize}
+          accessibilityRole="button"
+          accessibilityLabel={t("editor.minimizeDocument")}
+        >
+          <Icon
+            name="minimize"
+            size={18}
+            strokeWidth={1.5}
+            color={theme.colors.textSubtle}
+          />
+        </Pressable>
+      ) : hasSource ? (
         <Pressable
           style={({ pressed }) => [styles.viewButton, pressed && styles.filesButtonPressed]}
           onPress={() => {
@@ -125,38 +200,54 @@ export function DocumentToc({
       ) : null}
       <TouchableOpacity
         style={styles.titleBar}
-        activeOpacity={onOpenFiles ? 0.6 : 1}
-        onPress={onOpenFiles ? () => {
-          hapticTap("light");
-          onOpenFiles();
-        } : undefined}
-        accessibilityRole={onOpenFiles ? "button" : undefined}
-        accessibilityLabel={onOpenFiles ? "Choose another file" : undefined}
+        activeOpacity={canToggleToc ? 0.6 : 1}
+        onPress={canToggleToc ? toggleToc : undefined}
+        accessibilityRole={canToggleToc ? "button" : undefined}
+        accessibilityLabel={canToggleToc ? t("editor.outline") : undefined}
+        accessibilityState={canToggleToc ? { expanded: open } : undefined}
       >
         <View style={styles.titleRow} pointerEvents="none">
           <Text style={styles.titleText} numberOfLines={1}>
             {title}
           </Text>
-          {onOpenFiles ? (
+          {canToggleToc ? (
             // Laid out outside the centring box: the name should sit on the
             // screen's centre line, and the caret hanging off its right edge
             // must not pull it left.
             <View style={styles.titleCaret}>
-              <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
+              <Icon name="toc" size={16} color={theme.colors.textMuted} />
             </View>
           ) : null}
         </View>
       </TouchableOpacity>
 
-      {hasToc || hasActions ? (
-        // Tapping the title chooses the file; the outline and document actions
-        // live on the right.
+      {compact ? (
+        hasSource ? (
+          <Pressable
+            style={({ pressed }) => [styles.tocButton, pressed && styles.filesButtonPressed]}
+            onPress={() => {
+              hapticTap("light");
+              toggleView();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              documentView === "source" ? t("editor.showPreview") : t("editor.closePreview")
+            }
+            accessibilityState={{ selected: documentView === "source" }}
+          >
+            <Icon
+              name={documentView === "source" ? "eye" : "eye-off"}
+              size={18}
+              strokeWidth={1.5}
+              color={theme.colors.textSubtle}
+            />
+          </Pressable>
+        ) : null
+      ) : canToggleToc ? (
+        // Desktop panes keep the outline/details trigger on the right.
         <Pressable
           style={({ pressed }) => [styles.tocButton, pressed && styles.filesButtonPressed]}
-          onPress={() => {
-            hapticTap("light");
-            onToggle();
-          }}
+          onPress={toggleToc}
           accessibilityRole="button"
           accessibilityLabel={
             hasActions ? t("editor.documentInfo") : "Toggle table of contents"
@@ -171,8 +262,25 @@ export function DocumentToc({
         </Pressable>
       ) : null}
 
-      {open && (hasToc || hasActions) ? (
-        <View style={[styles.tocPanel, hasActions && styles.documentPanel]}>
+      {panelMounted && canToggleToc ? (
+        <Animated.View
+          pointerEvents={open ? "auto" : "none"}
+          style={[
+            styles.tocPanel,
+            hasActions && styles.documentPanel,
+            {
+              opacity: panelProgress,
+              transform: [
+                {
+                  translateY: panelProgress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-6, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
           {hasToc ? (
             <>
               {hasActions ? (
@@ -238,7 +346,7 @@ export function DocumentToc({
               </View>
             </>
           ) : null}
-        </View>
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -248,6 +356,8 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   wrap: {
     position: "relative",
     zIndex: 20,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.borderSoft,
     backgroundColor: theme.colors.background,
@@ -265,7 +375,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   titleCaret: {
     position: "absolute",
-    right: -18,
+    right: -22,
     top: 0,
     bottom: 0,
     justifyContent: "center",

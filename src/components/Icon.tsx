@@ -24,6 +24,8 @@ export type IconName =
   | "eye-off"
   | "chevron-down"
   | "chevron-up"
+  | "toc"
+  | "minimize"
   | "file"
   | "close"
   | "send"
@@ -171,6 +173,22 @@ export function Icon({
       ) : null}
       {name === "chevron-up" ? (
         <Polyline points="6 15 12 9 18 15" {...common} />
+      ) : null}
+      {name === "toc" ? (
+        <>
+          <Line x1="8.5" y1="6" x2="20" y2="6" {...common} />
+          <Line x1="8.5" y1="12" x2="20" y2="12" {...common} />
+          <Line x1="8.5" y1="18" x2="20" y2="18" {...common} />
+          <Circle cx="4.5" cy="6" r="1.2" fill={tint} stroke="none" />
+          <Circle cx="4.5" cy="12" r="1.2" fill={tint} stroke="none" />
+          <Circle cx="4.5" cy="18" r="1.2" fill={tint} stroke="none" />
+        </>
+      ) : null}
+      {name === "minimize" ? (
+        <>
+          <Polyline points="6.5 12.5 12 16.5 17.5 12.5" {...common} />
+          <Polyline points="6.5 7.5 12 11.5 17.5 7.5" {...common} />
+        </>
       ) : null}
       {name === "arrow-down" ? (
         <>

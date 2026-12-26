@@ -573,7 +573,6 @@ function PdfRenderer() {
       open={tocOpen}
       onToggle={() => setTocOpen((value) => !value)}
       onSelect={() => {}}
-      onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
       onShare={() => shareFileWithToast(cwd, path ?? "")}
     />
   ) : null;
@@ -613,6 +612,9 @@ function PdfRenderer() {
           allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
           javaScriptEnabled
           onMessage={onMessage}
+          onScroll={(event) =>
+            useEditorStore.getState().reportDocumentScroll(event.nativeEvent.contentOffset.y)
+          }
           onError={(event) => {
             console.log("[pdf] webview error", JSON.stringify(event.nativeEvent));
             setError("The PDF page could not be loaded.");
@@ -663,7 +665,13 @@ registerPlugin(pdfPlugin);
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1 },
   body: { flex: 1 },
-  webview: { flex: 1, backgroundColor: theme.colors.background },
+  webview: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    overflow: "hidden",
+  },
   zone: { position: "absolute", top: 0, bottom: 0, width: "12%" },
   zoneLeft: { left: 0 },
   zoneRight: { right: 0 },

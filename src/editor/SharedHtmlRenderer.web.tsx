@@ -202,6 +202,12 @@ export function SharedHtmlRendererWeb({
           setImageRef({ path, kind, label });
           break;
         }
+        case "scrollActivity": {
+          if (typeof msg.offset === "number") {
+            useEditorStore.getState().reportDocumentScroll(msg.offset);
+          }
+          break;
+        }
         case "scroll": {
           const cwd = useFilesStore.getState().cwd;
           if (cwd && documentPath && typeof msg.offset === "number") {
@@ -224,7 +230,7 @@ export function SharedHtmlRendererWeb({
           break;
         }
         case "open_files":
-          useEditorStore.getState().openFilesSheet();
+          useEditorStore.getState().minimizeDocument();
           break;
         case "open_settings":
           useEditorStore.getState().requestSettings();
@@ -367,7 +373,6 @@ export function SharedHtmlRendererWeb({
           open={tocOpen}
           onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
-          onOpenFiles={onRequestFiles}
         />
       ) : null}
 
@@ -382,7 +387,7 @@ export function SharedHtmlRendererWeb({
               title={documentTitle || "Document Preview"}
               srcDoc={html}
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
-              style={{ border: 0, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(theme.colors.backgroundSecondary) }}
+              style={{ border: 0, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, width: "100%", flex: 1, minWidth: 0, minHeight: 0, background: String(theme.colors.backgroundSecondary) }}
             />
             <ChangedBlockCursor
               count={changedCount}
@@ -418,7 +423,7 @@ export function SharedHtmlRendererWeb({
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background,
+    backgroundColor: "transparent",
     minWidth: 0,
   },
   tocScrim: {
@@ -427,7 +432,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+    borderRadius: 18,
     backgroundColor: theme.colors.overlaySoft,
+    opacity: 0.65,
   },
   previewArea: {
     flex: 1,

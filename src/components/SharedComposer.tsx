@@ -11,7 +11,7 @@ import { PressableRow, hapticTap } from "./PressableRow";
 import { useEditorStore } from "../stores/editor-store";
 import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
-import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
+import { useCachedTranscript } from "../stores/transcript-cache-store";
 import type { BackendAttachment } from "../backend";
 import { THEME } from "../styles/theme";
 import { isWeb } from "../constants/platform";
@@ -29,12 +29,9 @@ const NOOP_SEND = async (_comment: string, _attachments?: BackendAttachment[]) =
  */
 export const SharedComposer = memo(function SharedComposer({
   page,
-  insetX = 0,
 }: {
   /** 0 = document, 1 = conversation. */
   page: number;
-  /** Room the host leaves beside the dock; the chip bleeds by it to join the surface. */
-  insetX?: number;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -58,7 +55,8 @@ export const SharedComposer = memo(function SharedComposer({
   const hasLiveTranscript = useSessionStore(
     (state) => state.tail.length > 0 || state.head.length > 0,
   );
-  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const cachedTranscript = useCachedTranscript(activeConnectionId, agentId);
 
   const connectionStatus = useActiveConnectionStatus();
   const localApiReady = useLocalApiReady();
@@ -156,6 +154,7 @@ export const SharedComposer = memo(function SharedComposer({
   // context, so it follows the same rule as the send: a reference or the
   // document page.
   const secondary = documentSend ? bridge?.secondaryAction : undefined;
+  const chipVisible = hasSelection || hasImageRef;
 
   const submitSecondary = async () => {
     if (sendDisabled || !secondary) return;
@@ -280,19 +279,13 @@ export const SharedComposer = memo(function SharedComposer({
         </View>
       ) : null}
       {/*
-        The chip floats above the composer instead of taking a row inside it. A
-        row inside would change the dock's height, and a WebView renderer behind
-        it re-paginates at the current spot — in a paged EPUB that reads as the
-        page turning by itself.
+        The chip takes a row in the dock above the composer, so the page body
+        (the document / chat card) shrinks by the same height and the chip
+        never covers the card's bottom edge. EPUB paged relayouts handle the
+        height change on their own via clackoRelayout.
       */}
-      {hasSelection || hasImageRef ? (
-        <View
-          style={[
-            styles.chipFloat,
-            insetX > 0 ? { left: -insetX, right: -insetX, paddingHorizontal: insetX } : null,
-          ]}
-          pointerEvents="box-none"
-        >
+      {chipVisible ? (
+        <View pointerEvents="box-none">
           {hasSelection ? (
             <View style={styles.chipRow}>
               <Text style={styles.chipQuote}>“</Text>
@@ -363,8 +356,11 @@ export const SharedComposer = memo(function SharedComposer({
 });
 
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
+  // Top lead-in is 10pt above the chip or, with no chip, above the input; the
+  // gaps between chip / input / model pill are 6pt.
   container: {
-    gap: THEME.spacing.xs,
+    gap: 6,
+    paddingTop: 10,
   },
   queueList: {
     gap: 8,
@@ -442,18 +438,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.textSecondary,
     fontWeight: "600",
   },
-  // Anchored above the bar so the bar keeps one height whether or not a
-  // passage is selected; it carries the dock's surface colour and bleeds to
-  // the host's edges so it reads as part of that surface.
-  chipFloat: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: "100%",
-    paddingTop: THEME.spacing.xs,
-    paddingBottom: THEME.spacing.xs,
-    backgroundColor: theme.colors.background,
-  },
+
+  // Same compact scale as the model selector pill: 8pt side padding, 3pt
+  // vertical padding, 11px/500 text.
   chipRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -462,22 +449,23 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     maxWidth: "100%",
     backgroundColor: theme.colors.selectionFill,
     borderRadius: THEME.radii.full,
-    paddingHorizontal: THEME.spacing.md,
-    paddingVertical: 5,
+    paddingHorizontal: THEME.spacing.sm,
+    paddingVertical: 3,
     marginLeft: THEME.spacing.xs,
   },
   chipQuote: {
-    fontSize: 15,
+    fontSize: 12,
     color: theme.colors.toolWarningDeep,
     fontWeight: "700",
   },
   chipText: {
     flexShrink: 1,
-    fontSize: 14,
+    fontSize: 11,
+    fontWeight: "500",
     color: theme.colors.toolWarningDeep,
   },
   chipClear: {
-    fontSize: 13,
+    fontSize: 11,
     color: theme.colors.toolWarningStrong,
     fontWeight: "600",
     paddingLeft: 4,
@@ -486,7 +474,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.surface,
   },
   chipAssetIcon: {
-    fontSize: 15,
+    fontSize: 12,
     color: theme.colors.toolText,
   },
   chipTextAsset: {

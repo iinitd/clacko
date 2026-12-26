@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import { Alert, View, Text, TouchableOpacity, StyleSheet, TextInput } from "react-native";
 import { useSessionStore } from "../stores/session-store";
 import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
-import { useTranscriptCacheStore } from "../stores/transcript-cache-store";
+import { useCachedTranscript } from "../stores/transcript-cache-store";
 import {
   ComposerField,
   toBackendAttachments,
@@ -42,10 +42,11 @@ export const ChatInput = memo(function ChatInput({
   const placeholder = useComposerPlaceholder();
   const composerName = useComposerName();
   const backendKind = useConnectionStore((state) => state.client?.kind);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const connectionStatus = useActiveConnectionStatus();
   const localApiReady = useLocalApiReady();
   const hasLiveTranscript = useSessionStore((state) => state.tail.length > 0 || state.head.length > 0);
-  const cachedTranscript = useTranscriptCacheStore((state) => state.snapshot);
+  const cachedTranscript = useCachedTranscript(activeConnectionId, agentId);
   const showingCachedTranscript =
     !hasLiveTranscript &&
     cachedTranscript !== null &&

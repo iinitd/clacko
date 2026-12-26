@@ -3,7 +3,7 @@ import type { ThemeName } from "../styles/themes";
 
 // Bump when the shell's DOM/CSS changes so a hot reload replaces a WebView
 // that is still holding the previous document HTML.
-export const SHARED_DOCUMENT_SHELL_VERSION = "2026-11-24-open-local-links";
+export const SHARED_DOCUMENT_SHELL_VERSION = "2026-12-26-scroll-chrome";
 
 // A shared HTML shell for read-only document preview. Both web (iframe) and
 // native (WebView) render the exact same document, then talk to the React host
@@ -269,7 +269,15 @@ const BRIDGE_SCRIPT = `
   });
 
   var scrollTimer = null;
+  var scrollActivityPosted = false;
   window.addEventListener('scroll', function () {
+    // Leading-edge activity signal (~90ms throttle) drives the page chrome
+    // fade; the trailing debounced scroll below persists the position.
+    if (!scrollActivityPosted) {
+      scrollActivityPosted = true;
+      setTimeout(function () { scrollActivityPosted = false; }, 90);
+      post({ type: 'scrollActivity', offset: window.scrollY || window.pageYOffset || 0 });
+    }
     if (scrollTimer) clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function () {
       post({ type: 'scroll', offset: window.scrollY || window.pageYOffset || 0 });

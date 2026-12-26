@@ -9,9 +9,12 @@ import {
   Platform,
   Alert,
   Animated,
+  Easing,
   Pressable,
   TextInput,
   TouchableOpacity,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import {
   isSessionRestoreSuperseded,
@@ -47,7 +50,6 @@ import {
 import { SessionUsageRow } from "./SessionUsageRow";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { Icon } from "../components/Icon";
-import { HalfSheet } from "../components/HalfSheet";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { showToast } from "../components/Toast";
 import { ConnectionBanner, type ConnectionBannerStatus } from "../components/ConnectionBanner";
@@ -797,9 +799,12 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   showHeader = true,
   active = true,
   onRequestClose,
-  onSwitcherOpenChange,
   switcherControl,
+  onSessionListChange,
+  containerStyle,
 }: {
+  /** Extra root style, e.g. the mobile shell paints the card surface white. */
+  containerStyle?: StyleProp<ViewStyle>;
   /** Whether this panel is the visible page (mobile pager keeps both mounted). */
   active?: boolean;
   // On mobile the chat input is hoisted into the shared floating dock, so the
@@ -812,10 +817,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // selection inside the compact session picker opened from its title bar.
   showHeader?: boolean;
   // The session list floats inside this panel, so a page-level dock (the shared
-  // composer) sits outside its bounds. These two let the host mirror the open
-  // state and dim that dock with the same scrim.
-  onSwitcherOpenChange?: (open: boolean) => void;
+  // composer) sits outside its bounds; this lets the host close the panel when
+  // the document page comes back.
   switcherControl?: { current: (() => void) | null };
+  /** Reports whether the session list page is showing, and the active title. */
+  onSessionListChange?: (open: boolean, title: string) => void;
   // Mobile's agent pane passes its pane toggle here. It enables the compact
   // header and the header's right-side agent button, which switches back to the
   // document pane. Desktop keeps the full title/status/model header.
@@ -824,6 +830,9 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
+  // Full-page panels hang directly under whichever header is on screen: the
+  // desktop header is 48, the mobile header matches the Files title bar at 52.
+  const inlinePanelTop = showHeader ? 48 : 52;
   const localApiReady = useLocalApiReady();
   // The unread mark sits on top of a session glyph, so it needs the same ring
   // the workspace icon uses to separate the dot from whatever it covers.
@@ -894,24 +903,36 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // The header title opens this session's own details, mirroring the document
   // page where the title opens the outline.
   const [infoOpen, setInfoOpen] = useState(false);
-  const pendingNewSession = useRef(false);
+  // Same slide/fade as the document outline dropdown, both directions.
+  const [infoMounted, setInfoMounted] = useState(infoOpen);
+  const infoProgress = useRef(new Animated.Value(infoOpen ? 1 : 0)).current;
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== "web";
+    if (infoOpen) {
+      setInfoMounted(true);
+      Animated.timing(infoProgress, {
+        toValue: 1,
+        duration: 170,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver,
+      }).start();
+      return;
+    }
+    Animated.timing(infoProgress, {
+      toValue: 0,
+      duration: 130,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver,
+    }).start(({ finished }) => {
+      if (finished) setInfoMounted(false);
+    });
+  }, [infoOpen, infoProgress]);
   const [switcherBusy, setSwitcherBusy] = useState(false);
   const [switcherError, setSwitcherError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<CatalogSession | null>(null);
   const [newSessionPickerOpen, setNewSessionPickerOpen] = useState(false);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const [newSessionError, setNewSessionError] = useState<string | null>(null);
-  useEffect(() => {
-    onSwitcherOpenChange?.(switcherOpen || infoOpen);
-  }, [infoOpen, onSwitcherOpenChange, switcherOpen]);
-
-  // A new-session tap closes this sheet first; the picker opens afterwards.
-  useEffect(() => {
-    if (switcherOpen || !pendingNewSession.current) return;
-    pendingNewSession.current = false;
-    const timer = setTimeout(() => setNewSessionPickerOpen(true), 260);
-    return () => clearTimeout(timer);
-  }, [switcherOpen]);
 
   useEffect(() => {
     if (!switcherControl) return;
@@ -1153,10 +1174,18 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     ? cachedTranscript.title
     : activeSessionTitle(entries, activeConnectionId, agentId);
 
+  useEffect(() => {
+    onSessionListChange?.(switcherOpen, sessionTitle);
+  }, [onSessionListChange, sessionTitle, switcherOpen]);
+
   async function switchToSession({ connectionId, agent }: CatalogSession) {
     const connection = useConnectionStore.getState();
-    if (operationInFlight.current || useWriterOpeningStore.getState().opening || connection.isSwitchingConnection ||
-      (connectionId === connection.activeConnectionId && agent.id === useSessionStore.getState().agentId)) return;
+    if (operationInFlight.current || useWriterOpeningStore.getState().opening || connection.isSwitchingConnection) return;
+    if (connectionId === connection.activeConnectionId && agent.id === useSessionStore.getState().agentId) {
+      // Tapping the open session is the way back to the conversation.
+      setSwitcherOpen(false);
+      return;
+    }
     operationInFlight.current = true;
     setSwitcherBusy(true);
     setSwitcherError(null);
@@ -1218,6 +1247,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         usePreferencesStore.getState().setModelReasoning(selection.model, selection.reasoning);
       }
       setNewSessionPickerOpen(false);
+      // Creation switches to the new session; leave the list for it.
       setSwitcherOpen(false);
       void useBackendCatalogStore.getState().refresh(activeConnectionId, { workspaces: false });
     } catch (err) {
@@ -1257,7 +1287,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     : {};
 
   return (
-    <Wrapper style={styles.container} {...wrapperProps}>
+    <Wrapper style={[styles.container, containerStyle]} {...wrapperProps}>
       {showHeader ? (
         <View style={styles.header}>
           <View style={styles.headerLeft}>
@@ -1297,10 +1327,37 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       ) : onRequestClose ? (
         <>
           <View style={styles.mobileHeader}>
-            {/* The title is the way to another session; the details live on the
-                right, mirroring the document header. */}
-            <View style={styles.mobileHeaderSide} />
-            {localNeedsSetup ? (
+            {/* Sessions live in the body like the file browser: minimize on the
+                left opens them, the title's toc-shaped icon opens the details
+                that used to sit behind the right "…" button. */}
+            {switcherOpen || localNeedsSetup ? (
+              <View style={styles.mobileHeaderSide} />
+            ) : (
+              <TouchableOpacity
+                style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
+                activeOpacity={0.6}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.openSessionList")}
+                onPress={() => {
+                  hapticTap("light");
+                  setInfoOpen(false);
+                  setSwitcherOpen(true);
+                }}
+                hitSlop={4}
+              >
+                <Icon name="minimize" size={18} strokeWidth={1.5} color={theme.colors.textSubtle} />
+                {hasUnreadSession ? <View style={styles.mobileHeaderMinimizeDot} /> : null}
+              </TouchableOpacity>
+            )}
+            {switcherOpen ? (
+              // Session list page: plain centred page title, no back button;
+              // tapping the open session row returns to the conversation.
+              <View style={styles.mobileHeaderCenter}>
+                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
+                  {t("chat.sessions")}
+                </Text>
+              </View>
+            ) : localNeedsSetup ? (
               // Without a key the pane is a setup page: there is no session to
               // switch to and nothing to configure, so the title is a label.
               <View style={styles.mobileHeaderCenter}>
@@ -1313,40 +1370,6 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               style={styles.mobileHeaderCenter}
               activeOpacity={0.6}
               accessibilityRole="button"
-              accessibilityLabel={switcherOpen ? t("chat.closeSessionList") : t("chat.openSessionList")}
-              accessibilityState={{ expanded: switcherOpen }}
-              onPress={() => {
-                hapticTap("light");
-                setInfoOpen(false);
-                setSwitcherOpen((v) => !v);
-              }}
-            >
-              <View style={styles.mobileHeaderTitleRow} pointerEvents="none">
-                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
-                  {sessionTitle}
-                </Text>
-                {/* Outside the centring box so the name stays on the screen's
-                    centre line; the caret hangs off its right edge. */}
-                <View style={styles.mobileHeaderCaret}>
-                  {hasUnreadSession ? (
-                    // A session that finished while away trades the caret for the
-                    // same green dot the list rows carry, so the mark sits where
-                    // the eye already looks and does not crowd the title.
-                    <View style={styles.mobileHeaderUnreadDot} />
-                  ) : (
-                    <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
-                  )}
-                </View>
-              </View>
-            </TouchableOpacity>
-            )}
-            {localNeedsSetup ? (
-              <View style={styles.mobileHeaderSide} />
-            ) : (
-            <TouchableOpacity
-              style={[styles.mobileHeaderSide, styles.mobileHeaderAction]}
-              activeOpacity={0.6}
-              accessibilityRole="button"
               accessibilityLabel={t("chat.sessionInfo")}
               accessibilityState={{ expanded: infoOpen }}
               onPress={() => {
@@ -1354,48 +1377,60 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 setSwitcherOpen(false);
                 setInfoOpen((v) => !v);
               }}
-              hitSlop={8}
             >
-              <View style={styles.mobileHeaderEntryIcon}>
-                <Icon name="more" size={18} color={theme.colors.textMuted} />
+              <View style={styles.mobileHeaderTitleRow} pointerEvents="none">
+                <Text style={styles.mobileHeaderTitle} numberOfLines={1}>
+                  {sessionTitle}
+                </Text>
+                {/* Outside the centring box so the name stays on the screen's
+                    centre line; the toc icon hangs off its right edge. */}
+                <View style={styles.mobileHeaderCaret}>
+                  <Icon name="toc" size={16} color={theme.colors.textMuted} />
+                </View>
               </View>
             </TouchableOpacity>
             )}
+            <View style={styles.mobileHeaderSide} />
           </View>
         </>
       ) : null}
 
-      {/* Only the inline details panel needs this: the session list is its own
-          modal sheet, which dims the screen once. */}
-      {(showHeader || onRequestClose) && infoOpen ? (
-        <Pressable
-          style={styles.switcherBackdrop}
-          onPress={() => {
-            setInfoOpen(false);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={t("chat.closeSessionList")}
-        />
-      ) : null}
-      {(showHeader || onRequestClose) ? (
-        <HalfSheet
-          visible={switcherOpen}
-          title={t("chat.sessions")}
-          onClose={() => setSwitcherOpen(false)}
-          heightRatio={0.55}
-          scrollable={false}
+      {(showHeader || onRequestClose) && (infoOpen || infoMounted) ? (
+        <Animated.View
+          pointerEvents={infoOpen ? "auto" : "none"}
+          style={[
+            styles.switcherBackdrop,
+            {
+              top: inlinePanelTop,
+              opacity: infoProgress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, 0.65],
+              }),
+            },
+          ]}
         >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              setInfoOpen(false);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t("chat.closeSessionList")}
+          />
+        </Animated.View>
+      ) : null}
+      {(showHeader || onRequestClose) && switcherOpen ? (
+        <View style={[styles.sessionPage, { top: inlinePanelTop }]}>
           <View style={styles.sessionToolbar}>
             <PressableRow
               style={styles.sessionPill}
               onPress={() => {
                 hapticTap("light");
-                // The picker is a second modal: opening it while this sheet is
-                // still dismissing is silently refused by iOS, so wait for the
-                // close to finish.
-                pendingNewSession.current = true;
+                // The session list is an inline page now, not a modal: the
+                // picker opens on top and the list stays underneath, so after
+                // creating a session we remain on the list.
                 setNewSessionError(null);
-                setSwitcherOpen(false);
+                setNewSessionPickerOpen(true);
               }}
               scale={false}
               accessibilityRole="button"
@@ -1450,7 +1485,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           ) : null}
           {switcherError ? <Text style={styles.switcherError}>{switcherError}</Text> : null}
           <ScrollView
-            style={styles.switcherList}
+            style={styles.sessionList}
             contentContainerStyle={[
               styles.switcherListContent,
               // An empty list centres its one line; a filled one starts at the top.
@@ -1529,10 +1564,27 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               </View>
             ))}
           </ScrollView>
-        </HalfSheet>
+        </View>
       ) : null}
-      {(showHeader || onRequestClose) && infoOpen ? (
-        <View style={styles.switcherPanel}>
+      {(showHeader || onRequestClose) && infoMounted ? (
+        <Animated.View
+          pointerEvents={infoOpen ? "auto" : "none"}
+          style={[
+            styles.switcherPanel,
+            {
+              top: inlinePanelTop,
+              opacity: infoProgress,
+              transform: [
+                {
+                  translateY: infoProgress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-6, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
           <View style={styles.infoBody}>
             {currentSession ? (
               <TouchableOpacity
@@ -1691,7 +1743,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
               </View>
             ) : null}
           </View>
-        </View>
+        </Animated.View>
       ) : null}
 
       <ProviderModelPickerModal
@@ -1850,14 +1902,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   // A white tool surface over the muted transcript, matching the hierarchy of
   // the Files drawer without copying its exact content layout.
   mobileHeader: {
-    height: 48,
+    height: 52,
     zIndex: 21,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: THEME.spacing.xs,
     backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.border,
+    borderBottomColor: theme.colors.borderSoft,
   },
   mobileHeaderSide: {
     width: 40,
@@ -1869,10 +1921,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  mobileHeaderUnreadDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  // Unread-session dot rides the top-right of the minimize button.
+  mobileHeaderMinimizeDot: {
+    position: "absolute",
+    top: 6,
+    right: 10,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: theme.colors.success,
   },
   mobileHeaderCenter: {
@@ -1887,10 +1943,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   mobileHeaderCaret: {
     position: "absolute",
-    right: -18,
+    right: -22,
     top: 0,
     bottom: 0,
-    width: 14,
+    width: 16,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1903,6 +1959,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   mobileHeaderTitle: {
     fontSize: 17,
     fontWeight: "500",
+    letterSpacing: 0.2,
     color: theme.colors.text,
     flexShrink: 1,
     maxWidth: 220,
@@ -1911,21 +1968,37 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   // directly under the title bar, so switching feels contiguous with the title.
   switcherBackdrop: {
     position: "absolute",
-    top: 48,
+    top: 52,
     left: 0,
     right: 0,
     bottom: 0,
     zIndex: 19,
     backgroundColor: theme.colors.overlaySoft,
   },
+  // Sessions live in the main body of the chat card, like the file browser on
+  // the document page: the header swaps to back + "Sessions" and this fills
+  // everything below the title bar. No dropdown, no modal sheet.
+  sessionPage: {
+    position: "absolute",
+    top: 52,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
+    backgroundColor: theme.colors.background,
+  },
+  sessionList: {
+    flex: 1,
+  },
   sessionToolbar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: 8,
-    paddingHorizontal: THEME.spacing.xl,
-    paddingVertical: THEME.spacing.sm,
-    backgroundColor: theme.colors.surface,
+    paddingHorizontal: THEME.spacing.lg,
+    paddingTop: THEME.spacing.sm,
+    paddingBottom: THEME.spacing.xs,
+    backgroundColor: theme.colors.background,
   },
   // The connection banner sits between the toolbar and the list, the same way
   // the workspace sidebar puts its banner above the workspace rows.
@@ -1962,7 +2035,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   switcherPanel: {
     position: "absolute",
-    top: 48,
+    top: 52,
     left: 0,
     right: 0,
     zIndex: 20,
@@ -2009,11 +2082,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     letterSpacing: 0.08,
     textTransform: "uppercase",
     color: theme.colors.textMuted,
-  },
-  switcherList: {
-    flex: 1,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.colors.borderSoft,
   },
   switcherListContent: {
     paddingTop: THEME.spacing.md,
@@ -2335,7 +2403,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginHorizontal: THEME.spacing.sm,
+    marginHorizontal: THEME.spacing.xs,
     paddingHorizontal: THEME.spacing.xs,
     paddingVertical: 7,
   },
@@ -2355,7 +2423,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     color: theme.colors.textMuted,
   },
   messageListContent: {
-    paddingVertical: THEME.spacing.lg,
-    paddingHorizontal: THEME.spacing.lg,
+    // The list is inverted, so paddingTop is the visual bottom near the dock.
+    paddingTop: 12,
+    paddingBottom: 6,
+    paddingHorizontal: 6,
   },
 });

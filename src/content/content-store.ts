@@ -1,4 +1,13 @@
 import { create } from "zustand";
+import { useEditorStore } from "../stores/editor-store";
+
+// Opening content always brings the document page back to the foreground, so
+// an open file or preview is never hidden behind the file browser.
+function revealDocumentSurface(): void {
+  if (useEditorStore.getState().documentMinimized) {
+    useEditorStore.setState({ documentMinimized: false });
+  }
+}
 
 // Active content in the preview pane. The host used to carry a `type`
 // discriminator ("document" | "web-preview") that leaked plugin-specific
@@ -48,7 +57,8 @@ const DEFAULT_ACTIVE: ActiveContent = {
 export const useContentStore = create<ContentStore>()((set, get) => ({
   active: DEFAULT_ACTIVE,
   rememberedInstanceByPlugin: {},
-  openFile: (path, pluginId = "markdown") =>
+  openFile: (path, pluginId = "markdown") => {
+    revealDocumentSurface();
     set({
       active: {
         pluginId,
@@ -56,8 +66,12 @@ export const useContentStore = create<ContentStore>()((set, get) => ({
         instanceKey: path,
         path,
       },
-    }),
-  setActive: (active) => set({ active }),
+    });
+  },
+  setActive: (active) => {
+    revealDocumentSurface();
+    set({ active });
+  },
   rememberInstance: (workspaceKey, pluginId, instanceKey) =>
     set((state) => {
       const forWorkspace = state.rememberedInstanceByPlugin[workspaceKey] ?? {};

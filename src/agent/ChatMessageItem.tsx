@@ -704,7 +704,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   activityRow: {
     alignSelf: "stretch",
-    marginHorizontal: THEME.spacing.sm,
+    marginHorizontal: THEME.spacing.xs,
     paddingHorizontal: THEME.spacing.xs,
     paddingVertical: 7,
   },

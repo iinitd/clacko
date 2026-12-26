@@ -266,7 +266,7 @@ export function SharedHtmlRendererNative({
       }
       switch (msg.type) {
         case "open_files":
-          useEditorStore.getState().openFilesSheet();
+          useEditorStore.getState().minimizeDocument();
           return;
         case "open_settings":
           useEditorStore.getState().requestSettings();
@@ -309,6 +309,12 @@ export function SharedHtmlRendererNative({
           setSelectionText(null);
           setSelectionBlockIds([]);
           setImageRef({ path, kind, label });
+          break;
+        }
+        case "scrollActivity": {
+          if (typeof msg.offset === "number") {
+            useEditorStore.getState().reportDocumentScroll(msg.offset);
+          }
           break;
         }
         case "scroll": {
@@ -531,7 +537,6 @@ export function SharedHtmlRendererNative({
           open={tocOpen}
           onToggle={() => setTocOpen(!tocOpen)}
           onSelect={handleTocSelect}
-          onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
           onShare={shareDocument}
           onExport={
             (canExportLongImage || __DEV__) && documentView !== "source"
@@ -602,7 +607,9 @@ export function SharedHtmlRendererNative({
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background,
+    // Transparent so the surrounding mobile document card shows through at the
+    // rounded corners; the desktop ContentPreview background is white anyway.
+    backgroundColor: "transparent",
   },
   tocOverlay: {
     position: "absolute",
@@ -614,7 +621,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   tocScrim: {
     flex: 1,
+    borderRadius: 18,
     backgroundColor: theme.colors.overlaySoft,
+    opacity: 0.65,
   },
   previewArea: {
     flex: 1,
@@ -624,6 +633,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   webview: {
     flex: 1,
     backgroundColor: theme.colors.backgroundSecondary,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    overflow: "hidden",
   },
   pluginToolbar: {
     flexDirection: "row",

@@ -120,45 +120,47 @@ export function WebPreview({
     <View style={styles.container}>
       {snapshot ? (
         <View style={styles.header}>
+          {onRequestFiles ? (
+            <Pressable
+              style={styles.titleAction}
+              onPress={() => {
+                hapticTap("light");
+                onRequestFiles();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t("editor.minimizeDocument")}
+              hitSlop={4}
+            >
+              <Icon name="minimize" size={18} strokeWidth={1.5} color={theme.colors.textSubtle} />
+            </Pressable>
+          ) : null}
           <Pressable
             style={styles.titleBar}
-            onPress={onRequestFiles ? () => {
-              hapticTap("light");
-              onRequestFiles();
-            } : undefined}
-            disabled={!onRequestFiles}
-            accessibilityRole={onRequestFiles ? "button" : undefined}
-            accessibilityLabel={onRequestFiles ? t("chat.openFiles") : undefined}
+            onPress={
+              exportAvailable
+                ? () => {
+                    hapticTap("light");
+                    setMenuOpen((value) => !value);
+                  }
+                : undefined
+            }
+            disabled={!exportAvailable}
+            accessibilityRole={exportAvailable ? "button" : undefined}
+            accessibilityLabel={exportAvailable ? t("editor.documentInfo") : undefined}
+            accessibilityState={exportAvailable ? { expanded: menuOpen } : undefined}
           >
             <View style={styles.titleRow} pointerEvents="none">
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {snapshot.title || "Web Preview"}
               </Text>
-              {onRequestFiles ? (
-                // Outside the centring box: the caret hangs off the title's
-                // right edge without pulling the title left, like DocumentToc.
+              {exportAvailable ? (
+                // Same toc hint as DocumentToc, hanging outside the centring box.
                 <View style={styles.titleCaret}>
-                  <Icon name="chevron-down" size={14} color={theme.colors.textMuted} />
+                  <Icon name="toc" size={16} color={theme.colors.textMuted} />
                 </View>
               ) : null}
             </View>
           </Pressable>
-          {exportAvailable ? (
-            <Pressable
-              style={styles.menuButton}
-              onPress={() => setMenuOpen((value) => !value)}
-              accessibilityRole="button"
-              accessibilityLabel={t("editor.documentInfo")}
-              accessibilityState={{ expanded: menuOpen }}
-              hitSlop={8}
-            >
-              <Icon
-                name="more"
-                size={19}
-                color={menuOpen ? theme.colors.text : theme.colors.textMuted}
-              />
-            </Pressable>
-          ) : null}
         </View>
       ) : null}
 
@@ -178,6 +180,9 @@ export function WebPreview({
             originWhitelist={["*"]}
             javaScriptEnabled
             domStorageEnabled
+            onScroll={(event) =>
+              useEditorStore.getState().reportDocumentScroll(event.nativeEvent.contentOffset.y)
+            }
             onMessage={onMessage}
             onShouldStartLoadWithRequest={(request) => {
               if (request.url === "about:blank" || request.url.startsWith("data:")) return true;
@@ -239,11 +244,13 @@ export function WebPreview({
   );
 }
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
-  container: { flex: 1, minHeight: 0, backgroundColor: theme.colors.background },
+  container: { flex: 1, minHeight: 0, backgroundColor: "transparent" },
   // Same geometry and type as DocumentToc so the file and web preview title
   // bars read as one bar when switching pages.
   header: {
     position: "relative",
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
     backgroundColor: theme.colors.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.borderSoft,
@@ -262,14 +269,16 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   titleCaret: {
     position: "absolute",
-    right: -18,
+    right: -22,
     top: 0,
     bottom: 0,
+    width: 16,
     justifyContent: "center",
   },
-  menuButton: {
+  // Left minimize, same box and glyph styling as DocumentToc's left button.
+  titleAction: {
     position: "absolute",
-    right: THEME.spacing.xs,
+    left: THEME.spacing.xs,
     top: 0,
     bottom: 0,
     width: 40,
@@ -317,5 +326,11 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   error: { padding: 6, color: theme.colors.error, backgroundColor: theme.colors.errorSoft, fontSize: 13 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },
-  webview: { flex: 1, backgroundColor: theme.colors.background },
+  webview: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    overflow: "hidden",
+  },
 });

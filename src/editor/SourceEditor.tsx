@@ -95,6 +95,10 @@ export function SourceEditor() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        onScroll={(event) =>
+          useEditorStore.getState().reportDocumentScroll(event.nativeEvent.contentOffset.y)
+        }
+        scrollEventThrottle={80}
       >
         {/* A real text view, not <Text selectable>: on iOS the latter only
             offers a whole-block Copy, with no range selection or handles. */}

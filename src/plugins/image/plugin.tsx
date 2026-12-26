@@ -153,7 +153,6 @@ function ImageRenderer() {
           open={tocOpen}
           onToggle={() => setTocOpen((value) => !value)}
           onSelect={() => {}}
-          onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
           onShare={() => shareFileWithToast(cwd, path ?? "")}
         />
       ) : null}
@@ -172,6 +171,10 @@ function ImageRenderer() {
           centerContent
           showsVerticalScrollIndicator={false}
           showsHorizontalScrollIndicator={false}
+          onScroll={(event) =>
+            useEditorStore.getState().reportDocumentScroll(event.nativeEvent.contentOffset.y)
+          }
+          scrollEventThrottle={80}
         >
           {image ? (
             <Image
@@ -220,7 +223,7 @@ export const imagePlugin: PreviewPlugin = {
 registerPlugin(imagePlugin);
 
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.colors.background },
+  container: { flex: 1, backgroundColor: "transparent" },
   scroll: { flex: 1 },
   scrollContent: {
     flexGrow: 1,

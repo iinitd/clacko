@@ -77,11 +77,27 @@ interface EditorStore {
   // Whether the outline dropdown is open. Lives here so the page-level dock can
   // dim together with the editor's own scrim.
   tocOpen: boolean;
-  // The full-page file sheet, opened from the document header. It lives here so
-  // the reader inside the renderer can ask for it without prop drilling.
-  filesSheetOpen: boolean;
-  openFilesSheet: () => void;
-  closeFilesSheet: () => void;
+  // Whether the document page is showing the workspace file browser instead
+  // of the open document. The renderer stays mounted underneath so returning
+  // to the document is instant. Lives here so the header inside the renderer
+  // can trigger it without prop drilling.
+  documentMinimized: boolean;
+  minimizeDocument: () => void;
+  restoreDocument: () => void;
+  // Bumped when something inside a document asks to jump to the agent page.
+  agentPageToken: number;
+  requestAgentPage: () => void;
+  // Auto-hiding page chrome while the document scrolls: scrolling down fades
+  // the top tabs and the composer dock out; scrolling up (or back near the
+  // top) brings them back.
+  documentChromeHidden: boolean;
+  documentScrollOffset: number | null;
+  // Only the visible document page may arm the scroll-driven fade; reports
+  // from an off-screen WebView while the chat page is showing are ignored.
+  documentChromeArmed: boolean;
+  reportDocumentScroll: (offset: number) => void;
+  revealDocumentChrome: () => void;
+  setDocumentChromeArmed: (armed: boolean) => void;
   // In-flight AI revisions, keyed by cwd. A map (not a single slot) so running
   // agents in multiple workspaces don't clobber each other — switching
   // workspace restores the matching workspace's banner intact.
@@ -154,7 +170,7 @@ interface EditorStore {
 }
 
 export const useEditorStore = create<EditorStore>()(
-  subscribeWithSelector((set) => ({
+  subscribeWithSelector((set, get) => ({
     content: "<h1>Untitled Document</h1><p>Start writing, or ask the AI to help you draft something.</p>",
     annotations: new Map(),
     documentPath: null,
@@ -172,9 +188,48 @@ export const useEditorStore = create<EditorStore>()(
     composerDraft: "",
     commentBridge: null,
     tocOpen: false,
-    filesSheetOpen: false,
-    openFilesSheet: () => set({ filesSheetOpen: true }),
-    closeFilesSheet: () => set({ filesSheetOpen: false }),
+    documentMinimized: false,
+    agentPageToken: 0,
+    minimizeDocument: () => set({
+      documentMinimized: true,
+      tocOpen: false,
+      documentChromeHidden: false,
+      documentChromeArmed: false,
+    }),
+    restoreDocument: () => set({
+      documentMinimized: false,
+      documentChromeHidden: false,
+      documentScrollOffset: null,
+      documentChromeArmed: true,
+    }),
+    requestAgentPage: () => set((state) => ({ agentPageToken: state.agentPageToken + 1 })),
+    documentChromeHidden: false,
+    documentScrollOffset: null,
+    documentChromeArmed: false,
+    // Cheap by design: once the translucent chrome is on (or while the
+    // document page is off screen), further scroll reports return immediately
+    // without touching the store, so a whole scroll gesture costs one state
+    // write and one opacity animation.
+    reportDocumentScroll: (offset) => {
+      const state = get();
+      if (!state.documentChromeArmed || state.documentChromeHidden) return;
+      if (state.documentScrollOffset === null) {
+        // The first report after arming is the restored scroll position; treat
+        // it as the baseline instead of a scroll gesture.
+        set({ documentScrollOffset: offset });
+        return;
+      }
+      if (Math.abs(offset - state.documentScrollOffset) < 1.5) return;
+      // Any scroll direction (down or up) enters the translucent chrome state.
+      set({ documentScrollOffset: offset, documentChromeHidden: true });
+    },
+    revealDocumentChrome: () => set({ documentChromeHidden: false }),
+    setDocumentChromeArmed: (armed) =>
+      set({
+        documentChromeArmed: armed,
+        documentChromeHidden: false,
+        documentScrollOffset: null,
+      }),
     reviseTargetsByCwd: {},
     reviseBaseline: null,
     changedBlockSigs: [],
@@ -201,6 +256,9 @@ export const useEditorStore = create<EditorStore>()(
         commentDraft: "",
         commentBridge: null,
         tocOpen: false,
+        documentMinimized: false,
+        documentChromeHidden: false,
+        documentScrollOffset: null,
         reviseBaseline: null,
         changedBlockSigs: [],
         documentView: "preview",
@@ -238,6 +296,10 @@ export const useEditorStore = create<EditorStore>()(
         reviseBaseline: null,
         changedBlockSigs: [],
         documentView: "preview",
+        documentMinimized: false,
+        tocOpen: false,
+        documentChromeHidden: false,
+        documentScrollOffset: null,
         sourceText: null,
         sourceDraft: null,
       })),

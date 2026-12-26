@@ -997,22 +997,23 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.canvas,
   },
   content: {
     flexGrow: 1,
     gap: 0,
   },
-  // Each connection is a white band on the grey page: rules top and bottom,
-  // nothing on the sides, so it spans the full width.
+  // Each connection is its own white rounded card floating on the grey canvas.
   sourceBlock: {
     gap: 6,
     paddingVertical: THEME.spacing.md,
     paddingHorizontal: THEME.spacing.md,
+    marginHorizontal: 6,
+    marginBottom: 10,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
     backgroundColor: theme.colors.background,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.border,
-    marginBottom: THEME.spacing.sm,
   },
   // Same geometry as a file row: a narrow icon column, and the open item gets
   // an outline rather than a filled block.
@@ -1277,11 +1278,11 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     justifyContent: "flex-end",
     paddingHorizontal: THEME.spacing.xl,
     paddingVertical: THEME.spacing.sm,
-    // The page background is the same surface colour, so this gap reads as
+    // The page background is the same canvas colour, so this gap reads as
     // part of the band. It matches the content's top padding above it, which
     // keeps the pill the same distance from the header and the first group.
     marginBottom: THEME.spacing.sm,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.canvas,
   },
   addPill: {
     flexDirection: "row",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { Asset } from "expo-asset";
 import {
@@ -45,7 +45,7 @@ const CHUNK_SIZE = 32768;
 // Bumped whenever the page script below changes. It names the cache folder, so
 // a WebView can never come back with the previous page for the same book — the
 // URL itself changes — and the page reports it so a device can be checked.
-const PAGE_VERSION = 6;
+const PAGE_VERSION = 7;
 
 const PAGE_HTML = `<!DOCTYPE html>
 <html>
@@ -84,6 +84,9 @@ const PAGE_HTML = `<!DOCTYPE html>
       }
 
       var rendition = null;
+      // False until the first display resolves and again while a book is being
+      // rebuilt; relayout requests are ignored until a rendition is ready.
+      var layoutReady = false;
       // The last place the book actually landed; a rebuild resumes here.
       var lastCfi = null;
       // The reader's own colours; the host injects the current theme after
@@ -189,6 +192,25 @@ const PAGE_HTML = `<!DOCTYPE html>
         }
       };
 
+      // The host view can change height without the window resizing (for
+      // example the agent status card appears under the document card). In
+      // paged mode the columns were laid out for the old height, so re-measure
+      // and re-display at the same CFI; otherwise the last lines of a page are
+      // clipped. Scrolled mode reflows by itself and needs nothing.
+      window.clackoRelayout = function () {
+        if (!rendition || !layoutReady || MODE !== "paged") return;
+        try {
+          var size = viewerSize();
+          if (!size) return;
+          var location = rendition.currentLocation();
+          var cfi = location && location.start && location.start.cfi;
+          if (rendition.resize) rendition.resize(size.width, size.height);
+          if (cfi) rendition.display(cfi);
+        } catch (error) {
+          // Keep the current page if the location is not ready yet.
+        }
+      };
+
       window.clackoPdfChunk = function (base64) {
         chunks.push(base64);
       };
@@ -235,6 +257,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 
       function openBook(input, resumeCfi) {
         try {
+          layoutReady = false;
           book = ePub(input);
           applyViewerMargin();
           rendition = book.renderTo("viewer", MODE === "paged"
@@ -258,6 +281,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 
           (resumeCfi ? rendition.display(resumeCfi) : rendition.display()).then(function () {
             rebuilding = false;
+            layoutReady = true;
             post({ type: "ready" });
             if (pendingTheme) window.clackoApplyTheme(pendingTheme);
           }).catch(function (error) {
@@ -799,6 +823,35 @@ export function EpubReader() {
   const client = useConnectionStore((state) => state.client);
   const readingTheme = useTheme().palette.epub;
   const webviewRef = useRef<WebView>(null);
+  // The WebView's box can change without a window resize (the agent status
+  // card under the document, the keyboard). Paged EPUB columns are laid out
+  // for the old height, so ask the page to re-measure and re-display at the
+  // same CFI once the new size settles.
+  const lastBookLayoutRef = useRef<{ width: number; height: number } | null>(null);
+  const relayoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleBookLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width < 1 || height < 1) return;
+    const previous = lastBookLayoutRef.current;
+    lastBookLayoutRef.current = { width, height };
+    if (!previous) return;
+    if (Math.abs(previous.width - width) < 0.5 && Math.abs(previous.height - height) < 0.5) {
+      return;
+    }
+    if (relayoutTimerRef.current) clearTimeout(relayoutTimerRef.current);
+    relayoutTimerRef.current = setTimeout(() => {
+      relayoutTimerRef.current = null;
+      webviewRef.current?.injectJavaScript(
+        "window.clackoRelayout && window.clackoRelayout(); true;",
+      );
+    }, 120);
+  }, []);
+  useEffect(
+    () => () => {
+      if (relayoutTimerRef.current) clearTimeout(relayoutTimerRef.current);
+    },
+    [],
+  );
   const bookRef = useRef<string | null>(null);
   const resumeRef = useRef<string | null>(null);
   const pathRef = useRef<string | null>(null);
@@ -1106,7 +1159,6 @@ export function EpubReader() {
         open={tocOpen}
         onToggle={() => setTocOpen(!tocOpen)}
         onSelect={handleChapterSelect}
-        onOpenFiles={() => useEditorStore.getState().openFilesSheet()}
         onShare={() => shareFileWithToast(cwd, path ?? "")}
       />
       <TapSurface style={styles.webview} {...(hasNativeTapSurface ? { onTap: handleTap } : {})}>
@@ -1121,6 +1173,10 @@ export function EpubReader() {
           allowingReadAccessToURL={uri.slice(0, uri.lastIndexOf("/"))}
           onContentProcessDidTerminate={() => console.log("[epub] process terminated")}
           onError={(event) => console.log("[epub] load error", event.nativeEvent.description)}
+          onLayout={handleBookLayout}
+          onScroll={(event) =>
+            useEditorStore.getState().reportDocumentScroll(event.nativeEvent.contentOffset.y)
+          }
           onMessage={onMessage}
           javaScriptEnabled
         />
@@ -1138,7 +1194,13 @@ export function EpubReader() {
 
 const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   container: { flex: 1 },
-  webview: { flex: 1, backgroundColor: theme.colors.background },
+  webview: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    overflow: "hidden",
+  },
   tocOverlay: {
     position: "absolute",
     top: 0,
@@ -1149,7 +1211,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   tocScrim: {
     flex: 1,
+    borderRadius: 18,
     backgroundColor: theme.colors.overlaySoft,
+    opacity: 0.65,
   },
   pagePill: {
     position: "absolute",

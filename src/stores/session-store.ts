@@ -3,10 +3,13 @@ import { subscribeWithSelector } from "zustand/middleware";
 import type {
   WriterBackend,
   BackendAgentStatus,
+  BackendAgentStreamMessage,
+  BackendAgentUpdateMessage,
   BackendAttachment,
+  BackendPermissionRequest,
+  BackendPermissionRequestMessage,
   BackendStreamEvent,
   BackendTimelineItem,
-  BackendPermissionRequest,
   BackendUsage,
 } from "../backend";
 import type { StreamItem } from "../types/stream";
@@ -458,182 +461,203 @@ async function autoAllowPermission(
   }
 }
 
+interface AgentSubscriptionOptions {
+  restoreGeneration?: number;
+}
+
+function handleAgentStreamMessage(
+  client: WriterBackend,
+  set: SessionSet,
+  get: SessionGet,
+  options: AgentSubscriptionOptions,
+  message: BackendAgentStreamMessage,
+): void {
+  if (
+    options.restoreGeneration !== undefined &&
+    get()._restoreGeneration !== options.restoreGeneration
+  ) return;
+  const { agentId: msgAgentId, event: typedEvent } = message;
+  // Only the session that is actually on screen may mutate the transcript.
+  // The connection stream is shared by every session, so an unrelated session
+  // finishing a step must never be adopted as this one's opening event.
+  if (msgAgentId !== get().agentId) return;
+
+  if (typedEvent.type === "timeline_invalidated") {
+    void get().catchUpAgent();
+    return;
+  }
+  if (typedEvent.type === "timeline" && isHiddenSystemPrompt(typedEvent.item)) return;
+
+  // Permission requests sometimes arrive on the stream (as `permission_requested`)
+  // rather than as a top-level `agent_permission_request`. Route either path
+  // through the same auto-allow handler so the agent never stalls waiting on us.
+  if (typedEvent.type === "permission_requested") {
+    set({ pendingPermission: typedEvent.request });
+    return;
+  }
+
+  if (typedEvent.type === "permission_resolved") {
+    set({ pendingPermission: null });
+    return;
+  }
+
+  if (typedEvent.type === "usage") {
+    set({ usage: mergeUsage(get().usage, typedEvent.usage) });
+    return;
+  }
+
+  if (typedEvent.type === "timeline" && typedEvent.item.type === "user_message") {
+    const echoedText = typedEvent.item.text;
+    const echoedMessageId = typedEvent.item.messageId;
+    const echoedImages = typedEvent.item.images;
+    if (echoedMessageId) {
+      const currentQueue = get().queued;
+      const nextQueue = currentQueue.filter((item) => item.messageId !== echoedMessageId);
+      if (nextQueue.length !== currentQueue.length) set({ queued: nextQueue });
+      removePersistedQueueEntries(msgAgentId, new Set(), new Set([echoedMessageId]));
+    }
+    const optimisticIdx = get().tail.findIndex(
+      (it) =>
+        it.kind === "user_message" &&
+        it.optimistic &&
+        (echoedMessageId && it.messageId
+          ? it.messageId === echoedMessageId
+          : it.text === echoedText),
+    );
+    if (optimisticIdx !== -1) {
+      set((state) => ({
+        tail: state.tail.map((it, index) =>
+          index === optimisticIdx && it.kind === "user_message"
+            ? {
+                ...it,
+                messageId: echoedMessageId ?? it.messageId,
+                images: it.images ?? echoedImages,
+                optimistic: false,
+              }
+            : it,
+        ),
+      }));
+      return;
+    }
+  }
+
+  const { tail, head } = get();
+  const result = applyStreamEvent(tail, head, typedEvent);
+  const turnEnded =
+    typedEvent.type === "turn_completed" ||
+    typedEvent.type === "turn_failed" ||
+    typedEvent.type === "turn_canceled";
+  const lifecycle =
+    typedEvent.type === "turn_started"
+      ? { isStreaming: true }
+      : turnEnded
+        ? { isStreaming: false, agentStatus: "idle" as const }
+        : {};
+  set({
+    ...lifecycle,
+    tail: result.changedTail ? result.tail : tail,
+    head: result.changedHead ? result.head : head,
+  });
+
+  if (typedEvent.type === "turn_completed" && typedEvent.usage) {
+    set({ usage: mergeUsage(get().usage, typedEvent.usage) });
+  }
+
+  // The revision (if any) is done — drop the banner's target for this
+  // session's workspace so it stops advertising a file that's no longer
+  // being edited. Other workspaces' revise targets are left alone.
+  if (turnEnded) {
+    useEditorStore.getState().setReviseTargetForCwd(get().cwd, null);
+    if (get().pendingPermission) set({ pendingPermission: null });
+  }
+
+  // A provider can emit its last text chunk and its completion event in the
+  // same burst, before the finished assistant message is readable through
+  // history. The immediate timeline_invalidated catch-up then snapshots a
+  // reply whose final line is still missing. Re-read once shortly after the
+  // turn settles, when the persisted message is authoritative.
+  if (typedEvent.type === "turn_completed") {
+    const completedAgentId = msgAgentId;
+    const completedRestoreGeneration = get()._restoreGeneration;
+    setTimeout(() => {
+      const current = get();
+      if (
+        current.agentId === completedAgentId &&
+        current._restoreGeneration === completedRestoreGeneration &&
+        !current.isStreaming
+      ) {
+        void current.catchUpAgent();
+      }
+    }, 900);
+  }
+
+  // A turn just finished — if the user queued follow-up messages while it ran,
+  // dispatch the next one now. Deferred a tick so this set() settles first.
+  if (turnEnded && get().queued.length > 0) {
+    const completedAgentId = msgAgentId;
+    const completedRestoreGeneration = get()._restoreGeneration;
+    setTimeout(() => {
+      const current = get();
+      if (
+        current.agentId === completedAgentId &&
+        current._restoreGeneration === completedRestoreGeneration
+      ) {
+        void current.drainQueue();
+      }
+    }, 0);
+  }
+}
+
+function handleAgentUpdateMessage(
+  set: SessionSet,
+  get: SessionGet,
+  options: AgentSubscriptionOptions,
+  message: BackendAgentUpdateMessage,
+): void {
+  if (
+    options.restoreGeneration !== undefined &&
+    get()._restoreGeneration !== options.restoreGeneration
+  ) return;
+  const msgAgentId = message.agentId;
+  if (msgAgentId !== get().agentId) return;
+  const status = message.agent.status;
+  if (!status) return;
+  set({
+    agentStatus: status,
+    isStreaming: status === "running",
+    ...(message.agent.modeId ? { modeId: message.agent.modeId } : {}),
+    ...(message.agent.usage ? { usage: mergeUsage(get().usage, message.agent.usage) } : {}),
+  });
+}
+
+function handlePermissionRequestMessage(
+  set: SessionSet,
+  get: SessionGet,
+  options: AgentSubscriptionOptions,
+  message: BackendPermissionRequestMessage,
+): void {
+  if (
+    options.restoreGeneration !== undefined &&
+    get()._restoreGeneration !== options.restoreGeneration
+  ) return;
+  if (message.agentId !== get().agentId) return;
+  set({ pendingPermission: message.request });
+}
+
 function installAgentSubscriptions(
   client: WriterBackend,
   set: SessionSet,
   get: SessionGet,
-  options: {
-    adoptInitialAgent?: boolean;
-    restoreGeneration?: number;
-  } = {},
+  options: AgentSubscriptionOptions = {},
 ): Pick<SessionStore, "_unsubStream" | "_unsubUpdate" | "_unsubPermission"> {
   const unsubStream = client.onAgentStream((message) => {
-    if (
-      options.restoreGeneration !== undefined &&
-      get()._restoreGeneration !== options.restoreGeneration
-    ) return;
-    const { agentId: msgAgentId, event: typedEvent } = message;
-    let currentAgentId = get().agentId;
-    // createAgent may receive the opening stream event before its RPC resolves.
-    // Only that creation path opts into adoption; a restored session never does.
-    if (!currentAgentId && options.adoptInitialAgent && msgAgentId) {
-      set({ agentId: msgAgentId, agentStatus: "initializing" });
-      currentAgentId = msgAgentId;
-    }
-    if (msgAgentId !== currentAgentId) return;
-
-    if (typedEvent.type === "timeline_invalidated") {
-      void get().catchUpAgent();
-      return;
-    }
-    if (typedEvent.type === "timeline" && isHiddenSystemPrompt(typedEvent.item)) return;
-
-    // Permission requests sometimes arrive on the stream (as `permission_requested`)
-    // rather than as a top-level `agent_permission_request`. Route either path
-    // through the same auto-allow handler so the agent never stalls waiting on us.
-    if (typedEvent.type === "permission_requested") {
-      set({ pendingPermission: typedEvent.request });
-      return;
-    }
-
-    if (typedEvent.type === "permission_resolved") {
-      set({ pendingPermission: null });
-      return;
-    }
-
-    if (typedEvent.type === "usage") {
-      set({ usage: mergeUsage(get().usage, typedEvent.usage) });
-      return;
-    }
-
-    if (typedEvent.type === "timeline" && typedEvent.item.type === "user_message") {
-      const echoedText = typedEvent.item.text;
-      const echoedMessageId = typedEvent.item.messageId;
-      const echoedImages = typedEvent.item.images;
-      if (echoedMessageId) {
-        const currentQueue = get().queued;
-        const nextQueue = currentQueue.filter((item) => item.messageId !== echoedMessageId);
-        if (nextQueue.length !== currentQueue.length) set({ queued: nextQueue });
-        removePersistedQueueEntries(msgAgentId, new Set(), new Set([echoedMessageId]));
-      }
-      const optimisticIdx = get().tail.findIndex(
-        (it) =>
-          it.kind === "user_message" &&
-          it.optimistic &&
-          (echoedMessageId && it.messageId
-            ? it.messageId === echoedMessageId
-            : it.text === echoedText),
-      );
-      if (optimisticIdx !== -1) {
-        set((state) => ({
-          tail: state.tail.map((it, index) =>
-            index === optimisticIdx && it.kind === "user_message"
-              ? {
-                  ...it,
-                  messageId: echoedMessageId ?? it.messageId,
-                  images: it.images ?? echoedImages,
-                  optimistic: false,
-                }
-              : it,
-          ),
-        }));
-        return;
-      }
-    }
-
-    const { tail, head } = get();
-    const result = applyStreamEvent(tail, head, typedEvent);
-    const turnEnded =
-      typedEvent.type === "turn_completed" ||
-      typedEvent.type === "turn_failed" ||
-      typedEvent.type === "turn_canceled";
-    const lifecycle =
-      typedEvent.type === "turn_started"
-        ? { isStreaming: true }
-        : turnEnded
-          ? { isStreaming: false, agentStatus: "idle" as const }
-          : {};
-    set({
-      ...lifecycle,
-      tail: result.changedTail ? result.tail : tail,
-      head: result.changedHead ? result.head : head,
-    });
-
-    if (typedEvent.type === "turn_completed" && typedEvent.usage) {
-      set({ usage: mergeUsage(get().usage, typedEvent.usage) });
-    }
-
-    // The revision (if any) is done — drop the banner's target for this
-    // session's workspace so it stops advertising a file that's no longer
-    // being edited. Other workspaces' revise targets are left alone.
-    if (turnEnded) {
-      useEditorStore.getState().setReviseTargetForCwd(get().cwd, null);
-      if (get().pendingPermission) set({ pendingPermission: null });
-    }
-
-    // A provider can emit its last text chunk and its completion event in the
-    // same burst, before the finished assistant message is readable through
-    // history. The immediate timeline_invalidated catch-up then snapshots a
-    // reply whose final line is still missing. Re-read once shortly after the
-    // turn settles, when the persisted message is authoritative.
-    if (typedEvent.type === "turn_completed") {
-      const completedAgentId = msgAgentId;
-      const completedRestoreGeneration = get()._restoreGeneration;
-      setTimeout(() => {
-        const current = get();
-        if (
-          current.agentId === completedAgentId &&
-          current._restoreGeneration === completedRestoreGeneration &&
-          !current.isStreaming
-        ) {
-          void current.catchUpAgent();
-        }
-      }, 900);
-    }
-
-    // A turn just finished — if the user queued follow-up messages while it ran,
-    // dispatch the next one now. Deferred a tick so this set() settles first.
-    if (turnEnded && get().queued.length > 0) {
-      const completedAgentId = msgAgentId;
-      const completedRestoreGeneration = get()._restoreGeneration;
-      setTimeout(() => {
-        const current = get();
-        if (
-          current.agentId === completedAgentId &&
-          current._restoreGeneration === completedRestoreGeneration
-        ) {
-          void current.drainQueue();
-        }
-      }, 0);
-    }
+    handleAgentStreamMessage(client, set, get, options, message);
   });
-
   const unsubUpdate = client.onAgentUpdate((message) => {
-    if (
-      options.restoreGeneration !== undefined &&
-      get()._restoreGeneration !== options.restoreGeneration
-    ) return;
-    const msgAgentId = message.agentId;
-    if (msgAgentId !== get().agentId) return;
-    const status = message.agent.status;
-    if (!status) return;
-    set({
-      agentStatus: status,
-      isStreaming: status === "running",
-      ...(message.agent.modeId ? { modeId: message.agent.modeId } : {}),
-      ...(message.agent.usage ? { usage: mergeUsage(get().usage, message.agent.usage) } : {}),
-    });
+    handleAgentUpdateMessage(set, get, options, message);
   });
-
   const unsubPermission = client.onPermissionRequest((message) => {
-    if (
-      options.restoreGeneration !== undefined &&
-      get()._restoreGeneration !== options.restoreGeneration
-    ) return;
-    const agentId = message.agentId;
-    const request = message.request;
-    if (agentId !== get().agentId) return;
-    set({ pendingPermission: request });
+    handlePermissionRequestMessage(set, get, options, message);
   });
 
   return {
@@ -894,6 +918,7 @@ export const useSessionStore = create<SessionStore>()(
       // Remember the agent we're replacing so provider switches can archive it
       // after the new one is live (keeps the daemon tidy without interrupting UX).
       const previousAgentId = get().agentId;
+      const preserving = Boolean(options?.preserveTranscript);
 
       // Clean up previous subscriptions
       const prevStream = get()._unsubStream;
@@ -905,8 +930,10 @@ export const useSessionStore = create<SessionStore>()(
 
       // When switching provider we keep the visible transcript; otherwise the
       // chat starts empty. The new agent must adopt a fresh id, so we clear it
-      // regardless (the incoming stream will set the new one).
-      const preserved = options?.preserveTranscript
+      // regardless. Session-owned fields are cleared too so nothing (queue,
+      // usage, older-history markers, or a stale loading flag) bleeds over from
+      // the previous session while the new one is being initialized.
+      const preserved = preserving
         ? { tail: get().tail, head: [] as StreamItem[] }
         : { tail: [] as StreamItem[], head: [] as StreamItem[] };
 
@@ -915,18 +942,41 @@ export const useSessionStore = create<SessionStore>()(
         agentStatus: "initializing",
         tail: preserved.tail,
         head: preserved.head,
+        hasOlder: false,
+        loadingOlder: false,
+        timelineLoading: !preserving,
+        olderSeq: null,
+        usage: preserving ? get().usage ?? null : null,
         isStreaming: false,
         pendingPermission: null,
+        queued: preserving ? get().queued : [],
+        _unsubStream: null,
+        _unsubUpdate: null,
+        _unsubPermission: null,
       });
 
-      // Subscriptions must be installed before createAgent resolves, otherwise
-      // the first timeline chunk can be missed. The helper filters by the
-      // current agent ID, so it is safe to subscribe while that ID is still null.
-      const subscriptions = installAgentSubscriptions(client, set, get, {
-        adoptInitialAgent: true,
-        restoreGeneration,
+      // The backend stream is shared by every session on the connection.
+      // Buffer events until createAgent returns the new session id, then replay
+      // only events for that id. Adopting whichever agent spoke first used to
+      // pull another session's reasoning into the new conversation.
+      const earlyStream: BackendAgentStreamMessage[] = [];
+      const earlyPermissions: BackendPermissionRequestMessage[] = [];
+      let capturingEarly = true;
+      const stopEarlyStream = client.onAgentStream((message) => {
+        if (capturingEarly) earlyStream.push(message);
       });
-      set(subscriptions);
+      const stopEarlyPermission = client.onPermissionRequest((message) => {
+        if (capturingEarly) earlyPermissions.push(message);
+      });
+      const stopEarlyCapture = () => {
+        if (!capturingEarly) return;
+        capturingEarly = false;
+        stopEarlyStream();
+        stopEarlyPermission();
+      };
+      let installedSubscriptions:
+        | Pick<SessionStore, "_unsubStream" | "_unsubUpdate" | "_unsubPermission">
+        | null = null;
 
       try {
         const systemPrompt =
@@ -940,11 +990,9 @@ export const useSessionStore = create<SessionStore>()(
           workspaceId: options?.workspaceId,
           systemPrompt,
         });
+        stopEarlyCapture();
 
         if (get()._restoreGeneration !== restoreGeneration) {
-          subscriptions._unsubStream?.();
-          subscriptions._unsubUpdate?.();
-          subscriptions._unsubPermission?.();
           client.archiveAgent(agent.id).catch(() => {});
           throw new SessionRestoreSupersededError();
         }
@@ -960,7 +1008,27 @@ export const useSessionStore = create<SessionStore>()(
           cwd: agent.cwd,
           workspaceId: agent.workspaceId ?? options?.workspaceId ?? null,
           usage: agent.usage ?? null,
+          timelineLoading: false,
+          hasOlder: false,
+          loadingOlder: false,
+          olderSeq: null,
         });
+
+        const subscriptions = installAgentSubscriptions(client, set, get, { restoreGeneration });
+        installedSubscriptions = subscriptions;
+        set(subscriptions);
+
+        for (const message of earlyStream) {
+          if (message.agentId === agent.id) {
+            handleAgentStreamMessage(client, set, get, { restoreGeneration }, message);
+          }
+        }
+        for (const message of earlyPermissions) {
+          if (message.agentId === agent.id) {
+            handlePermissionRequestMessage(set, get, { restoreGeneration }, message);
+          }
+        }
+
         usePreferencesStore
           .getState()
           .setAgentForWorkspace(
@@ -984,15 +1052,17 @@ export const useSessionStore = create<SessionStore>()(
           client.archiveAgent(previousAgentId).catch(() => {});
         }
       } catch (error) {
-        subscriptions._unsubStream?.();
-        subscriptions._unsubUpdate?.();
-        subscriptions._unsubPermission?.();
+        stopEarlyCapture();
+        installedSubscriptions?._unsubStream?.();
+        installedSubscriptions?._unsubUpdate?.();
+        installedSubscriptions?._unsubPermission?.();
         if (get()._restoreGeneration !== restoreGeneration) {
           if (isSessionRestoreSuperseded(error)) throw error;
           throw new SessionRestoreSupersededError();
         }
         set({
           agentStatus: "error",
+          timelineLoading: false,
           _unsubStream: null,
           _unsubUpdate: null,
           _unsubPermission: null,
