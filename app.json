@@ -158,23 +158,6 @@
         {
           "photosPermission": "Clacko uses your photo library to attach images to a conversation."
         }
-      ],
-      "expo-notifications",
-      [
-        "expo-widgets",
-        {
-          "enablePushNotifications": true,
-          "widgets": [
-            {
-              "name": "ClackoStatus",
-              "displayName": "Clacko",
-              "description": "Shows the current Clacko session status.",
-              "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"]
-              }
-            }
-          ]
-        }
       ]
     ],
     "extra": {
