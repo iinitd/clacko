@@ -6,6 +6,9 @@ import { ExpoRoot } from "expo-router";
 // web served over a plain-HTTP LAN address). Must run before any Paseo client
 // code.
 import "./src/polyfills/crypto";
+import { startWidgetSync } from "./src/widgets/widget-sync";
+
+startWidgetSync();
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ctx = require.context("./app");
