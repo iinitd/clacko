@@ -131,7 +131,9 @@ export function SharedHtmlRendererWeb({
 
     void (async () => {
       for (const placeholder of plantUmlPlaceholders) {
-        const html = await renderPlantUmlPlaceholderHtml(placeholder);
+        const html = await renderPlantUmlPlaceholderHtml(placeholder, {
+          dark: appearance === "dark",
+        });
         if (runId !== plantUmlRunRef.current || !readyRef.current) return;
         postCommand(iframeRef.current, "replacePlantUml", {
           id: placeholder.id,
@@ -139,7 +141,7 @@ export function SharedHtmlRendererWeb({
         });
       }
     })();
-  }, [plantUmlPlaceholders]);
+  }, [appearance, plantUmlPlaceholders]);
 
   const restoreScroll = useCallback(() => {
     const cwd = useFilesStore.getState().cwd;

@@ -892,14 +892,32 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     (!cwd || cachedTranscript.cwd === cwd);
 
   // The session on screen is already being watched: a turn that ends there is
-  // not an unread "Done" item.
+  // not an unread "Done" item. Keep the activity store pointed at it so a
+  // completion update arriving later still skips the unread mark.
   useEffect(() => {
-    if (agentId && activeConnectionId) {
-      useAgentActivityStore.getState().markSeen(activeConnectionId, [agentId]);
+    const activity = useAgentActivityStore.getState();
+    if (!activeConnectionId || !agentId) {
+      activity.setViewedSession(null, null);
+      return;
     }
-  }, [agentId, activeConnectionId, agentStatus]);
+    activity.setViewedSession(activeConnectionId, agentId);
+    return () => {
+      const current = useAgentActivityStore.getState();
+      if (current.viewedKey === agentActivityKey(activeConnectionId, agentId)) {
+        current.setViewedSession(null, null);
+      }
+    };
+  }, [agentId, activeConnectionId]);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  // Opening the list should show the current backend state, not whatever was
+  // last cached between slow background polls.
+  useEffect(() => {
+    if (!switcherOpen) return;
+    void useBackendCatalogStore
+      .getState()
+      .refresh(activeConnectionId ?? undefined, { workspaces: false });
+  }, [switcherOpen, activeConnectionId]);
   // The header title opens this session's own details, mirroring the document
   // page where the title opens the outline.
   const [infoOpen, setInfoOpen] = useState(false);
@@ -1106,18 +1124,29 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     activeConnectionId != null &&
     (connectingConnectionIds.includes(activeConnectionId) ||
       (opening && openingConnectionId === activeConnectionId));
+  const sessionsError = activeSource?.sessionsError ?? null;
+  // The transport can stay connected while the session list request fails.
+  // That is a listing error, not a connection state, so it gets its own
+  // error presentation instead of a green "Connected" beside a retry.
+  const sessionsFailed =
+    Boolean(activeConnectionId) &&
+    !foregroundBusy &&
+    connectionState.status === "connected" &&
+    Boolean(sessionsError);
   const connectionBannerStatus: ConnectionBannerStatus =
     !activeConnectionId
       ? "offline"
       : foregroundBusy && !connectionErrored
         ? "connecting"
-        : connectionState.status === "connected"
-          ? "connected"
-          : !activeLive
-            ? "offline"
-            : connectionErrored
-              ? "error"
-              : "connecting";
+        : sessionsFailed
+          ? "error"
+          : connectionState.status === "connected"
+            ? "connected"
+            : !activeLive
+              ? "offline"
+              : connectionErrored
+                ? "error"
+                : "connecting";
   const rawConnectionLabel =
     activeSource?.label ?? activeLive?.label ?? activeSaved?.label ?? "";
   const [rawConnectionName, ...rawConnectionRest] = rawConnectionLabel.split(" · ");
@@ -1131,9 +1160,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     (connectionEndpointHost && connectionEndpointHost !== "harness"
       ? connectionEndpointHost
       : null);
-  const connectionBannerMessage =
-    activeSource?.sessionsError ??
-    (connectionState.status === "disconnected" ? connectionState.reason ?? null : null);
+  const connectionBannerMessage = sessionsFailed
+    ? sessionsError
+    : connectionState.status === "disconnected"
+      ? connectionState.reason ?? null
+      : null;
   const showConnectionBanner =
     Boolean(activeConnectionId) &&
     (connectionBannerStatus !== "connected" || Boolean(connectionBannerMessage));
@@ -1165,7 +1196,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   // turn the reader has not opened leaves the same green dot on the icon.
   const hasUnreadSession = sessionSources.some((section) =>
     section.data.some(({ connectionId, agent }) => {
-      if (agent.id === agentId) return false;
+      if (connectionId === activeConnectionId && agent.id === agentId) return false;
       const key = agentActivityKey(connectionId, agent.id);
       return !runningSessions[key] && Boolean(completedSessions[key]);
     }));
@@ -1467,19 +1498,16 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 label={connectionBannerLabel}
                 detail={connectionBannerDetail}
                 status={connectionBannerStatus}
+                stateLabel={sessionsFailed ? t("chat.sessionsLoadFailed") : undefined}
                 message={connectionBannerMessage}
                 actionLabel={
-                  connectionBannerStatus === "offline" || connectionBannerStatus === "error"
-                    ? t("workspace.reconnect")
-                    : connectionBannerStatus === "connected" && connectionBannerMessage
-                      ? t("common.retry")
+                  sessionsFailed
+                    ? t("common.retry")
+                    : connectionBannerStatus === "offline" || connectionBannerStatus === "error"
+                      ? t("workspace.reconnect")
                       : null
                 }
-                onAction={
-                  connectionBannerStatus === "connected"
-                    ? retryActiveSessions
-                    : reconnectActiveConnection
-                }
+                onAction={sessionsFailed ? retryActiveSessions : reconnectActiveConnection}
               />
             </View>
           ) : null}
@@ -1519,7 +1547,12 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                   const active = connectionId === activeConnectionId && agent.id === agentId;
                   const title = agent.title?.trim() || t("chat.newSessionTitle");
                   const activityKey = agentActivityKey(connectionId, agent.id);
-                  const running = agent.status === "running" || Boolean(runningSessions[activityKey]);
+                  // The open session's own store is authoritative: a slow or
+                  // stale catalog snapshot must not leave it spinning after a
+                  // turn has already settled.
+                  const running = active
+                    ? isStreaming
+                    : agent.status === "running" || Boolean(runningSessions[activityKey]);
                   // A finished turn the reader has not opened yet. The active
                   // session clears its mark on view, so it never shows one.
                   const unread = !running && !active && Boolean(completedSessions[activityKey]);

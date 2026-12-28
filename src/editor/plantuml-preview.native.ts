@@ -4,23 +4,38 @@ import {
   extractPlantUmlPlaceholders,
   type PlantUmlPlaceholder,
 } from "./plantuml-placeholder";
+import { renderPlantUmlWithHost } from "./plantuml-native-render";
 
 export type { PlantUmlPlaceholder };
 export { extractPlantUmlPlaceholders };
 
-// PlantUML rendering depends on @plantuml/core, whose Graphviz runtime needs
-// WebAssembly. Hermes does not provide a WebAssembly implementation, so the
-// renderer cannot run on iOS or Android. Importing it here also breaks Metro
-// resolution because the Viz.js bundle requires the Node "url" module.
-const UNSUPPORTED_MESSAGE =
-  "PlantUML preview requires WebAssembly. Open this document in the web app to see the diagram.";
+function normalizeSvg(svg: string): string {
+  return svg
+    .replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, "")
+    .replace(/^\s*<!DOCTYPE[\s\S]*?>\s*/i, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .trim();
+}
 
-export async function renderPlantUmlToSvg(): Promise<string> {
-  throw new Error(UNSUPPORTED_MESSAGE);
+export async function renderPlantUmlToSvg(
+  source: string,
+  options: { dark?: boolean } = {},
+): Promise<string> {
+  if (/^\s*!include(?:once|many)?\b/im.test(source)) {
+    throw new Error("PlantUML preview does not support !include in Markdown preview.");
+  }
+  return normalizeSvg(await renderPlantUmlWithHost(source, options));
 }
 
 export async function renderPlantUmlPlaceholderHtml(
   placeholder: PlantUmlPlaceholder,
+  options: { dark?: boolean } = {},
 ): Promise<string> {
-  return `<div class="clacko-plantuml clacko-plantuml-error" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${escapeHtml(UNSUPPORTED_MESSAGE)}</div>`;
+  try {
+    const svg = await renderPlantUmlToSvg(placeholder.source, options);
+    return `<div class="clacko-plantuml clacko-plantuml-rendered" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${svg}</div>`;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return `<div class="clacko-plantuml clacko-plantuml-error" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${escapeHtml(message)}</div>`;
+  }
 }

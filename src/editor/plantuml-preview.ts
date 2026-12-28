@@ -35,7 +35,10 @@ async function ensurePlantUmlRuntime(): Promise<void> {
   return plantUmlRuntimePromise;
 }
 
-export async function renderPlantUmlToSvg(source: string): Promise<string> {
+export async function renderPlantUmlToSvg(
+  source: string,
+  options: { dark?: boolean } = {},
+): Promise<string> {
   if (/^\s*!include(?:once|many)?\b/im.test(source)) {
     throw new Error("PlantUML preview does not support !include in Markdown preview.");
   }
@@ -56,16 +59,17 @@ export async function renderPlantUmlToSvg(source: string): Promise<string> {
         settled = true;
         reject(error instanceof Error ? error : new Error(String(error)));
       },
-      { dark: false },
+      { dark: options.dark === true },
     );
   });
 }
 
 export async function renderPlantUmlPlaceholderHtml(
   placeholder: PlantUmlPlaceholder,
+  options: { dark?: boolean } = {},
 ): Promise<string> {
   try {
-    const svg = await renderPlantUmlToSvg(placeholder.source);
+    const svg = await renderPlantUmlToSvg(placeholder.source, options);
     return `<div class="clacko-plantuml clacko-plantuml-rendered" data-clacko-plantuml-id="${escapeAttr(placeholder.id)}">${svg}</div>`;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

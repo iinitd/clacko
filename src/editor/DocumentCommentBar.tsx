@@ -77,9 +77,10 @@ export const DocumentCommentBar = memo(function DocumentCommentBar({
     ? basePlaceholder
     : t("chat.notConfigured", { name: composerName });
   const backendKind = useConnectionStore((state) => state.client?.kind);
-  // Both backends accept images now: OpenCode natively, the local harness as
-  // model content parts. A run in flight queues the comment like a chat message.
-  const canAttach = (backendKind === "opencode" || backendKind === "local");
+  // All three backends accept images now: OpenCode natively, the local harness
+  // as model content parts, and Paseo as base64 images on the message request.
+  // A run in flight queues the comment like a chat message.
+  const canAttach = (backendKind === "opencode" || backendKind === "local" || backendKind === "paseo");
   const hasSelection = !!selectionText && selectionText.trim().length > 0;
   const hasImageRef = !!imageRef;
   // Either kind of reference (text, asset, or an attached image) lets an empty

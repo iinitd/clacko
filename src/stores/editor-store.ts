@@ -268,7 +268,16 @@ export const useEditorStore = create<EditorStore>()(
 
     showEmptyDocument: () =>
       set((state) => ({
+        // The cached-document restore can seed a title/path before the live
+        // workspace load decides there is nothing to reopen. Clear the whole
+        // document identity so the empty fallback never keeps a stale title
+        // (e.g. AGENTS.MD) above a blank page.
         content: "",
+        documentPath: null,
+        documentTitle: null,
+        sourceText: null,
+        sourceDraft: null,
+        documentView: "preview",
         externalContentVersion: state.externalContentVersion + 1,
       })),
 

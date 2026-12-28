@@ -49,7 +49,7 @@ import {
   useLocalApiReady,
 } from "../../src/stores/connection-store";
 import { useSessionStore } from "../../src/stores/session-store";
-import { useAgentActivityStore } from "../../src/stores/agent-activity-store";
+import { agentActivityKey, useAgentActivityStore } from "../../src/stores/agent-activity-store";
 import { useWriterOpeningStore } from "../../src/stores/writer-opening-store";
 import { restoreCachedDocument } from "../../src/stores/document-cache-store";
 import { sweepDocumentInbox } from "../../src/storage/sweep-document-inbox";
@@ -366,6 +366,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const completedSessions = useAgentActivityStore((s) => s.completedAt);
   const runningSessions = useAgentActivityStore((s) => s.running);
   const activeConnectionId = useConnectionStore((s) => s.activeConnectionId);
+  const activeAgentId = useSessionStore((s) => s.agentId);
   const sessionCwd = useSessionStore((s) => s.cwd);
   const workspaceEmojis = usePreferencesStore((s) => s.workspaceEmojis);
   const activeWorkspaceIcon = activeConnectionId && sessionCwd
@@ -375,8 +376,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const dotRing = useTheme().palette.statusDotRing;
   // A session that started running again is showing its breathing icon; its
   // older completion mark must not also leave the header dot on.
+  const activeSessionKey = activeConnectionId && activeAgentId
+    ? agentActivityKey(activeConnectionId, activeAgentId)
+    : null;
   const hasCompletedSession = Object.keys(completedSessions).some(
-    (key) => !runningSessions[key],
+    (key) => key !== activeSessionKey && !runningSessions[key],
   );
 
   // One left sheet holds the workspace list; files live in their own full-page

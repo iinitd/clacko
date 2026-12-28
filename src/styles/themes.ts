@@ -46,6 +46,7 @@ export interface ThemeColors {
   selectionFill: string;
   success: string;
   successSoft: string;
+  successSoftTranslucent: string;
   successBorder: string;
   successText: string;
   successControl: string;
@@ -139,6 +140,7 @@ const lightColors: ThemeColors = {
   selectionFill: "rgba(250,204,21,0.18)",
   success: "#22c55e",
   successSoft: "#ecfdf5",
+  successSoftTranslucent: "rgba(236,253,245,0.92)",
   successBorder: "#86efac",
   successText: "#065f46",
   successControl: "rgba(255,255,255,0.72)",
@@ -206,6 +208,7 @@ const darkColors: ThemeColors = {
   selectionFill: "rgba(250,204,21,0.10)",
   success: "#4ade80",
   successSoft: "#052e16",
+  successSoftTranslucent: "rgba(5,46,22,0.92)",
   successBorder: "#166534",
   successText: "#86efac",
   successControl: "rgba(134,239,172,0.14)",

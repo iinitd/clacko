@@ -34,6 +34,7 @@ import {
   extractPlantUmlPlaceholders,
   renderPlantUmlPlaceholderHtml,
 } from "./plantuml-preview";
+import { PlantUmlRenderHost } from "./PlantUmlRenderHost.native";
 import type { DocumentAssetPatch } from "./resolve-doc-images";
 import type { BackendAttachment } from "../backend";
 import { getPlugin } from "../plugins/registry";
@@ -149,7 +150,10 @@ export function SharedHtmlRendererNative({
 
     void (async () => {
       for (const placeholder of plantUmlPlaceholders) {
-        const html = await renderPlantUmlPlaceholderHtml(placeholder);
+        if (runId !== plantUmlRunRef.current) return;
+        const html = await renderPlantUmlPlaceholderHtml(placeholder, {
+          dark: appearance === "dark",
+        });
         if (runId !== plantUmlRunRef.current || !readyRef.current) return;
         injectCommand(webviewRef.current, "replacePlantUml", {
           id: placeholder.id,
@@ -157,7 +161,7 @@ export function SharedHtmlRendererNative({
         });
       }
     })();
-  }, [plantUmlPlaceholders]);
+  }, [appearance, plantUmlPlaceholders]);
 
   const restoreScroll = useCallback(() => {
     const cwd = useFilesStore.getState().cwd;
@@ -518,6 +522,7 @@ export function SharedHtmlRendererNative({
   return (
     <View style={styles.container}>
       <WorkingCopyPickerSlot />
+      {plantUmlPlaceholders.length > 0 ? <PlantUmlRenderHost /> : null}
 
       {tocOpen ? (
         <Pressable

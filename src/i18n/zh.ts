@@ -280,6 +280,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.noSessions": "这个工作区还没有会话",
   "chat.selectWorkspace": "选择一个工作区以查看它的会话。",
   "chat.loadingSessions": "正在加载会话…",
+  "chat.sessionsLoadFailed": "加载失败",
   "chat.reconnecting": "正在重连…",
   "chat.writing": "正在写作…",
   "chat.hideProcess": "隐藏过程",

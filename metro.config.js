@@ -9,6 +9,9 @@ const config = getDefaultConfig(projectRoot);
 config.resolver.assetExts.push("epubjs");
 // pdf.js and its worker ship as assets so PDFs render inside a WebView.
 config.resolver.assetExts.push("pdfjs");
+// @plantuml/core and Viz.js ship as assets; Hermes has no WebAssembly, so the
+// hidden WebView host loads them from disk and renders PlantUML there.
+config.resolver.assetExts.push("plantuml");
 
 // Custom resolver to handle @getpaseo/* subpath exports that Metro can't resolve.
 // The published packages use "exports" maps with subpath patterns like

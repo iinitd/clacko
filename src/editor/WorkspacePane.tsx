@@ -186,6 +186,7 @@ export function WorkspacePane({
   const openingConnectionId = useWriterOpeningStore((state) => state.target?.connectionId ?? null);
   const openingError = useWriterOpeningStore((state) => state.error);
   const agentId = useSessionStore((state) => state.agentId);
+  const activeStreaming = useSessionStore((state) => state.isStreaming);
   const { entries, loading } = useBackendCatalog({ enabled: Boolean(agentId || openingError) });
   const connections = useConnectionStore((state) => state.connections);
   const savedConnections = useConnectionStore((state) => state.savedConnections);
@@ -414,10 +415,13 @@ export function WorkspacePane({
     const recent = getBackendPreferences(contextKey ?? null).recentWorkspaces.find((entry) => normalizeWorkspaceCwd(entry.cwd) === ws.cwd);
     const pinned = Boolean(recent?.pinnedAt);
     const emoji = preferences.workspaceEmojis[workspaceEmojiKey(source.connectionId, ws.cwd)];
-    const workspaceRunning = ws.sessions.some(({ agent }) =>
-      agent.status === "running" ||
-      Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]));
+    const workspaceRunning = ws.sessions.some(({ agent }) => {
+      if (source.connectionId === activeConnectionId && agent.id === agentId) return activeStreaming;
+      return agent.status === "running" ||
+        Boolean(runningSessions[agentActivityKey(source.connectionId, agent.id)]);
+    });
     const workspaceCompleted = ws.sessions.some(({ agent }) =>
+      !(source.connectionId === activeConnectionId && agent.id === agentId) &&
       Boolean(completedSessions[agentActivityKey(source.connectionId, agent.id)]));
     const iconView = (favorite: boolean) => (
       <View style={styles.rowIcon}>

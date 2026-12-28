@@ -278,6 +278,7 @@ export const en = {
   "chat.noSessions": "No sessions in this workspace",
   "chat.selectWorkspace": "Select a workspace to see its sessions.",
   "chat.loadingSessions": "Loading sessions…",
+  "chat.sessionsLoadFailed": "Load failed",
   "chat.reconnecting": "Reconnecting…",
   "chat.writing": "Writing…",
   "chat.hideProcess": "Hide process",

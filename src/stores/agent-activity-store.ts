@@ -15,6 +15,9 @@ interface AgentActivityStore {
   running: Record<string, true>;
   completedAt: Record<string, number>;
   lastStatus: Record<string, string>;
+  // The session currently on screen. A turn that ends there is already seen,
+  // so it must not produce an unread dot anywhere in the app.
+  viewedKey: string | null;
   noteSessions: (
     connectionId: string,
     sessions: BackendAgentEntry[],
@@ -23,12 +26,14 @@ interface AgentActivityStore {
     fullSnapshot?: boolean,
   ) => void;
   markSeen: (connectionId: string, agentIds: string[]) => void;
+  setViewedSession: (connectionId: string | null, agentId: string | null) => void;
 }
 
 export const useAgentActivityStore = create<AgentActivityStore>()((set) => ({
   running: {},
   completedAt: {},
   lastStatus: {},
+  viewedKey: null,
 
   noteSessions: (connectionId, sessions, fullSnapshot = false) =>
     set((state) => {
@@ -79,7 +84,12 @@ export const useAgentActivityStore = create<AgentActivityStore>()((set) => ({
           // light up as "Done" just because the app started.
           if (wasRunning) {
             editable();
-            completedAt[key] = Date.now();
+            if (key === state.viewedKey) {
+              // The turn finished while the reader had this session open.
+              delete completedAt[key];
+            } else {
+              completedAt[key] = Date.now();
+            }
           }
         }
       }
@@ -107,5 +117,18 @@ export const useAgentActivityStore = create<AgentActivityStore>()((set) => ({
         delete completedAt[key];
       }
       return completedAt ? { completedAt } : {};
+    }),
+
+  setViewedSession: (connectionId, agentId) =>
+    set((state) => {
+      const viewedKey =
+        connectionId && agentId ? agentActivityKey(connectionId, agentId) : null;
+      let completedAt = state.completedAt;
+      if (viewedKey && viewedKey in completedAt) {
+        completedAt = { ...completedAt };
+        delete completedAt[viewedKey];
+      }
+      if (viewedKey === state.viewedKey && completedAt === state.completedAt) return {};
+      return { viewedKey, ...(completedAt !== state.completedAt ? { completedAt } : {}) };
     }),
 }));

@@ -20,6 +20,7 @@ export function ConnectionBanner({
   label,
   detail,
   status,
+  stateLabel: stateLabelOverride,
   message,
   actionLabel,
   onAction,
@@ -30,6 +31,8 @@ export function ConnectionBanner({
   /** The endpoint or provider shown beside the name. */
   detail?: string | null;
   status: ConnectionBannerStatus;
+  /** Replaces the state text derived from `status` (for errors outside the connection itself). */
+  stateLabel?: string | null;
   /** A failure reason, shown on a second line inside the banner. */
   message?: string | null;
   actionLabel?: string | null;
@@ -55,13 +58,14 @@ export function ConnectionBanner({
           dot: status === "connected" ? theme.colors.success : theme.colors.textMuted,
         };
   const stateLabel =
-    status === "connecting"
+    stateLabelOverride ??
+    (status === "connecting"
       ? t("workspace.connecting")
       : status === "offline"
         ? t("workspace.offline")
         : status === "error"
           ? t("workspace.error")
-          : t("workspace.connected");
+          : t("workspace.connected"));
 
   const action = actionLabel && onAction ? (
     <PressableRow

@@ -78,6 +78,12 @@ export function modelRefString(model: unknown): string | null {
 /** Session and provider metadata for the OpenCode v2 API. */
 export class OpenCodeSessions {
   private readonly agents = new Map<string, BackendAgent>();
+  // Live events are newer than any snapshot request already in flight. Track
+  // revisions so a late response cannot replace a live status with a stale one.
+  private statusRevision = 0;
+  private snapshotSequence = 0;
+  private readonly liveStatusRevision = new Map<string, number>();
+  private readonly appliedSnapshot = new Map<string, number>();
 
   constructor(private readonly transport: OpenCodeTransport) {}
 
@@ -85,21 +91,46 @@ export class OpenCodeSessions {
     return this.agents.get(id) ?? null;
   }
 
+  private beginSnapshot(): { token: number; statusRevision: number } {
+    this.snapshotSequence += 1;
+    return { token: this.snapshotSequence, statusRevision: this.statusRevision };
+  }
+
   updateStatus(id: string, status: BackendAgentStatus): BackendAgent | null {
     const agent = this.agents.get(id);
-    if (!agent || agent.status === status) return agent ?? null;
+    if (!agent) return null;
+    this.statusRevision += 1;
+    this.liveStatusRevision.set(id, this.statusRevision);
+    if (agent.status === status) return agent;
     const next = { ...agent, status };
     this.agents.set(id, next);
     return next;
   }
 
-  upsertAgent(raw: unknown, active = false): BackendAgent | null {
+  upsertAgent(
+    raw: unknown,
+    active = false,
+    snapshot?: { token: number; statusRevision: number },
+  ): BackendAgent | null {
     const info = asRecord(raw);
     const id = asString(info.id);
     if (!id) return null;
     const timestamps = sessionTimestamp(info);
     const previous = this.agents.get(id);
     const archived = asNumber(asRecord(info.time).archived);
+    const liveRevision = this.liveStatusRevision.get(id) ?? 0;
+    const appliedToken = this.appliedSnapshot.get(id) ?? 0;
+    // A snapshot that started before a live status change, or is older than a
+    // snapshot already applied, must not put its status back into the map.
+    const staleSnapshot = snapshot !== undefined && (
+      liveRevision > snapshot.statusRevision || appliedToken > snapshot.token
+    );
+    if (snapshot && snapshot.token > appliedToken) {
+      this.appliedSnapshot.set(id, snapshot.token);
+    }
+    const status = previous && staleSnapshot
+      ? previous.status
+      : this.statusFromSession(info, active);
     const next: BackendAgent = {
       id,
       provider: agentProvider(asString(info.agent)),
@@ -107,7 +138,7 @@ export class OpenCodeSessions {
       cwd: asString(asRecord(info.location).directory) ?? previous?.cwd ?? "",
       workspaceId: asString(info.projectID) ?? previous?.workspaceId,
       model: modelRefString(info.model) ?? previous?.model ?? null,
-      status: this.statusFromSession(info, active),
+      status,
       title: asString(info.title) ?? previous?.title ?? null,
       createdAt: timestamps.created,
       updatedAt: timestamps.updated,
@@ -181,13 +212,18 @@ export class OpenCodeSessions {
       options?.filter?.includeArchived ? null : "archived=false",
       options?.page?.cursor ? `cursor=${encodeURIComponent(options.page.cursor)}` : null,
     ]);
+    const snapshot = this.beginSnapshot();
     const [response, active] = await Promise.all([
       this.transport.requestJson<Record<string, unknown>>(`/api/session${params}`),
       this.activeSessions(),
     ]);
     const rows = Array.isArray(response.data) ? response.data : [];
     const entries = rows.flatMap((row) => {
-      const agent = this.upsertAgent(row, active.has(asString(asRecord(row).id) ?? ""));
+      const agent = this.upsertAgent(
+        row,
+        active.has(asString(asRecord(row).id) ?? ""),
+        snapshot,
+      );
       return agent ? [{ agent }] : [];
     });
     const cursor = asRecord(response.cursor);
@@ -207,6 +243,7 @@ export class OpenCodeSessions {
 
   async fetchAgent(id: string): Promise<{ agent: BackendAgent } | null> {
     if (!id) return null;
+    const snapshot = this.beginSnapshot();
     let response: Record<string, unknown>;
     try {
       response = await this.transport.requestJson<Record<string, unknown>>(`/api/session/${encodeURIComponent(id)}`);
@@ -216,7 +253,7 @@ export class OpenCodeSessions {
     }
     const info = asRecord(response.data);
     const active = await this.activeSessions();
-    const agent = this.upsertAgent(info, active.has(id));
+    const agent = this.upsertAgent(info, active.has(id), snapshot);
     if (!agent) throw new OpenCodeRequestError("PROTOCOL_ERROR", "OpenCode returned a session without an id.");
     return { agent };
   }
@@ -236,10 +273,11 @@ export class OpenCodeSessions {
    */
   async refreshUsage(id: string): Promise<BackendAgent | null> {
     try {
+      const snapshot = this.beginSnapshot();
       const response = await this.transport.requestJson<Record<string, unknown>>(
         `/api/session/${encodeURIComponent(id)}`,
       );
-      return this.upsertAgent(asRecord(response.data));
+      return this.upsertAgent(asRecord(response.data), false, snapshot);
     } catch {
       return null;
     }

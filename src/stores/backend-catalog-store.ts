@@ -7,7 +7,7 @@ import {
   type BackendConnection,
   type ConnectionListStatus,
 } from "./connection-store";
-import { useAgentActivityStore } from "./agent-activity-store";
+import { agentActivityKey, useAgentActivityStore } from "./agent-activity-store";
 import { useTokenLedgerStore } from "./token-ledger-store";
 import { startVisibilityAwarePoller } from "../utils/visibility-poller";
 
@@ -34,6 +34,27 @@ interface BackendCatalogStore {
 }
 const clients = new Map<string, WriterBackend>();
 const inFlight = new Map<string, { client: WriterBackend; promise: Promise<void> }>();
+
+// Live agent updates are newer than any catalog snapshot that was already in
+// flight. Remember the most recent update per session so a late response cannot
+// put back its stale status (e.g. a spinner on a finished session).
+let liveUpdateSequence = 0;
+const liveSessionUpdates = new Map<string, { sequence: number; agent: BackendAgentEntry["agent"] }>();
+
+function mergeWithLiveUpdates(
+  connectionId: string,
+  sessions: BackendAgentEntry[],
+  sinceSequence: number,
+): BackendAgentEntry[] {
+  let changed = false;
+  const merged = sessions.map((entry) => {
+    const live = liveSessionUpdates.get(agentActivityKey(connectionId, entry.agent.id));
+    if (!live || live.sequence <= sinceSequence) return entry;
+    changed = true;
+    return { agent: live.agent };
+  });
+  return changed ? merged : sessions;
+}
 
 // The catalog is the workspace list. Persisting it lets the list render the
 // workspaces and sessions from the previous launch while connections are still
@@ -294,6 +315,7 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
         set((state) => ({ entries: state.entries.map((entry) =>
           entry.connectionId === connection.id ? { ...entry, ...patch } : entry) }));
       };
+      const liveSequenceAtStart = liveUpdateSequence;
       const request = (async () => {
         const tasks: Promise<void>[] = [];
         if (loadWorkspaces) tasks.push((async () => {
@@ -318,13 +340,15 @@ export const useBackendCatalogStore = create<BackendCatalogStore>()((set, get) =
               if (cursor) seenCursors.add(cursor);
             } while (cursor);
             observeSessionUsage(connection.id, sessions);
+            // Keep changes that arrived live while this snapshot was in flight.
+            const latest = mergeWithLiveUpdates(connection.id, sessions, liveSequenceAtStart);
             // The poll usually re-reads an unchanged list. Replacing the array
             // would re-render every session list for nothing, so compare first.
             const unchanged = Boolean(currentEntry?.sessionsLoaded) &&
-              sameSessions(currentEntry?.sessions ?? [], sessions);
+              sameSessions(currentEntry?.sessions ?? [], latest);
             if (!unchanged) {
-              useAgentActivityStore.getState().noteSessions(connection.id, sessions, true);
-              update({ sessions, sessionsLoaded: true, sessionsError: null });
+              useAgentActivityStore.getState().noteSessions(connection.id, latest, true);
+              update({ sessions: latest, sessionsLoaded: true, sessionsError: null });
             } else if (currentEntry?.sessionsError) {
               update({ sessionsError: null });
             }
@@ -362,6 +386,11 @@ export function useBackendCatalog({ enabled = true }: { enabled?: boolean } = {}
       stopUpdates = currentConnections.map((connection) => connection.client.onAgentUpdate((message) => {
         if (stopped || !useConnectionStore.getState().connections.some((item) => item.client === connection.client)) return;
         useTokenLedgerStore.getState().observeSession(connection.id, message.agentId, message.agent.usage);
+        liveUpdateSequence += 1;
+        liveSessionUpdates.set(agentActivityKey(connection.id, message.agentId), {
+          sequence: liveUpdateSequence,
+          agent: message.agent,
+        });
         useAgentActivityStore.getState().noteSessions(connection.id, [{ agent: message.agent }]);
         useBackendCatalogStore.setState((state) => ({ entries: state.entries.map((entry) => {
           if (entry.connectionId !== connection.id) return entry;

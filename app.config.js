@@ -1,20 +1,32 @@
-// The development build (dev client) gets its own bundle identifier and URL
-// scheme so it can sit on a device next to the TestFlight build instead of
-// replacing it. EAS sets APP_VARIANT from the build profile in eas.json.
-const DEV_VARIANT = "dev";
+// Non-production variants get their own bundle identifier and URL scheme so
+// they can sit on a device next to the TestFlight build instead of replacing
+// it. EAS sets APP_VARIANT from the build profile in eas.json.
+const VARIANTS = {
+  dev: {
+    name: "Clacko Dev",
+    scheme: "puff-dev",
+    bundleIdentifier: "lol.milio.puff.dev",
+  },
+  preview: {
+    name: "Clacko Preview",
+    scheme: "puff-preview",
+    bundleIdentifier: "lol.milio.puff.preview",
+  },
+};
 
 module.exports = ({ config }) => {
-  if (process.env.APP_VARIANT !== DEV_VARIANT) {
+  const variant = VARIANTS[process.env.APP_VARIANT];
+  if (!variant) {
     return config;
   }
 
   return {
     ...config,
-    name: "Clacko Dev",
-    scheme: "puff-dev",
+    name: variant.name,
+    scheme: variant.scheme,
     ios: {
       ...config.ios,
-      bundleIdentifier: "lol.milio.puff.dev",
+      bundleIdentifier: variant.bundleIdentifier,
     },
   };
 };
