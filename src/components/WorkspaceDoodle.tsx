@@ -14,36 +14,6 @@ export const WORKSPACE_DOODLE_IDS = [
 
 export type WorkspaceDoodleId = (typeof WORKSPACE_DOODLE_IDS)[number];
 
-const WORKSPACE_DOODLE_PREFIX = "doodle:";
-const WORKSPACE_DOODLE_SET = new Set<string>(WORKSPACE_DOODLE_IDS);
-
-export function encodeWorkspaceDoodle(id: WorkspaceDoodleId): string {
-  return `${WORKSPACE_DOODLE_PREFIX}${id}`;
-}
-
-export function parseWorkspaceDoodle(value?: string | null): WorkspaceDoodleId | null {
-  if (!value || !value.startsWith(WORKSPACE_DOODLE_PREFIX)) return null;
-  const id = value.slice(WORKSPACE_DOODLE_PREFIX.length);
-  return WORKSPACE_DOODLE_SET.has(id) ? (id as WorkspaceDoodleId) : null;
-}
-
-/** Accept one emoji grapheme; trimming keeps a pasted multi-codepoint emoji intact. */
-export function normalizeWorkspaceEmoji(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const SegmenterCtor = (Intl as unknown as {
-    Segmenter?: new (locales?: string | string[], options?: { granularity: "grapheme" }) => {
-      segment(input: string): Iterable<{ segment: string }>;
-    };
-  }).Segmenter;
-  if (SegmenterCtor) {
-    const first = new SegmenterCtor(undefined, { granularity: "grapheme" })
-      .segment(trimmed)[Symbol.iterator]().next().value;
-    if (first?.segment) return first.segment;
-  }
-  return Array.from(trimmed)[0] ?? trimmed;
-}
-
 export function WorkspaceDoodle({
   name,
   size = 18,

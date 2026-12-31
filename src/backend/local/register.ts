@@ -1,15 +1,12 @@
 import { registerBackendService } from "../services";
-import {
-  createLocalHarnessBackend,
-  type LocalHarnessBackend,
-  type LocalHarnessOptions,
-} from "./index";
+import { createCoreLocalBackend } from "./host";
+import type { LocalHarnessBackend, LocalHarnessOptions } from "./index";
 
 registerBackendService<LocalHarnessOptions>({
   id: "local",
   label: "Built-in",
   kind: "local",
-  create: (options) => createLocalHarnessBackend(options),
+  create: (options) => createCoreLocalBackend(options),
   reconfigure: (client, options) => (client as LocalHarnessBackend).reconfigure(options),
   flush: (client) => (client as LocalHarnessBackend).flush(),
 });

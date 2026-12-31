@@ -18,11 +18,6 @@ export function hiddenWorkspaceKey(connectionId: string, cwd: string): string {
   return `${connectionId}:${normalizeWorkspaceCwd(cwd)}`;
 }
 
-/** Key for a workspace's custom emoji icon, scoped to its connection. */
-export function workspaceEmojiKey(connectionId: string, cwd: string): string {
-  return `${connectionId}:${normalizeWorkspaceCwd(cwd)}`;
-}
-
 // A workspace the user opened before, remembered so the picker can offer
 // one-tap shortcuts back to it. Most-recently-used first.
 export interface RecentWorkspace {
@@ -200,7 +195,7 @@ interface PreferencesStore {
   toggleWorkspaceSource: (connectionId: string) => void;
   activeBackendKey: string | null;
   preferencesByBackend: Record<string, BackendPreferences>;
-  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "local") => void;
+  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "clacko" | "local") => void;
   lastProvider: string | null;
   lastModel: string | null;
   // Thinking controls chosen in the model picker, keyed by model id. The local
@@ -231,8 +226,6 @@ interface PreferencesStore {
   // Workspaces removed from the sidebar list, keyed by hiddenWorkspaceKey(). Local
   // only: the rows disappear here, while the backend and its sessions stay put.
   hiddenWorkspaces: Record<string, boolean>;
-  // Custom emoji icons for workspace rows, keyed by workspaceEmojiKey().
-  workspaceEmojis: Record<string, string>;
   // Previously discovered web-preview root path, keyed by workspace ID (or by
   // normalized cwd when no workspace id is available). "" means "preview lives
   // at cwd root"; "__none__" means "no preview exists" — both are legitimate
@@ -261,7 +254,6 @@ interface PreferencesStore {
   removeRecentSession: (agentId: string) => void;
   hideWorkspace: (connectionId: string, cwd: string) => void;
   showWorkspace: (connectionId: string, cwd: string) => void;
-  setWorkspaceEmoji: (connectionId: string, cwd: string, emoji: string | null) => void;
   webPreviewRootForKey: (key: string) => string | null;
   setWebPreviewRootForKey: (key: string, root: string | null) => void;
   _setHydrated: () => void;
@@ -334,7 +326,6 @@ export const usePreferencesStore = create<PreferencesStore>()(
       recentWorkspaces: [],
       recentSessions: [],
       hiddenWorkspaces: {},
-      workspaceEmojis: {},
       webPreviewRootCache: {},
       hasHydrated: false,
 
@@ -490,15 +481,6 @@ export const usePreferencesStore = create<PreferencesStore>()(
           if (!state.hiddenWorkspaces[key]) return state;
           const { [key]: _shown, ...hiddenWorkspaces } = state.hiddenWorkspaces;
           return { hiddenWorkspaces };
-        }),
-      setWorkspaceEmoji: (connectionId, cwd, emoji) =>
-        set((state) => {
-          const key = workspaceEmojiKey(connectionId, cwd);
-          const value = emoji?.trim() ?? "";
-          const workspaceEmojis = { ...state.workspaceEmojis };
-          if (value) workspaceEmojis[key] = value;
-          else delete workspaceEmojis[key];
-          return { workspaceEmojis };
         }),
       webPreviewRootForKey: (key) => {
         const value = get().webPreviewRootCache[key];

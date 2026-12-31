@@ -6,6 +6,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import Svg, { Circle } from "react-native-svg";
 import { useTheme } from "../styles/use-appearance";
 
 /**
@@ -34,6 +35,7 @@ export function RingSpinner({
   color,
   trackColor,
   strokeWidth,
+  duration = 1400,
   style,
 }: {
   size?: number;
@@ -41,6 +43,8 @@ export function RingSpinner({
   color?: import("react-native").ColorValue;
   trackColor?: import("react-native").ColorValue;
   strokeWidth?: number;
+  /** Milliseconds for one full rotation. */
+  duration?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTheme();
@@ -57,16 +61,20 @@ export function RingSpinner({
     const animation = Animated.loop(
       Animated.timing(spin, {
         toValue: 1,
-        duration: 1400,
+        duration,
         easing: Easing.linear,
         useNativeDriver: Platform.OS !== "web",
       }),
     );
     animation.start();
     return () => animation.stop();
-  }, [spin]);
+  }, [spin, duration]);
 
   const width = strokeWidth ?? Math.max(1.5, size / 9);
+  const radius = Math.max(0, (size - width) / 2);
+  const center = size / 2;
+  const circumference = 2 * Math.PI * radius;
+  const arc = circumference * 0.5;
   return (
     <Animated.View
       accessibilityElementsHidden
@@ -75,11 +83,6 @@ export function RingSpinner({
         {
           width: size,
           height: size,
-          borderRadius: size / 2,
-          borderWidth: width,
-          borderColor: ringTrack,
-          borderTopColor: ringColor,
-          borderRightColor: ringColor,
           transform: [
             {
               rotate: spin.interpolate({
@@ -91,6 +94,27 @@ export function RingSpinner({
         },
         style,
       ]}
-    />
+    >
+      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <Circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke={ringTrack}
+          strokeWidth={width}
+        />
+        <Circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke={ringColor}
+          strokeWidth={width}
+          strokeLinecap="round"
+          strokeDasharray={`${arc} ${circumference - arc}`}
+        />
+      </Svg>
+    </Animated.View>
   );
 }

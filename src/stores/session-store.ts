@@ -44,6 +44,10 @@ interface SessionStore {
   modeId: string | null;
   cwd: string | null;
   workspaceId: string | null;
+  /** Kind of the active conversation on orchestrated hosts (local/personal). */
+  kind: "personal" | "workspace" | null;
+  /** Owner bot id for personal conversations on multi-bot local hosts. */
+  botId: string | null;
   /** Latest usage the active backend reported, merged from snapshots and events. */
   usage: BackendUsage | null;
   tail: StreamItem[];
@@ -59,7 +63,11 @@ interface SessionStore {
   isStreaming: boolean;
   /** A permission or question the agent is waiting on, shown above the composer. */
   pendingPermission: BackendPermissionRequest | null;
-  respondToPermission: (actionId: string | null, answer?: string) => Promise<void>;
+  respondToPermission: (
+    actionId: string | null,
+    answer?: string,
+    answers?: Record<string, string | string[]>,
+  ) => Promise<void>;
   // Messages the user sent while a turn was already running. They are kept out
   // of the transcript and shown as an editable/deletable queue; when the turn
   // ends they're merged into a single message and dispatched together.
@@ -81,6 +89,9 @@ interface SessionStore {
       /** Working mode for the new conversation, when the backend has modes. */
       mode?: string;
       workspaceId?: string;
+      kind?: "personal" | "workspace";
+      /** Personal bot that owns the new conversation. */
+      botId?: string;
       // Internal: a fully-built system prompt (used by switchProvider to inject
       // carried-over context) and whether to preserve the on-screen transcript.
       systemPromptOverride?: string;
@@ -93,6 +104,8 @@ interface SessionStore {
   ) => Promise<void>;
   restoreAgent: (workspaceKey: string) => Promise<boolean>;
   restoreAgentById: (agentId: string, workspaceKey: string) => Promise<boolean>;
+  /** Enter a Bot's shell while its local backend is still connecting. */
+  preparePersonalPending: (botId: string, cwd: string) => void;
   catchUpAgent: () => Promise<void>;
   sendMessage: (text: string, attachments?: BackendAttachment[]) => Promise<void>;
   /**
@@ -270,7 +283,7 @@ function beginSessionOperation(set: SessionSet, get: SessionGet) {
 
 function beginRestoreRequest(set: SessionSet, get: SessionGet): number {
   const restoreRequestGeneration = get()._restoreRequestGeneration + 1;
-  set({ _restoreRequestGeneration: restoreRequestGeneration });
+  set({ _restoreRequestGeneration: restoreRequestGeneration, pendingPermission: null });
   return restoreRequestGeneration;
 }
 
@@ -346,8 +359,9 @@ function installTimelineCapture(
     if (typedEvent.type === "timeline" && isHiddenSystemPrompt(typedEvent.item)) return;
     if (typedEvent.type === "permission_requested") {
       // Questions are not approvals: answering with the first allow action
-      // would pick an option for the reader. Keep them for the card.
-      if (typedEvent.request.kind === "question") {
+      // would pick an option for the reader. Policy confirmations also need
+      // the reader explicitly, so keep both for the card.
+      if (typedEvent.request.kind === "question" || typedEvent.request.source === "policy") {
         capturedEvents.push({
           event: typedEvent,
           seq: message.seq ?? null,
@@ -371,7 +385,7 @@ function installTimelineCapture(
     if (messageAgentId !== agentId) return;
     // The stream copy carries question requests; this listener only handles
     // the approval path. Auto-allowing a question would answer it for the reader.
-    if (request.kind === "question") return;
+    if (request.kind === "question" || request.source === "policy") return;
     void autoAllowPermission(client, agentId, request);
   });
   return () => {
@@ -755,10 +769,24 @@ async function hydrateAgentTimeline(args: {
   // Reapply events newer than the timeline window so a response that was
   // already streaming while history loaded remains lossless.
   let nextUsage = current.usage;
+  // A pending request belongs to the conversation that raised it. The restored
+  // session starts clean and only replay events captured for it may set one.
+  let nextPendingPermission: BackendPermissionRequest | null = null;
   for (const { event } of eventsToReplay) {
     if (event.type === "usage") {
       nextUsage = mergeUsage(nextUsage, event.usage);
       continue;
+    }
+    if (event.type === "permission_requested") {
+      nextPendingPermission = event.request;
+      continue;
+    }
+    if (event.type === "permission_resolved") {
+      nextPendingPermission = null;
+      continue;
+    }
+    if (event.type === "turn_completed" || event.type === "turn_failed" || event.type === "turn_canceled") {
+      nextPendingPermission = null;
     }
     const replayed = applyStreamEvent(restored.tail, restored.head, event);
     restored = { tail: replayed.tail, head: replayed.head };
@@ -833,6 +861,7 @@ async function hydrateAgentTimeline(args: {
     isStreaming: nextIsStreaming,
     queued: reconciledQueue,
     usage: nextUsage,
+    pendingPermission: nextPendingPermission,
     hasOlder: timeline.window.minSeq > 1,
     loadingOlder: false,
     timelineLoading: false,
@@ -865,6 +894,8 @@ export const useSessionStore = create<SessionStore>()(
     modeId: null,
     cwd: null,
     workspaceId: null,
+    kind: null,
+    botId: null,
     usage: null,
     tail: [],
     head: [],
@@ -874,7 +905,7 @@ export const useSessionStore = create<SessionStore>()(
     olderSeq: null,
     isStreaming: false,
     pendingPermission: null,
-    respondToPermission: async (actionId, answer) => {
+    respondToPermission: async (actionId, answer, answers) => {
       const request = get().pendingPermission;
       const agentId = get().agentId;
       const client = useConnectionStore.getState().client;
@@ -884,9 +915,11 @@ export const useSessionStore = create<SessionStore>()(
       try {
         await client.respondToPermission(agentId, request.id, {
           // A typed answer is an allow with text, not a dismissal.
-          behavior: action?.behavior ?? (actionId || answer !== undefined ? "allow" : "deny"),
+          behavior: action?.behavior
+            ?? (actionId || answer !== undefined || answers !== undefined ? "allow" : "deny"),
           ...(actionId ? { selectedActionId: actionId } : {}),
           ...(answer !== undefined ? { answer } : {}),
+          ...(answers !== undefined ? { answers } : {}),
         });
       } catch {
         // The daemon may have resolved it already; the turn continues either way.
@@ -907,6 +940,8 @@ export const useSessionStore = create<SessionStore>()(
         model?: string;
         mode?: string;
         workspaceId?: string;
+        kind?: "personal" | "workspace";
+        botId?: string;
         systemPromptOverride?: string;
         preserveTranscript?: boolean;
         archivePrevious?: boolean;
@@ -988,6 +1023,8 @@ export const useSessionStore = create<SessionStore>()(
           model: options?.model,
           mode: options?.mode,
           workspaceId: options?.workspaceId,
+          ...(options?.kind ? { kind: options.kind } : {}),
+          ...(options?.botId ? { agentId: options.botId } : {}),
           systemPrompt,
         });
         stopEarlyCapture();
@@ -1007,6 +1044,11 @@ export const useSessionStore = create<SessionStore>()(
           modeId: agent.modeId ?? options?.mode ?? null,
           cwd: agent.cwd,
           workspaceId: agent.workspaceId ?? options?.workspaceId ?? null,
+          kind: agent.kind ?? options?.kind ?? "workspace",
+          botId:
+            (agent.kind ?? options?.kind) === "personal"
+              ? agent.agentId ?? options?.botId ?? null
+              : null,
           usage: agent.usage ?? null,
           timelineLoading: false,
           hasOlder: false,
@@ -1035,13 +1077,15 @@ export const useSessionStore = create<SessionStore>()(
             workspaceSessionKey(agent.workspaceId ?? options?.workspaceId ?? null, agent.cwd),
             agent.id,
           );
-        rememberRecentSession({
-          agentId: agent.id,
-          workspaceId: agent.workspaceId ?? options?.workspaceId ?? null,
-          cwd: agent.cwd,
-          provider: agent.provider,
-          model: agent.model,
-        });
+        if ((agent.kind ?? options?.kind ?? "workspace") !== "personal") {
+          rememberRecentSession({
+            agentId: agent.id,
+            workspaceId: agent.workspaceId ?? options?.workspaceId ?? null,
+            cwd: agent.cwd,
+            provider: agent.provider,
+            model: agent.model,
+          });
+        }
 
         // If we replaced a live agent (provider switch), archive the old one so
         // it doesn't linger. Best-effort; failures are non-fatal. "New session"
@@ -1069,6 +1113,40 @@ export const useSessionStore = create<SessionStore>()(
         });
         throw error;
       }
+    },
+
+    preparePersonalPending: (botId, cwd) => {
+      const prevStream = get()._unsubStream;
+      const prevUpdate = get()._unsubUpdate;
+      const prevPermission = get()._unsubPermission;
+      prevStream?.();
+      prevUpdate?.();
+      prevPermission?.();
+      beginSessionOperation(set, get);
+      set({
+        agentId: null,
+        agentStatus: "closed",
+        provider: null,
+        model: null,
+        modeId: null,
+        cwd,
+        workspaceId: null,
+        kind: "personal",
+        botId,
+        usage: null,
+        tail: [],
+        head: [],
+        hasOlder: false,
+        loadingOlder: false,
+        timelineLoading: true,
+        olderSeq: null,
+        isStreaming: false,
+        pendingPermission: null,
+        queued: [],
+        _unsubStream: null,
+        _unsubUpdate: null,
+        _unsubPermission: null,
+      });
     },
 
     restoreAgent: async (workspaceKey: string) => {
@@ -1193,6 +1271,8 @@ export const useSessionStore = create<SessionStore>()(
         modeId: agent.modeId ?? null,
         cwd: agent.cwd,
         workspaceId: agent.workspaceId ?? null,
+        kind: agent.kind ?? "workspace",
+        botId: (agent.kind ?? "workspace") === "personal" ? agent.agentId ?? null : null,
         usage: agent.usage ?? null,
         tail: [],
         head: [],
@@ -1201,6 +1281,8 @@ export const useSessionStore = create<SessionStore>()(
         timelineLoading: true,
         olderSeq: null,
         isStreaming: agent.status === "running",
+        // The previous conversation's prompt/card must not follow the switch.
+        pendingPermission: null,
         queued: persistedQueue,
         _unsubStream: null,
         _unsubUpdate: null,
@@ -1208,15 +1290,17 @@ export const useSessionStore = create<SessionStore>()(
       });
 
       usePreferencesStore.getState().setAgentForWorkspace(workspaceKey, agent.id);
-      rememberRecentSession({
-        agentId: agent.id,
-        workspaceId: agent.workspaceId ?? null,
-        cwd: agent.cwd,
-        title: agent.title,
-        provider: agent.provider,
-        model: agent.model,
-        updatedAt: agent.updatedAt,
-      });
+      if ((agent.kind ?? "workspace") !== "personal") {
+        rememberRecentSession({
+          agentId: agent.id,
+          workspaceId: agent.workspaceId ?? null,
+          cwd: agent.cwd,
+          title: agent.title,
+          provider: agent.provider,
+          model: agent.model,
+          updatedAt: agent.updatedAt,
+        });
+      }
       noteStartupTrace("session restored into store (metadata)", {
         agentId: agent.id,
         cwd: agent.cwd,
@@ -1705,7 +1789,7 @@ export const useSessionStore = create<SessionStore>()(
     // hands it the prior conversation as context. The on-screen transcript is
     // preserved so the switch is invisible to the user.
     switchProvider: async (provider: string, model?: string | null) => {
-      const { cwd, workspaceId, tail, head } = get();
+      const { cwd, workspaceId, tail, head, kind, botId } = get();
       if (!cwd) throw new Error("No working directory for the current session");
 
       const transcript = serializeTranscript([...tail, ...head]);
@@ -1714,6 +1798,8 @@ export const useSessionStore = create<SessionStore>()(
       await get().createAgent(provider, cwd, {
         model: model ?? undefined,
         workspaceId: workspaceId ?? undefined,
+        ...(kind ? { kind } : {}),
+        ...(botId ? { botId } : {}),
         systemPromptOverride,
         preserveTranscript: true,
         archivePrevious: true,
@@ -1742,6 +1828,8 @@ export const useSessionStore = create<SessionStore>()(
         modeId: null,
         cwd: null,
         workspaceId: null,
+        kind: null,
+        botId: null,
         usage: null,
         tail: [],
         head: [],

@@ -10,6 +10,11 @@ export function workspaceSettingsKey(connectionId: string, cwd: string): string 
   return `${connectionId}:${normalizeWorkspaceCwd(cwd)}`;
 }
 
+/** Per-bot chat settings, keyed by connection and bot identity. */
+export function botSettingsKey(connectionId: string, botId: string): string {
+  return `${connectionId}:${botId}`;
+}
+
 export interface WorkspaceSettings {
   /** Hide thinking and tool rows in this workspace; only "typing" shows. */
   quietProcess?: boolean;
@@ -17,13 +22,17 @@ export interface WorkspaceSettings {
 
 interface WorkspaceStore {
   workspaces: Record<string, WorkspaceSettings>;
+  /** Bot chats default to hiding process; this stores explicit per-bot overrides. */
+  bots: Record<string, WorkspaceSettings>;
   setQuietProcess: (connectionId: string, cwd: string, quiet: boolean) => void;
+  setBotQuietProcess: (connectionId: string, botId: string, quiet: boolean) => void;
 }
 
 export const useWorkspaceStore = create<WorkspaceStore>()(
   persist(
     (set) => ({
       workspaces: {},
+      bots: {},
       setQuietProcess: (connectionId, cwd, quiet) =>
         set((state) => {
           const key = workspaceSettingsKey(connectionId, cwd);
@@ -31,6 +40,17 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
           return {
             workspaces: {
               ...state.workspaces,
+              [key]: { ...current, quietProcess: quiet },
+            },
+          };
+        }),
+      setBotQuietProcess: (connectionId, botId, quiet) =>
+        set((state) => {
+          const key = botSettingsKey(connectionId, botId);
+          const current = state.bots[key] ?? {};
+          return {
+            bots: {
+              ...state.bots,
               [key]: { ...current, quietProcess: quiet },
             },
           };
@@ -51,6 +71,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
 export function useQuietProcess(
   connectionId: string | null | undefined,
   cwd: string | null | undefined,
+  options?: { kind?: "personal" | "workspace" | null; botId?: string | null },
 ): boolean {
   const globalQuiet = usePreferencesStore((state) => state.globalQuietProcess);
   const override = useWorkspaceStore((state) =>
@@ -58,5 +79,11 @@ export function useQuietProcess(
       ? state.workspaces[workspaceSettingsKey(connectionId, cwd)]?.quietProcess
       : undefined,
   );
+  const botOverride = useWorkspaceStore((state) =>
+    connectionId && options?.botId
+      ? state.bots[botSettingsKey(connectionId, options.botId)]?.quietProcess
+      : undefined,
+  );
+  if (options?.kind === "personal") return botOverride ?? true;
   return override ?? globalQuiet;
 }

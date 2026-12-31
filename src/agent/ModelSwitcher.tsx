@@ -101,6 +101,7 @@ export function ProviderModelPickerModal({
       getModels: state.getModels,
     })),
   );
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const [draftProvider, setDraftProvider] = useState(initialProvider ?? "");
   const [draftModel, setDraftModel] = useState<string | null>(initialModel);
   const [draftReasoning, setDraftReasoning] = useState<{ enabled: boolean; effort?: string } | null>(null);
@@ -127,11 +128,13 @@ export function ProviderModelPickerModal({
     if (!visible) return;
     setDraftProvider(initialProvider ?? "");
     setDraftModel(initialModel);
+    setDraftReasoning(null);
+    setDraftMode(null);
     setCollapsed({});
-    // A local workspace's keys live in settings: reload them on every open so
-    // the list reflects the keys as they are now.
+    // Reload on every open and whenever the active connection changes: a
+    // model list from another backend must never be reused.
     void loadProviders({ cwd: cwd ?? undefined, force: allowProviderChange });
-  }, [allowProviderChange, cwd, initialModel, initialProvider, loadProviders, visible]);
+  }, [activeConnectionId, allowProviderChange, cwd, initialModel, initialProvider, loadProviders, visible]);
 
   // Seed the mode from the conversation, then the backend default.
   useEffect(() => {
@@ -232,6 +235,7 @@ export function ProviderModelPickerModal({
     !providersError &&
     !busy &&
     (!allowProviderChange || Boolean(draftEntry?.available));
+  const showLoading = loading && allEntries.length === 0;
 
   return (
     <HalfSheet
@@ -269,7 +273,12 @@ export function ProviderModelPickerModal({
             </>
           ) : null}
 
-          {allowProviderChange && displayedEntries.length > 1 && displayedEntries.some((entry) => entry.models.length > 0) ? (
+          {showLoading ? (
+            <View style={styles.modelState}>
+              <RingSpinner size={16} tone="muted" />
+              <Text style={styles.modelStateText}>{t("common.loading")}</Text>
+            </View>
+          ) : allowProviderChange && displayedEntries.length > 1 && displayedEntries.some((entry) => entry.models.length > 0) ? (
             // Several keys are enabled: show every provider's models at once,
             // grouped by key, instead of hiding all but the current one behind
             // a chip row.
@@ -309,11 +318,15 @@ export function ProviderModelPickerModal({
                   </View>
                 ))}
             </ScrollView>
-          ) : (
+          ) : draftModels.length > 0 ? (
             <ScrollView style={styles.modelScroll} keyboardShouldPersistTaps="handled">
               {draftModels.map((candidate) => renderModelRow(draftProvider, candidate))}
             </ScrollView>
-          )}
+          ) : !loading && !providersError && !error ? (
+            <View style={styles.modelState}>
+              <Text style={styles.modelStateText}>{t("model.empty")}</Text>
+            </View>
+          ) : null}
 
           {reasoningMeta?.supported ? (
             efforts.length > 0 ? (
@@ -453,7 +466,11 @@ export function ComposerModelBar() {
   const label = modelName(currentModel?.label ?? model ?? t("model.none"));
   const providerCaption =
     entries.length > 1 && currentEntry
-      ? currentEntry.label === "Built-in" ? t("connection.builtIn") : currentEntry.label
+      ? currentEntry.label === "Built-in"
+        ? t("connection.builtIn")
+        : currentEntry.label === "Custom"
+          ? t("connection.apiPresetCustom")
+          : currentEntry.label
       : null;
 
   async function applySelection(selection: ProviderModelSelection) {
@@ -563,7 +580,11 @@ export function ModelSwitcher() {
     "default";
   const providerCaption =
     entries.length > 1 && currentEntry
-      ? currentEntry.label === "Built-in" ? t("connection.builtIn") : currentEntry.label
+      ? currentEntry.label === "Built-in"
+        ? t("connection.builtIn")
+        : currentEntry.label === "Custom"
+          ? t("connection.apiPresetCustom")
+          : currentEntry.label
       : null;
   const modes = useSessionModes(cwd);
   const currentMode = modes.find((mode) => mode.id === modeId);
@@ -768,6 +789,16 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flexGrow: 0,
     flexShrink: 1,
     minHeight: 0,
+  },
+  modelState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  modelStateText: {
+    fontSize: 14,
+    color: theme.colors.textSecondary,
   },
   providerGroup: {
     gap: 2,

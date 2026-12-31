@@ -48,3 +48,39 @@ export const LOCAL_PROVIDER_PRESETS: LocalProviderPreset[] = [
 export function localProviderPreset(id: string | undefined): LocalProviderPreset | null {
   return LOCAL_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? null;
 }
+
+function normalizeBaseUrl(value?: string): string {
+  return (value ?? "").trim().replace(/\/+$/, "").toLowerCase();
+}
+
+/** Resolve the picked preset, falling back to an exact base-URL match for old configs. */
+export function resolveLocalProviderPreset(
+  presetId: string | undefined,
+  baseUrl?: string,
+): LocalProviderPreset | null {
+  const preset = localProviderPreset(presetId);
+  if (preset) return preset;
+  const base = normalizeBaseUrl(baseUrl);
+  if (!base) return null;
+  return (
+    LOCAL_PROVIDER_PRESETS.find(
+      (candidate) =>
+        candidate.id !== "custom" &&
+        normalizeBaseUrl(candidate.baseUrl) === base,
+    ) ?? null
+  );
+}
+
+/** Provider label for a local-`index` id, derived from the saved API-key rows. */
+export function localProviderLabelForId(
+  providerId: string | null | undefined,
+  providers?: Array<{ preset?: string; baseUrl?: string; enabled?: boolean }>,
+): string | null {
+  if (!providerId?.startsWith("local-")) return null;
+  const index = Number(providerId.slice("local-".length));
+  if (!Number.isInteger(index) || index < 0) return null;
+  const enabled = (providers ?? []).filter((entry) => entry.enabled !== false);
+  const entry = enabled[index];
+  if (!entry) return null;
+  return resolveLocalProviderPreset(entry.preset, entry.baseUrl)?.label ?? "Custom";
+}

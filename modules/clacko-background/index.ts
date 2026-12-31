@@ -17,12 +17,21 @@ const nativeModule = requireOptionalNativeModule<ClackoBackgroundNativeModule>(
   "ClackoBackground",
 );
 
-/** Ask iOS for a background window. Call while the app is still active. */
-export function beginBackgroundRun(): void {
+const holders = new Set<string>();
+
+/**
+ * Ask iOS for a background window. Holders share one native task, so a turn
+ * finishing does not release the window another holder still needs. Each call
+ * refreshes the native task in case an earlier window already expired.
+ */
+export function beginBackgroundRun(holder = "agent-run"): void {
+  holders.add(holder);
   nativeModule?.begin?.();
 }
 
-/** Release the window: the turn finished, failed, or was cancelled. */
-export function endBackgroundRun(): void {
+/** Release a holder's window; the native task ends when no holder remains. */
+export function endBackgroundRun(holder = "agent-run"): void {
+  if (!holders.delete(holder)) return;
+  if (holders.size > 0) return;
   nativeModule?.end?.();
 }

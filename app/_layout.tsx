@@ -248,6 +248,35 @@ export default function RootLayout() {
     void openLastImportedDocument();
   }, []);
 
+  // Paseo daemons close a socket after 45s without client frames. A short
+  // background window keeps the 10s pings running through quick app switches;
+  // longer suspends still reconnect on return, where Paseo checks liveness now
+  // instead of waiting for the next heartbeat.
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const hasLivePaseo = () =>
+      useConnectionStore.getState().connections.some(
+        (connection) =>
+          connection.client.kind === "paseo" &&
+          connection.connectionState.status === "connected",
+      );
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") {
+        if (hasLivePaseo()) beginBackgroundRun("paseo-keepalive");
+        return;
+      }
+      if (state !== "active") return;
+      endBackgroundRun("paseo-keepalive");
+      for (const connection of useConnectionStore.getState().connections) {
+        connection.client.onAppForeground?.();
+      }
+    });
+    return () => {
+      subscription.remove();
+      endBackgroundRun("paseo-keepalive");
+    };
+  }, []);
+
   useEffect(() => {
     injectGlobalStyles(String(theme.colors.background));
     return installMobileOverscrollGuard();

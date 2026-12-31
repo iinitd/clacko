@@ -43,7 +43,8 @@ export type IconName =
   | "cpu"
   | "rows"
   | "archive"
-  | "user";
+  | "user"
+  | "robot";
 
 interface IconProps {
   name: IconName;
@@ -234,6 +235,20 @@ export function Icon({
               cut off at the bottom. */}
           <Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2z" {...common} />
           <Circle cx="12" cy="7" r="4" {...common} />
+        </>
+      ) : null}
+      {name === "robot" ? (
+        <>
+          <Rect x="4" y="7" width="16" height="13" rx="3.2" {...common} />
+          <Line x1="12" y1="7" x2="12" y2="4.4" {...common} />
+          <Circle cx="12" cy="3.2" r="1.3" {...common} />
+          <Circle cx="9" cy="12.3" r="1.15" fill={tint} stroke="none" />
+          <Circle cx="15" cy="12.3" r="1.15" fill={tint} stroke="none" />
+          <Line x1="9.2" y1="16.4" x2="14.8" y2="16.4" {...common} />
+          <Line x1="2.4" y1="11.5" x2="4" y2="11.5" {...common} />
+          <Line x1="2.4" y1="15" x2="4" y2="15" {...common} />
+          <Line x1="20" y1="11.5" x2="21.6" y2="11.5" {...common} />
+          <Line x1="20" y1="15" x2="21.6" y2="15" {...common} />
         </>
       ) : null}
       {name === "rows" ? (

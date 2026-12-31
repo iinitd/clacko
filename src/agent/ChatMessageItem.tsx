@@ -6,17 +6,22 @@ import { useI18n } from "../i18n";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { HalfSheet } from "../components/HalfSheet";
 import { ActivityDot } from "../components/TypingDots";
+import { MessageAvatar } from "../components/MessageAvatar";
 import { Icon } from "../components/Icon";
 import { MarkdownText, markdownPlainText } from "../components/MarkdownText";
 import { SelectableText } from "../components/SelectableText";
 import { hapticLongPress, SelectableSheet } from "../components/SelectableSheet";
 import { ImageViewer } from "../components/ImageViewer";
 import { summarizeActivity } from "../hooks/use-agent-progress";
+import { useSessionStore } from "../stores/session-store";
 import type { StreamItem, ThoughtItem, ToolCallItem } from "../types/stream";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
 
 interface Props {
   item: StreamItem;
+  avatar?: string | null;
+  showAssistantAvatar?: boolean;
+  showUserAvatar?: boolean;
   onRetry?: (text: string) => void;
 }
 
@@ -488,26 +493,52 @@ export const ActivityRow = memo(function ActivityRow({
   );
 });
 
-const AssistantBubble = memo(function AssistantBubble({ text }: { text: string }) {
+const AssistantBubble = memo(function AssistantBubble({
+  text,
+  timestamp,
+  avatar,
+  showAvatar = false,
+}: {
+  text: string;
+  timestamp?: string;
+  avatar?: string | null;
+  showAvatar?: boolean;
+}) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
+  const cwd = useSessionStore((state) => state.cwd);
   const [open, setOpen] = useState(false);
   const plain = useMemo(() => markdownPlainText(text), [text]);
+  const bubble = (
+    <Pressable
+      style={[
+        styles.message,
+        styles.assistantMessage,
+        showAvatar ? styles.assistantMessageWithAvatar : null,
+      ]}
+      delayLongPress={250}
+      onLongPress={() => {
+        hapticLongPress();
+        setOpen(true);
+      }}
+    >
+      <MarkdownText text={text} cwd={cwd} />
+    </Pressable>
+  );
   return (
     <>
-      <Pressable
-        style={[styles.message, styles.assistantMessage]}
-        delayLongPress={250}
-        onLongPress={() => {
-          hapticLongPress();
-          setOpen(true);
-        }}
-      >
-        <MarkdownText text={text} />
-      </Pressable>
+      {showAvatar ? (
+        <View style={styles.assistantRow}>
+          <MessageAvatar role="assistant" avatar={avatar} />
+          {bubble}
+        </View>
+      ) : (
+        bubble
+      )}
       <SelectableSheet
         visible={open}
         text={plain}
+        timestamp={timestamp}
         onClose={() => setOpen(false)}
       />
     </>
@@ -517,55 +548,74 @@ const AssistantBubble = memo(function AssistantBubble({ text }: { text: string }
 const UserBubble = memo(function UserBubble({
   text,
   images,
+  timestamp,
+  showAvatar = false,
 }: {
   text: string;
   images?: string[];
+  timestamp?: string;
+  showAvatar?: boolean;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const hasText = text.trim().length > 0;
+  const bubble = (
+    <Pressable
+      style={[
+        styles.message,
+        styles.userMessage,
+        showAvatar && styles.userMessageWithAvatar,
+      ]}
+      delayLongPress={250}
+      onLongPress={
+        hasText
+          ? () => {
+              hapticLongPress();
+              setOpen(true);
+            }
+          : undefined
+      }
+    >
+      {images && images.length > 0 ? (
+        <View style={styles.userImages}>
+          {images.map((uri, index) => (
+            <Pressable
+              key={`${index}-${uri.length}`}
+              onPress={() => {
+                hapticTap("light");
+                setViewerIndex(index);
+              }}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={t("chat.openImage", { index: index + 1, count: images.length })}
+            >
+              <Image
+                source={{ uri }}
+                style={styles.userImage}
+                resizeMode="cover"
+              />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {hasText ? <Text style={styles.userText}>{text}</Text> : null}
+    </Pressable>
+  );
   return (
     <>
-      <Pressable
-        style={[styles.message, styles.userMessage]}
-        delayLongPress={250}
-        onLongPress={
-          hasText
-            ? () => {
-                hapticLongPress();
-                setOpen(true);
-              }
-            : undefined
-        }
-      >
-        {images && images.length > 0 ? (
-          <View style={styles.userImages}>
-            {images.map((uri, index) => (
-              <Pressable
-                key={`${index}-${uri.length}`}
-                onPress={() => {
-                  hapticTap("light");
-                  setViewerIndex(index);
-                }}
-                accessibilityRole="imagebutton"
-                accessibilityLabel={t("chat.openImage", { index: index + 1, count: images.length })}
-              >
-                <Image
-                  source={{ uri }}
-                  style={styles.userImage}
-                  resizeMode="cover"
-                />
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-        {hasText ? <Text style={styles.userText}>{text}</Text> : null}
-      </Pressable>
+      {showAvatar ? (
+        <View style={styles.userRow}>
+          {bubble}
+          <MessageAvatar role="user" />
+        </View>
+      ) : (
+        bubble
+      )}
       <SelectableSheet
         visible={open}
         text={text}
+        timestamp={timestamp}
         onClose={() => setOpen(false)}
       />
       <ImageViewer
@@ -606,16 +656,34 @@ const InterruptedNotice = memo(function InterruptedNotice({
   );
 });
 
-export const ChatMessageItem = memo(function ChatMessageItem({ item, onRetry }: Props) {
+export const ChatMessageItem = memo(function ChatMessageItem({
+  item,
+  avatar,
+  showAssistantAvatar,
+  showUserAvatar,
+  onRetry,
+}: Props) {
   const styles = useThemedStyles(makeStyles);
   switch (item.kind) {
     case "user_message":
       // An image-only prompt has no text but still needs its bubble.
       return item.text.trim() || (item.images?.length ?? 0) > 0 ? (
-        <UserBubble text={item.text} images={item.images} />
+        <UserBubble
+          text={item.text}
+          images={item.images}
+          timestamp={item.timestamp}
+          showAvatar={showUserAvatar}
+        />
       ) : null;
     case "assistant_message":
-      return <AssistantBubble text={item.text || "..."} />;
+      return (
+        <AssistantBubble
+          text={item.text || "..."}
+          timestamp={item.timestamp}
+          avatar={avatar}
+          showAvatar={Boolean(showAssistantAvatar)}
+        />
+      );
     case "thought":
       return (
         <View style={[styles.message, styles.thoughtMessage]}>
@@ -656,7 +724,21 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   userMessage: {
     alignSelf: "flex-end",
     backgroundColor: theme.colors.chatUserBubble,
-    borderBottomRightRadius: THEME.radii.sm,
+  },
+  userRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "flex-end",
+    alignSelf: "stretch",
+    gap: 8,
+    marginVertical: 5,
+  },
+  userMessageWithAvatar: {
+    alignSelf: "flex-start",
+    flexShrink: 1,
+    maxWidth: "76%",
+    minWidth: 0,
+    marginVertical: 0,
   },
   userImages: {
     flexDirection: "row",
@@ -675,15 +757,27 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
   },
+  assistantRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    alignSelf: "stretch",
+    gap: 8,
+    marginVertical: 5,
+  },
   assistantMessage: {
     // Stretch rather than shrink-wrap: rich content (tables, code, lists)
     // measures unreliably when the bubble's width depends on its own text, and
     // a stale measurement wraps a reply into a narrow column.
     alignSelf: "stretch",
     backgroundColor: theme.colors.chatAssistantBubble,
-    borderBottomLeftRadius: THEME.radii.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
+  },
+  assistantMessageWithAvatar: {
+    width: "76%",
+    maxWidth: "76%",
+    minWidth: 0,
+    marginVertical: 0,
   },
   assistantText: {
     color: theme.colors.text,

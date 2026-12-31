@@ -189,6 +189,7 @@ export async function ensureLocalWorkspace(): Promise<string> {
   await Promise.all([
     makeDirectoryAsync(root, { intermediates: true }),
     makeDirectoryAsync(`${appData}/sessions`, { intermediates: true }),
+    makeDirectoryAsync(`${appData}/personal`, { intermediates: true }),
     makeDirectoryAsync(`${appData}/memory`, { intermediates: true }),
     makeDirectoryAsync(`${appData}/config`, { intermediates: true }),
     makeDirectoryAsync(`${cache}/ebooks`, { intermediates: true }),

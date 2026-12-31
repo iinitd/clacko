@@ -11,6 +11,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { marked, type Token, type Tokens } from "marked";
 import { Icon } from "./Icon";
+import { MarkdownImage } from "./MarkdownImage";
 import { hapticTap } from "./PressableRow";
 import { THEME } from "../styles/theme";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
@@ -217,7 +218,61 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   );
 }
 
-function renderBlocks(tokens: Token[], styles: Styles): ReactNode[] {
+function paragraphContent(
+  tokens: Token[] | undefined,
+  fallback: string | undefined,
+  styles: Styles,
+  cwd?: string | null,
+): ReactNode[] {
+  if (!tokens || !tokens.some((token) => token.type === "image")) {
+    return [
+      <BlockText
+        key="text"
+        tokens={tokens}
+        fallback={fallback}
+        style={styles.blockText}
+      />,
+    ];
+  }
+  const nodes: ReactNode[] = [];
+  let run: Token[] = [];
+  const flushText = () => {
+    if (run.length === 0) return;
+    const raw = run
+      .map((token) => (token as { raw?: string }).raw ?? "")
+      .join("");
+    if (raw.trim()) {
+      nodes.push(
+        <BlockText
+          key={`text-${nodes.length}`}
+          tokens={run}
+          style={styles.blockText}
+        />,
+      );
+    }
+    run = [];
+  };
+  tokens.forEach((token, index) => {
+    if (token.type !== "image") {
+      run.push(token);
+      return;
+    }
+    flushText();
+    const image = token as Tokens.Image;
+    nodes.push(
+      <MarkdownImage
+        key={`image-${index}`}
+        src={image.href ?? ""}
+        alt={image.text}
+        cwd={cwd}
+      />,
+    );
+  });
+  flushText();
+  return nodes;
+}
+
+function renderBlocks(tokens: Token[], styles: Styles, cwd?: string | null): ReactNode[] {
   return tokens.map((token, index) => {
     const key = `${token.type}-${index}`;
     switch (token.type) {
@@ -242,13 +297,20 @@ function renderBlocks(tokens: Token[], styles: Styles): ReactNode[] {
       }
       case "paragraph": {
         const paragraph = token as Tokens.Paragraph;
+        if (!paragraph.tokens?.some((entry) => entry.type === "image")) {
+          return (
+            <BlockText
+              key={key}
+              tokens={paragraph.tokens}
+              fallback={paragraph.text}
+              style={styles.blockText}
+            />
+          );
+        }
         return (
-          <BlockText
-            key={key}
-            tokens={paragraph.tokens}
-            fallback={paragraph.text}
-            style={styles.blockText}
-                      />
+          <View key={key} style={styles.imageParagraph}>
+            {paragraphContent(paragraph.tokens, paragraph.text, styles, cwd)}
+          </View>
         );
       }
       case "text": {
@@ -270,7 +332,7 @@ function renderBlocks(tokens: Token[], styles: Styles): ReactNode[] {
         const quote = token as Tokens.Blockquote;
         return (
           <View key={key} style={styles.quote}>
-            {renderBlocks(quote.tokens, styles)}
+            {renderBlocks(quote.tokens, styles, cwd)}
           </View>
         );
       }
@@ -304,6 +366,7 @@ function renderBlocks(tokens: Token[], styles: Styles): ReactNode[] {
                       (entry) => entry.type !== "text" && entry.type !== "paragraph",
                     ),
                     styles,
+                    cwd,
                   )}
                 </View>
               </View>
@@ -381,9 +444,12 @@ export function markdownPlainText(text: string): string {
   return tokens.map(blockPlain).filter(Boolean).join("\n\n") || text;
 }
 
-export function MarkdownText({ text }: { text: string }) {
+export function MarkdownText({ text, cwd }: { text: string; cwd?: string | null }) {
   const styles = useThemedStyles(makeStyles);
-  const blocks = useMemo(() => renderBlocks(marked.lexer(text), styles), [styles, text]);
+  const blocks = useMemo(
+    () => renderBlocks(marked.lexer(text), styles, cwd),
+    [styles, text, cwd],
+  );
   return (
     <View style={styles.root}>
       {blocks.length > 0 ? (
@@ -399,6 +465,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   // Spacing lives between blocks, so a one-paragraph bubble has no stray
   // margin above or below its text.
   root: {
+    gap: 8,
+  },
+  imageParagraph: {
     gap: 8,
   },
   blockText: {

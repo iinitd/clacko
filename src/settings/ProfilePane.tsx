@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { PressableRow } from "../components/PressableRow";
 import { PromptDialog } from "../components/PromptDialog";
+import { MessageAvatar } from "../components/MessageAvatar";
 import { showToast } from "../components/Toast";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { useAgentActivityStore } from "../stores/agent-activity-store";
@@ -197,7 +198,6 @@ export function ProfilePane({ onSessionOpened }: { onSessionOpened?: () => void 
   const startedAt = firstLaunchAt ?? (earliestKnown !== null ? new Date(earliestKnown).toISOString() : null);
   const days = startedAt ? dayNumber(startedAt) : 1;
   const displayName = username.trim() || t("me.defaultName");
-  const initial = Array.from(displayName)[0]?.toUpperCase() ?? "";
   const tokenValue = ledgerTokens > 0
     ? formatTokens(ledgerTokens)
     : stats.tokens > 0
@@ -242,13 +242,7 @@ export function ProfilePane({ onSessionOpened }: { onSessionOpened?: () => void 
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.hero}>
-          <View style={styles.avatar}>
-            {initial ? (
-              <Text style={styles.avatarText}>{initial}</Text>
-            ) : (
-              <Icon name="user" size={26} color={theme.colors.textSecondary} />
-            )}
-          </View>
+          <MessageAvatar role="user" size={64} />
           <View style={styles.heroBody}>
             <PressableRow
               style={styles.nameRow}
@@ -392,21 +386,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.background,
-  },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.borderSoft,
-    backgroundColor: theme.colors.surface,
-  },
-  avatarText: {
-    fontSize: 26,
-    fontWeight: "600",
-    color: theme.colors.text,
   },
   heroBody: {
     flex: 1,

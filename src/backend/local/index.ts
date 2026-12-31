@@ -56,13 +56,28 @@ import {
   writeLocalText,
 } from "./files";
 import { readLocalInstructions } from "./instructions";
-import { readLocalMemory } from "./memory";
+import {
+  appendMemoryAt,
+  readLocalGlobalMemory,
+  readLocalMemory,
+  readMemoryInjectionAt,
+} from "./memory";
 import { appDataRoot } from "../../storage/app-paths";
 import { usePreferencesStore } from "../../stores/preferences-store";
 import { resolveLocalProviderProfile } from "./profiles";
-import { localProviderPreset } from "./presets";
+import { resolveLocalProviderPreset } from "./presets";
 import { anthropicBaseUrl, isClaudeModel, isDirectDeepSeekBase } from "./anthropic";
 import { createLocalTools } from "./tools";
+import {
+  DEFAULT_SOUL,
+  loadPersonalPolicy,
+  readPersonalSoul,
+  readSoulAt,
+  recordPersonalAudit,
+} from "./personal";
+import { evaluatePolicy, type PolicyAuditEntry } from "../../orchestrator/index";
+
+export { localHarnessPersonalRoot } from "./personal";
 
 export interface LocalProviderOptions {
   apiKey: string;
@@ -76,6 +91,14 @@ export interface LocalProviderOptions {
 export interface LocalHarnessOptions {
   providers?: LocalProviderOptions[];
   searchApiKey?: string;
+  /** Orchestration tools injected by the embedded clacko core host. */
+  orchestrationTools?: (
+    sessionId: string,
+    kind: "personal" | "workspace",
+    authorize: (action: string, detail?: string) => Promise<string | null>,
+  ) => Record<string, unknown>;
+  /** Resolve a bot's editable SOUL.md and MEMORY.md files. */
+  botFiles?: (botId?: string) => { soul: string; memory: string; label?: string; name?: string };
 }
 
 interface LocalSession {
@@ -287,6 +310,16 @@ function recentMessages(messages: ModelMessage[]): {
     start = index;
   }
   while (start > 0 && messages[start]?.role !== "user") start -= 1;
+  // The oldest kept message is a user turn; keep the assistant message that
+  // prompted it as well, so a bare reply like "the latter" still has the
+  // question it answers instead of losing it to the trim boundary.
+  if (
+    start > 0 &&
+    messages[start]?.role === "user" &&
+    messages[start - 1]?.role === "assistant"
+  ) {
+    start -= 1;
+  }
 
   let window = messages.slice(start);
   let budget = window.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
@@ -344,6 +377,10 @@ interface RawModelEntry {
     base_url?: string;
     capabilities?: { tools?: { search?: boolean } };
   }>>;
+  limit?: {
+    context?: number;
+    output?: number;
+  };
   capabilities?: {
     reasoning?: {
       supported?: boolean;
@@ -620,6 +657,76 @@ function entriesFromMessages(messages: ModelMessage[]): BackendTimelineEntry[] {
   return entries;
 }
 
+function modelMessageText(message: ModelMessage): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .filter((part): part is { type: "text"; text: string } => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
+}
+
+/**
+ * The visible transcript is streamed live, but model history is only appended
+ * from `responseMessages` at the end of a turn. If a stream errors, is stopped,
+ * or the app dies mid-save, the UI can show an assistant reply that is missing
+ * from `messages`. Re-attach that trailing reply from the timeline so the next
+ * turn still sees what the user is answering.
+ */
+function repairMissingAssistantTail(
+  messages: ModelMessage[],
+  messageTimes: number[],
+  entries: BackendTimelineEntry[],
+): boolean {
+  let lastUserEntryIndex = -1;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const item = entries[index]?.item;
+    if (item?.type === "user_message" && !item.questionAnswer && item.text.trim()) {
+      lastUserEntryIndex = index;
+      break;
+    }
+  }
+  if (lastUserEntryIndex < 0) return false;
+  const assistantEntries = entries
+    .slice(lastUserEntryIndex + 1)
+    .filter((entry) => entry.item.type === "assistant_message" && entry.item.text.trim());
+  if (assistantEntries.length === 0) return false;
+  const lastText = assistantEntries[assistantEntries.length - 1]!.item;
+  if (lastText.type !== "assistant_message") return false;
+  const expected = lastText.text.trim();
+  if (!expected) return false;
+
+  let lastUserMessageIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role === "user") {
+      lastUserMessageIndex = index;
+      break;
+    }
+  }
+  const assistantText = messages
+    .slice(lastUserMessageIndex + 1)
+    .filter((message) => message.role === "assistant")
+    .map(modelMessageText)
+    .join("\n")
+    .trim();
+  if (assistantText && (assistantText.includes(expected) || expected.includes(assistantText))) {
+    return false;
+  }
+  const content = assistantText
+    ? expected
+    : assistantEntries
+        .map((entry) =>
+          entry.item.type === "assistant_message" ? entry.item.text.trim() : "",
+        )
+        .filter(Boolean)
+        .join("\n\n");
+  if (!content) return false;
+  messages.push({ role: "assistant", content });
+  const lastEntry = assistantEntries[assistantEntries.length - 1]!;
+  const time = Date.parse(lastEntry.timestamp);
+  messageTimes.push(Number.isFinite(time) ? time : Date.now());
+  return true;
+}
+
 /**
  * Persisted transcripts saved before images joined the timeline still carry
  * them inside the model history. Copy those back onto the matching user rows
@@ -694,6 +801,8 @@ export interface LocalHarnessBackend extends WriterBackend {
 }
 
 export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHarnessBackend {
+  const orchestrationTools = options.orchestrationTools;
+  const botFiles = options.botFiles;
   let state: ConnectionState = { status: "idle" };
   let root = "";
   let closed = false;
@@ -738,6 +847,11 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     }, 500));
   };
 
+  const flushOnBackground = AppState.addEventListener("change", (state) => {
+    if (state === "active") return;
+    for (const session of sessions.values()) void persistSession(session);
+  });
+
   const lastUserText = (entries: BackendTimelineEntry[]): string | undefined => {
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       const item = entries[index]?.item;
@@ -779,35 +893,38 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           Array.isArray(parsed.messageTimes) && parsed.messageTimes.length === messages.length
             ? parsed.messageTimes.map((time) => (typeof time === "number" && time > 0 ? time : 0))
             : backfillMessageTimes(messages, storedEntries);
+        const rebuilt = entriesFromMessages(messages);
+        const userMessages = (list: BackendTimelineEntry[]) =>
+          list.filter((entry) => entry.item.type === "user_message").length;
+        // The UI entries used to be capped while the model history was not.
+        // If the model remembers more turns than the transcript shows,
+        // rebuild the transcript from the history so nothing stays missing.
+        const finalEntries = rebuilt.length > 0 && userMessages(rebuilt) > userMessages(storedEntries)
+          ? rebuilt
+          : withImagesFromHistory(storedEntries, rebuilt);
+        const repaired = repairMissingAssistantTail(messages, messageTimes, finalEntries);
         sessions.set(parsed.agent.id, {
           agent: {
             ...parsed.agent,
-            cwd: resolveLocalRelativeCwd(parsed.agent.cwd),
+            // Local has one assistant now: legacy workspace sessions become
+            // personal conversations over the same sandbox.
+            kind: "personal",
+            cwd: root,
             provider: providerId,
             status: parsed.agent.status === "running" ? "idle" : parsed.agent.status,
           },
-          systemPrompt: parsed.systemPrompt || SYSTEM_PROMPT,
+          systemPrompt: DEFAULT_SOUL,
           messages,
           messageTimes,
           ...(parsed.summary && typeof parsed.summary.text === "string"
             ? { summary: parsed.summary }
             : {}),
-          entries: (() => {
-            const stored = storedEntries;
-            const rebuilt = entriesFromMessages(messages);
-            const userMessages = (list: BackendTimelineEntry[]) =>
-              list.filter((entry) => entry.item.type === "user_message").length;
-            // The UI entries used to be capped while the model history was not.
-            // If the model remembers more turns than the transcript shows,
-            // rebuild the transcript from the history so nothing stays missing.
-            return rebuilt.length > 0 && userMessages(rebuilt) > userMessages(stored)
-              ? rebuilt
-              : withImagesFromHistory(stored, rebuilt);
-          })(),
+          entries: finalEntries,
           epoch: parsed.epoch || uniqueId("local-epoch"),
           seq: typeof parsed.seq === "number" ? parsed.seq : parsed.entries.length,
           controller: null,
         });
+        if (repaired) scheduleSave(sessions.get(parsed.agent.id)!);
 
         // A session that was still running when the process went away cannot
         // resume: its request died with the app. Leave a calm, retryable note
@@ -923,10 +1040,79 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     }
   };
 
+  /** Apply personal policy to a mutating file action; returns a refusal or null. */
+  const authorizePersonalAction = async (
+    session: LocalSession,
+    action: string,
+    detail?: string,
+  ): Promise<string | null> => {
+    const document = await loadPersonalPolicy().catch(() => ({ default: "ask" as const, rules: [] }));
+    if (!document) return null;
+    const verdict = evaluatePolicy(document, { action, cwd: root });
+    const baseAudit: Omit<PolicyAuditEntry, "outcome" | "approvedBy"> = {
+      timestamp: now(),
+      action,
+      decision: verdict.decision,
+      rule: verdict.rule,
+      ...(verdict.note ? { note: verdict.note } : {}),
+      ...(detail ? { detail } : {}),
+      ...(root ? { cwd: root } : {}),
+      callerId: session.agent.id,
+      callerAgentId: session.agent.id,
+    };
+    const describe = () =>
+      `${action}${detail ? ` (${detail})` : ""} — rule ${verdict.rule}${verdict.note ? `: ${verdict.note}` : ""}`;
+    if (verdict.decision === "deny") {
+      recordPersonalAudit({ ...baseAudit, approvedBy: "policy", outcome: "denied" });
+      return `Policy denied ${describe()}. Do not try to work around this; tell the user what was blocked.`;
+    }
+    if (verdict.decision === "allow") {
+      recordPersonalAudit({ ...baseAudit, approvedBy: "policy", outcome: "allowed" });
+      return null;
+    }
+    const requestId = uniqueId("policy");
+    const request: BackendPermissionRequest = {
+      id: requestId,
+      kind: "other",
+      name: "policy",
+      source: "policy",
+      title: `Allow ${action}?`,
+      description: [
+        ...(detail ? [`Target: ${detail}`] : []),
+        `Rule: ${verdict.rule}${verdict.note ? ` — ${verdict.note}` : ""}`,
+      ].join("\n"),
+      actions: [
+        { id: "allow", label: "Allow", behavior: "allow" },
+        { id: "deny", label: "Deny", behavior: "deny" },
+      ],
+    };
+    const answer = await new Promise<string | null>((resolve) => {
+      pendingQuestions.set(requestId, {
+        resolve,
+        labels: new Map([["allow", "allow"], ["deny", "deny"]]),
+        session,
+      });
+      setTimeout(() => {
+        if (pendingQuestions.delete(requestId)) resolve(null);
+      }, 5 * 60_000);
+      emitEvent(session, { type: "permission_requested", request });
+      for (const listener of permissionListeners) {
+        listener({ agentId: session.agent.id, request });
+      }
+    });
+    const allowed = answer === "allow";
+    recordPersonalAudit({
+      ...baseAudit,
+      approvedBy: "user",
+      outcome: allowed ? "allowed" : answer === null ? "canceled" : "denied",
+    });
+    return allowed ? null : `The user did not approve ${describe()}.`;
+  };
+
   const buildProviders = (raw: LocalProviderOptions[] | undefined) => {
     const list = (raw?.length ? raw : [{ apiKey: "", baseUrl: "" }]).map((entry, index) => {
       const profile = resolveLocalProviderProfile(entry.baseUrl);
-      const preset = localProviderPreset(entry.preset);
+      const preset = resolveLocalProviderPreset(entry.preset, entry.baseUrl);
       return {
         id: `local-${index}`,
         apiKey: entry.apiKey,
@@ -935,7 +1121,9 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         // An explicit choice wins; "auto" (and older configs) fall back to the
         // catalog, then to the endpoint's own label.
         format: entry.format ?? "auto",
-        label: entry.label?.trim() || preset?.label || profile.label,
+        // The provider is the one picked in the API-key form's provider row;
+        // never a stale stored label or a generic "Built-in" profile.
+        label: preset?.label || profile.label,
       };
     });
     // Keep duplicate labels distinguishable in the provider picker.
@@ -1009,8 +1197,14 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         const ids = [...byId.keys()].sort((a, b) => a.localeCompare(b));
         if (ids.length === 0) continue;
         const models: AgentModelDefinition[] = ids.map((id) => {
-          const route = readModelRoute(byId.get(id)!);
-          const reasoning = readReasoning(byId.get(id)!);
+          const raw = byId.get(id)!;
+          const route = readModelRoute(raw);
+          const reasoning = readReasoning(raw);
+          const outputLimit = raw.limit?.output;
+          const maxOutputTokens =
+            typeof outputLimit === "number" && Number.isFinite(outputLimit) && outputLimit > 0
+              ? Math.floor(outputLimit)
+              : undefined;
           // The picker only offers thinking where the run actually applies it:
           // Messages routes, plus direct DeepSeek (which we force onto Messages).
           const reasoningApplies = Boolean(reasoning) && (
@@ -1037,6 +1231,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
             // preferred model behind it.
             isDefault: id === ids[0],
             ...route,
+            ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
             ...(reasoningCapability ? { reasoning: reasoningCapability } : {}),
           };
         });
@@ -1064,21 +1259,26 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     model: string,
     provider = "local",
     systemPrompt = SYSTEM_PROMPT,
+    kind: "personal" | "workspace" = "workspace",
+    botId?: string,
   ): LocalSession => {
     const id = uniqueId("local-session");
     const timestamp = now();
+    const prompt = kind === "personal" ? DEFAULT_SOUL : systemPrompt.trim() || SYSTEM_PROMPT;
     const session: LocalSession = {
       agent: {
         id,
         provider,
         cwd,
+        kind,
+        ...(botId ? { agentId: botId } : {}),
         model,
         status: "idle",
         title: "New session",
         createdAt: timestamp,
         updatedAt: timestamp,
       },
-      systemPrompt: systemPrompt.trim() || SYSTEM_PROMPT,
+      systemPrompt: prompt,
       messages: [],
       messageTimes: [],
       entries: [],
@@ -1097,21 +1297,11 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
    * before the last few messages disappearing. Re-summarised only once a handful
    * more messages have fallen out, which keeps the extra call rare.
    */
-  const summarizeDropped = async (
-    session: LocalSession,
-    omitted: number,
-    model: Parameters<typeof generateText>[0]["model"],
-    opening: string | null,
-  ): Promise<string> => {
-    const cached = session.summary;
-    if (cached && cached.through >= omitted - 6) {
-      return `# Earlier in this conversation\n\n${cached.text}`;
-    }
-    const from = cached?.through ?? 0;
-    const excerpt = session.messages
-      .slice(from, omitted)
+  const droppedExcerpt = (session: LocalSession, from: number, to: number, limit: number): string =>
+    session.messages
+      .slice(from, to)
       .map((message) => {
-        const role = message.role === "assistant" ? "Assistant" : "User";
+        const speaker = message.role === "assistant" ? "Assistant" : "User";
         const content = typeof message.content === "string"
           ? message.content
           : message.content
@@ -1123,18 +1313,57 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
               })
               .filter(Boolean)
               .join(" ");
-        return `${role}: ${content}`.trim();
+        return `${speaker}: ${content}`.trim();
       })
       .filter((line) => line.length > 0)
       .join("\n")
-      .slice(-24_000);
+      .slice(-limit);
+
+  const summarizeDropped = async (
+    session: LocalSession,
+    omitted: number,
+    model: Parameters<typeof generateText>[0]["model"],
+    opening: string | null,
+  ): Promise<string> => {
+    const cached = session.summary;
+    if (cached && cached.through >= omitted) {
+      return `# Earlier in this conversation\n\n${cached.text}`;
+    }
+    // Between full re-summaries, keep the newly dropped turns verbatim so no
+    // slice of the conversation is missing from the model's context.
+    if (cached && omitted - cached.through < 6) {
+      const recent = droppedExcerpt(session, cached.through, omitted, 4_000);
+      console.log("[local] compact reuse", {
+        agentId: session.agent.id,
+        through: cached.through,
+        omitted,
+        total: session.messages.length,
+      });
+      return recent
+        ? `# Earlier in this conversation\n\n${cached.text}\n\nRecent turns:\n${recent}`
+        : `# Earlier in this conversation\n\n${cached.text}`;
+    }
+    const from = cached?.through ?? 0;
+    console.log("[local] compact summarize", {
+      agentId: session.agent.id,
+      from,
+      omitted,
+      total: session.messages.length,
+    });
+    const excerpt = droppedExcerpt(session, from, omitted, 24_000);
     if (!excerpt.trim()) return "";
+    const recentVerbatim = droppedExcerpt(
+      session,
+      Math.max(from, omitted - 4),
+      omitted,
+      2_500,
+    );
 
     try {
       const result = await generateText({
         model,
         system:
-          "Summarise this conversation excerpt for the assistant's own memory. Keep facts, decisions, file paths, and open questions. Plain prose, under 200 words, no preamble.",
+          "Summarise this conversation excerpt for the assistant's own memory. Keep facts, decisions, file paths, open questions, exact options offered, and the user's answers. Plain prose, under 200 words, no preamble.",
         prompt: `${cached ? `Earlier summary:\n${cached.text}\n\n` : ""}New messages:\n${excerpt}`,
         maxOutputTokens: 500,
       });
@@ -1142,15 +1371,19 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       if (text) {
         session.summary = { through: omitted, text };
         scheduleSave(session);
-        return `# Earlier in this conversation\n\n${text}`;
+        return `# Earlier in this conversation\n\n${text}${recentVerbatim ? `\n\nLatest dropped turns (verbatim):\n${recentVerbatim}` : ""}`;
       }
     } catch (error) {
       console.log("[local] summary failed", { message: String(error) });
     }
-    // No summary this time: at least keep the opening of the conversation.
-    return opening
-      ? `# Conversation so far\n\nEarlier turns were omitted to stay inside the context window. The conversation began with:\n\n${opening}`
-      : "# Conversation so far\n\nEarlier turns were omitted to stay inside the context window.";
+    // No summary this time: keep the opening and the most recent dropped turns
+    // verbatim so a failed summary does not silently erase the latest context.
+    const parts = [
+      "# Conversation so far\n\nEarlier turns were omitted to stay inside the context window.",
+      opening ? `The conversation began with:\n\n${opening}` : "",
+      recentVerbatim ? `Latest dropped turns (verbatim):\n${recentVerbatim}` : "",
+    ].filter(Boolean);
+    return parts.join("\n\n");
   };
 
   const runTurn = async (
@@ -1185,6 +1418,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       // turn. This used to sit outside the try, so a failed write rejected
       // unhandled and left the session "running" with nothing to retry.
       const files = await stageAttachments(session, attachments);
+      repairMissingAssistantTail(session.messages, session.messageTimes, session.entries);
       if (!options?.reuseUserMessage) {
         session.messages.push({
           role: "user",
@@ -1248,9 +1482,24 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
             apiKey: provider.apiKey,
             ...(provider.baseUrl.trim() ? { baseURL: provider.baseUrl.trim() } : {}),
           })(modelId);
+      const sessionKind = session.agent.kind === "personal" ? "personal" : "workspace";
+      const bot = sessionKind === "personal" ? botFiles?.(session.agent.agentId) : undefined;
+      const authorize = (action: string, detail?: string) =>
+        authorizePersonalAction(session, action, detail);
       const localTools = createLocalTools({
-        cwd: normalizeLocalCwd(session.agent.cwd),
+        cwd: sessionKind === "personal" ? root : normalizeLocalCwd(session.agent.cwd),
         searchApiKey,
+        kind: sessionKind,
+        ...(sessionKind === "personal" ? { authorize } : {}),
+        ...(bot
+          ? {
+              appendMemory: (text: string, _scope: "workspace" | "global", important: boolean) =>
+                appendMemoryAt(bot.memory, text, important),
+            }
+          : {}),
+        ...(orchestrationTools
+          ? { extraTools: orchestrationTools(session.agent.id, sessionKind, authorize) }
+          : {}),
         askUser: (question, choices) => {
           const id = uniqueId("ask");
           const labels = new Map(choices.map((label, index) => [`option-${index}`, label]));
@@ -1283,23 +1532,37 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       const tools = hostedSearch
         ? { ...localTools, web_search: anthropic!.tools.webSearch_20250305({ maxUses: 5 }) }
         : localTools;
-      // Memory lives outside the workspace; read it each turn so notes saved by
-      // the remember tool apply immediately.
+      // SOUL.md and memory are read each turn so user edits and remember notes
+      // apply to the next message.
       const workspaceCwd = normalizeLocalCwd(session.agent.cwd);
-      // Instructions sit above memory: they are the project's own rules, while
-      // memory is what the agent learned while working here.
-      const [memory, instructions] = await Promise.all([
-        readLocalMemory(workspaceCwd).catch(() => ""),
-        readLocalInstructions(workspaceCwd).catch(() => ""),
-      ]);
+      const [memory, instructions, soul] = sessionKind === "personal"
+        ? await Promise.all([
+            (bot ? readMemoryInjectionAt(bot.memory) : readLocalGlobalMemory()).catch(() => ""),
+            Promise.resolve(""),
+            (bot ? readSoulAt(bot.soul) : readPersonalSoul()).catch(() => DEFAULT_SOUL),
+          ])
+        : [
+            ...(await Promise.all([
+              readLocalMemory(workspaceCwd).catch(() => ""),
+              readLocalInstructions(workspaceCwd).catch(() => ""),
+            ])),
+            "",
+          ];
       const window = recentMessages(session.messages);
       let summaryNote = "";
       if (window.omitted > 0) {
         summaryNote = await summarizeDropped(session, window.omitted, model, window.opening);
       }
       const systemPrompt = [
-        session.systemPrompt,
+        soul || session.systemPrompt,
         `# Current date\n\n${currentDateNote()}\nUser messages start with the local date, time and UTC offset they were sent at, in square brackets; use them to tell how much time passed between turns.`,
+        `# Reply style\nReply in the language the user just used unless they ask for another. Apologize at most once for a concrete mistake; after you have acknowledged it, do not bring it up again or open later replies by commenting on your previous tone—just answer the current message.`,
+        bot?.name
+          ? `# Bot identity\nYour name is ${bot.name}. Use it when referring to yourself; it is managed by the app rather than stored in SOUL.md.`
+          : "",
+        bot?.label
+          ? `# Bot file\nYour persona file is ${bot.label}. When the user describes how you should speak, behave or what you should not do, update this file with edit_file or write_file and briefly tell the user what you saved. Keep SOUL.md for persona, style, responsibilities and boundaries; the bot name comes from the app. Changes apply from the next turn.`
+          : "",
         instructions ? `# Project instructions\n\n${instructions}` : "",
         memory ? `# Memory\n${memory}` : "",
         summaryNote,
@@ -1347,11 +1610,13 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
               }),
             }
           : {}),
-        // Without a ceiling a model can ramble until the provider cuts it off
-        // mid-sentence. Chat-completions endpoints (DeepSeek among them) cap
-        // max_tokens at 8k, so only the Messages path gets room above its
-        // thinking budget.
-        maxOutputTokens: anthropic && thinking ? 16_000 : 8_192,
+        // Trust the catalog's output ceiling when it declares one: a flat 8k
+        // cap truncated large HTML/SVG cards mid-tool-call. Older or bare
+        // endpoints keep the conservative defaults (Chat Completions endpoints
+        // such as DeepSeek can cap max_tokens at 8k unless the catalog says
+        // otherwise; the Messages path gets room above its thinking budget).
+        maxOutputTokens: cachedModel?.maxOutputTokens
+          ?? (anthropic && thinking ? 16_000 : 8_192),
         tools,
         stopWhen: stepCountIs(MAX_STEPS),
         abortSignal: controller.signal,
@@ -1451,6 +1716,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       // A provider that stops at its output ceiling ends the stream cleanly, so
       // the reply just stops mid-sentence and looks finished. Say it was cut.
       if (!controller.signal.aborted && !errorEmitted && finishReason === "length") {
+        errorEmitted = true;
         emit(session, {
           type: "error",
           message: "The reply reached the model's output limit and was cut off. Ask it to continue.",
@@ -1476,7 +1742,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         finishReason,
       });
       emitEvent(session, {
-        type: controller.signal.aborted ? "turn_canceled" : "turn_completed",
+        type: controller.signal.aborted ? "turn_canceled" : errorEmitted ? "turn_failed" : "turn_completed",
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1506,6 +1772,14 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
       });
     } finally {
       if (session.controller === controller) session.controller = null;
+      if (repairMissingAssistantTail(session.messages, session.messageTimes, session.entries)) {
+        console.log("[local] repaired missing assistant tail", {
+          agentId: session.agent.id,
+        });
+      }
+      // Flush the final model history now instead of leaving it only in the
+      // debounced timer; backgrounding right after a reply used to lose it.
+      void persistSession(session);
     }
   };
 
@@ -1581,6 +1855,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
 
     async close() {
       closed = true;
+      flushOnBackground.remove();
       for (const session of sessions.values()) session.controller?.abort();
       await this.flush();
       sessions.clear();
@@ -1634,7 +1909,10 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
     },
 
     async createAgent(createOptions: CreateAgentOptions) {
-      const workspaceCwd = normalizeLocalCwd(createOptions.cwd || root);
+      // Local is a single personal assistant whose computer is the sandbox
+      // root; every conversation is one of its sessions.
+      const kind = "personal" as const;
+      const workspaceCwd = normalizeLocalCwd(root);
       // Models belong to a provider; fall back to the first configured one so a
       // new session does not start on a provider the user never set up.
       const preferred = providers.find((entry) => entry.apiKey.trim()) ?? providers[0];
@@ -1645,7 +1923,9 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         workspaceCwd,
         createOptions.model ?? defaultModel,
         provider?.id ?? "local-0",
-        createOptions.systemPrompt || SYSTEM_PROMPT,
+        createOptions.systemPrompt || DEFAULT_SOUL,
+        kind,
+        createOptions.agentId,
       ).agent;
       console.log("[local] createAgent", { id: agent.id, cwd: agent.cwd, model: agent.model });
       return agent;

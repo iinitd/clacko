@@ -57,8 +57,7 @@ import { useI18n } from "../../src/i18n";
 import { normalizeWorkspaceCwd } from "../../src/stores/workspace-session-key";
 import { useEditorStore } from "../../src/stores/editor-store";
 import { previewDirectoryEntries, useFilesStore } from "../../src/stores/files-store";
-import { usePreferencesStore, workspaceEmojiKey } from "../../src/stores/preferences-store";
-import { parseWorkspaceDoodle, WorkspaceDoodle } from "../../src/components/WorkspaceDoodle";
+import { usePreferencesStore } from "../../src/stores/preferences-store";
 import { useKeyboardInset } from "../../src/hooks/use-keyboard-inset";
 import { useCompactLayout } from "../../src/hooks/use-compact-layout";
 import { useRouter } from "expo-router";
@@ -367,12 +366,6 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const runningSessions = useAgentActivityStore((s) => s.running);
   const activeConnectionId = useConnectionStore((s) => s.activeConnectionId);
   const activeAgentId = useSessionStore((s) => s.agentId);
-  const sessionCwd = useSessionStore((s) => s.cwd);
-  const workspaceEmojis = usePreferencesStore((s) => s.workspaceEmojis);
-  const activeWorkspaceIcon = activeConnectionId && sessionCwd
-    ? workspaceEmojis[workspaceEmojiKey(activeConnectionId, sessionCwd)]
-    : undefined;
-  const activeWorkspaceDoodle = parseWorkspaceDoodle(activeWorkspaceIcon);
   const dotRing = useTheme().palette.statusDotRing;
   // A session that started running again is showing its breathing icon; its
   // older completion mark must not also leave the header dot on.
@@ -889,17 +882,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           }
         >
           <View style={styles.workspacesGlyph}>
-            {activeWorkspaceDoodle ? (
-              <WorkspaceDoodle
-                name={activeWorkspaceDoodle}
-                size={19}
-                color={theme.colors.textSecondary}
-              />
-            ) : activeWorkspaceIcon ? (
-              <Text style={styles.workspacesEmoji}>{activeWorkspaceIcon}</Text>
-            ) : (
-              <Icon name="grid" size={19} color={theme.colors.textSecondary} />
-            )}
+            <Icon name="grid" size={19} color={theme.colors.textSecondary} />
             {hasCompletedSession ? (
               <View style={[styles.workspacesDot, { borderColor: dotRing }]} />
             ) : null}
@@ -1093,6 +1076,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           <View
             style={[
               styles.pageSheet,
+              !navSubpage && styles.pageSheetCanvas,
               connectionFormPage && styles.connectionPickerPage,
               { paddingBottom: insets.bottom },
             ]}
@@ -1100,7 +1084,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             <View
               style={[
                 styles.pageSheetHeader,
-                navSubpage ? null : styles.pageSheetHeaderFlush,
+                navSubpage ? null : styles.pageSheetHeaderMain,
+                !navSubpage && styles.pageSheetHeaderWhite,
                 connectionFormPage && styles.connectionPickerHeader,
               ]}
             >
@@ -1191,9 +1176,8 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                       <Icon name="plus" size={16} color={theme.colors.primary} />
                     </PressableRow>
                     {savedConnections.map((entry) => {
-                      const name = isBuiltInLocalConnection(entry)
-                        ? "Clacko"
-                        : entry.alias?.trim() || entry.label;
+                      const name = entry.alias?.trim()
+                        || (isBuiltInLocalConnection(entry) ? "Clacko" : entry.label);
                       const kind = isBuiltInLocalConnection(entry)
                         ? t("connection.builtIn")
                         : entry.mode === "opencode"
@@ -1338,12 +1322,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     height: 21,
     alignItems: "center",
     justifyContent: "center",
-  },
-  workspacesEmoji: {
-    fontSize: 16,
-    lineHeight: 21,
-    textAlign: "center",
-    includeFontPadding: false,
   },
   workspacesDot: {
     position: "absolute",
@@ -1597,6 +1575,12 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  pageSheetCanvas: {
+    backgroundColor: theme.colors.canvas,
+  },
+  pageSheetHeaderWhite: {
+    backgroundColor: theme.colors.background,
+  },
   pageSheetHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1613,8 +1597,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     justifyContent: "center",
     borderRadius: THEME.radii.md,
   },
-  pageSheetHeaderFlush: {
-    borderBottomWidth: 0,
+  pageSheetHeaderMain: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.border,
   },
   sheetTabRow: {
     paddingHorizontal: THEME.spacing.lg,

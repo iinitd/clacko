@@ -30,6 +30,24 @@ export interface BackendUsage {
   contextMaxTokens?: number;
 }
 
+export interface BackendDelegationInfo {
+  /** Conversation that delegated or spawned this one. */
+  callerId: string;
+  callerAgentId?: string;
+  /** Entry that triggered it, e.g. "app", "agent", "schedule". */
+  channel: string;
+  action: string;
+  policy: {
+    decision: "allow" | "ask" | "deny";
+    rule: string;
+    note?: string;
+    approvedBy?: "policy" | "user";
+    decidedAt: string;
+  };
+  startedAt: string;
+  finishedAt?: string;
+}
+
 export interface BackendAgent {
   /** An opaque writing-conversation ID, distinct from a configured runtime/profile ID. */
   id: string;
@@ -38,9 +56,16 @@ export interface BackendAgent {
   modeId?: string;
   cwd: string;
   workspaceId?: string;
+  /** Long-lived owner identity and its kind; local conversations carry both. */
+  agentId?: string;
+  kind?: "personal" | "workspace";
   model: string | null;
   status: BackendAgentStatus;
   title: string | null;
+  /** Parent conversation when this one was delegated or spawned by another. */
+  parentId?: string | null;
+  /** Trigger source, policy verdict and lifetime for delegated conversations. */
+  delegation?: BackendDelegationInfo;
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
@@ -50,6 +75,14 @@ export interface BackendAgent {
 
 export interface BackendAgentEntry {
   agent: BackendAgent;
+}
+
+/** A named persona (bot) on backends that support multiple bots. */
+export interface BackendBot {
+  id: string;
+  name: string;
+  avatar?: string;
+  createdAt?: string;
 }
 
 export interface BackendWorkspaceEntry {
@@ -91,6 +124,9 @@ export interface CreateAgentOptions {
   cwd: string;
   model?: string;
   workspaceId?: string;
+  /** Owner bot for conversations created on an orchestrated local host. */
+  kind?: "personal" | "workspace";
+  agentId?: string;
   /**
    * Session-level instructions: the writing prompt, a persona, a carried-over
    * summary. Backends that own a system prompt apply it when the conversation
@@ -120,6 +156,18 @@ export interface BackendPermissionAction {
   behavior: "allow" | "deny";
 }
 
+export interface BackendPermissionQuestion {
+  /** Stable answer key; defaults to the header or question index. */
+  key?: string;
+  header?: string;
+  question: string;
+  options?: Array<{ label: string; description?: string }>;
+  multiSelect?: boolean;
+  allowOther?: boolean;
+  placeholder?: string;
+  allowEmpty?: boolean;
+}
+
 export interface BackendPermissionRequest {
   id: string;
   /** "question" is the agent asking for a decision, not for tool approval. */
@@ -127,8 +175,12 @@ export interface BackendPermissionRequest {
   name?: string;
   title?: string;
   description?: string;
+  /** "policy" asks the reader to confirm an orchestration action; never auto-approve it. */
+  source?: "policy";
   /** Set when the reader has to type an answer rather than pick one. */
   input?: { kind: "text" | "number" };
+  /** Structured multi-question forms (Paseo); answers go back keyed by header/key. */
+  questions?: BackendPermissionQuestion[];
   actions?: BackendPermissionAction[];
 }
 
@@ -137,6 +189,8 @@ export interface BackendPermissionResponse {
   selectedActionId?: string;
   /** Typed answer for a request that asked for input. */
   answer?: string;
+  /** Answers for a structured question request, keyed by question key/header. */
+  answers?: Record<string, string | string[]>;
 }
 
 export type BackendTimelineItem =
@@ -268,6 +322,8 @@ export interface AgentModelDefinition {
   apiBaseUrl?: string;
   /** Whether the protocol can run the provider's hosted web search. */
   supportsSearch?: boolean;
+  /** Maximum output tokens advertised by the provider's model catalog. */
+  maxOutputTokens?: number;
   /** Thinking controls the model advertises. */
   reasoning?: {
     supported: boolean;
@@ -295,6 +351,8 @@ export interface WriterBackend {
   connect(): Promise<void>;
   close(): Promise<void>;
   setReconnectEnabled(enabled: boolean): void;
+  /** Optional: the app returned to the foreground; verify or resume the connection. */
+  onAppForeground?(): void;
   getConnectionState(): ConnectionState;
   subscribeConnectionStatus(listener: (state: ConnectionState) => void): () => void;
   getLastServerInfoMessage(): { version: string | null } | null;
@@ -364,4 +422,14 @@ export interface WriterBackend {
   onAgentStream(listener: (message: BackendAgentStreamMessage) => void): () => void;
   onAgentUpdate(listener: (message: BackendAgentUpdateMessage) => void): () => void;
   onPermissionRequest(listener: (message: BackendPermissionRequestMessage) => void): () => void;
+  /** Optional multi-bot persona API (Local). */
+  listBots?(): Promise<BackendBot[]>;
+  createBot?(name: string, avatar?: string): Promise<BackendBot>;
+  renameBot?(id: string, name: string): Promise<BackendBot>;
+  /** Edit a bot's name and avatar in one step. */
+  updateBot?(id: string, patch: { name?: string; avatar?: string }): Promise<BackendBot>;
+  /** Hide a bot, archive its conversation and move its files aside. */
+  archiveBot?(id: string): Promise<void>;
+  /** Optional: seed an assistant message into a conversation without a model turn. */
+  appendAssistantMessage?(agentId: string, text: string): Promise<void>;
 }

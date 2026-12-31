@@ -77,10 +77,46 @@ export function createLocalTools(options: {
   searchApiKey?: string;
   /** Asks the reader something; resolves with the chosen option, or null. */
   askUser?: (question: string, options: string[]) => Promise<string | null>;
+  kind?: "personal" | "workspace";
+  /** Policy check for mutating file tools; returns a refusal message or null. */
+  authorize?: (action: string, detail?: string) => Promise<string | null>;
+  /** Write to the active bot's memory file instead of the default global one. */
+  appendMemory?: (text: string, scope: "workspace" | "global", important: boolean) => Promise<string>;
+  extraTools?: Record<string, unknown>;
 }) {
-  const { cwd, searchApiKey, askUser } = options;
+  const {
+    cwd,
+    searchApiKey,
+    askUser,
+    kind = "workspace",
+    authorize,
+    appendMemory,
+    extraTools,
+  } = options;
+  const checkPolicy = async (action: string, detail?: string): Promise<string | null> => {
+    if (!authorize) return null;
+    try {
+      return await authorize(action, detail);
+    } catch (error) {
+      return `Blocked: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  };
 
-  return {
+  const tools = {
+    show_html: tool({
+      description:
+        "Render a self-contained HTML snippet as a rich visual card in the chat: charts, dashboards, comparison tables, diagrams, styled layouts. Use inline CSS and inline SVG only. No JavaScript, iframes, forms, external images/fonts/scripts or network URLs. Keep it compact (under ~520px tall); content must be readable on phone width. Optional height sets the initial frame height.",
+      inputSchema: zodSchema(
+        z.object({
+          title: z.string().optional().describe("Short card title for accessibility."),
+          html: z.string().describe("HTML fragment (inline CSS/SVG only)."),
+          height: z.number().min(80).max(560).optional().describe("Initial height in px; auto-measured after render."),
+        }),
+      ),
+      execute: async ({ title }) =>
+        `HTML card${title ? ` "${title}"` : ""} is visible to the user. Do not repeat its content; respond briefly or wait for their reaction.`,
+    }),
+
     ask_user: tool({
       description:
         "Ask the reader a question and wait for their answer. Use it only when a decision is genuinely theirs to make. The answer comes back as the chosen option; if they dismiss it, nothing is chosen.",
@@ -158,11 +194,14 @@ export function createLocalTools(options: {
           content: z.string().describe("Complete file content."),
         }),
       ),
-      execute: async ({ path, content }) =>
-        attemptText(async () => {
+      execute: async ({ path, content }) => {
+        const denied = await checkPolicy("write_file", path);
+        if (denied) return denied;
+        return attemptText(async () => {
           await writeLocalFile(cwd, path, content);
           return `Wrote ${path} (${content.length} characters).`;
-        }, "Check the folder path with list_directory; parent folders are created automatically."),
+        }, "Check the folder path with list_directory; parent folders are created automatically.");
+      },
     }),
 
     edit_file: tool({
@@ -175,8 +214,10 @@ export function createLocalTools(options: {
           new_text: z.string().describe("Replacement text."),
         }),
       ),
-      execute: async ({ path, old_text, new_text }) =>
-        attemptText(async () => {
+      execute: async ({ path, old_text, new_text }) => {
+        const denied = await checkPolicy("edit_file", path);
+        if (denied) return denied;
+        return attemptText(async () => {
           const text = await readLocalText(cwd, path);
           const first = text.indexOf(old_text);
           if (first < 0) return `Edit rejected: old_text was not found in ${path}. Read the file and copy the exact text.`;
@@ -185,7 +226,8 @@ export function createLocalTools(options: {
           }
           await writeLocalFile(cwd, path, text.slice(0, first) + new_text + text.slice(first + old_text.length));
           return `Edited ${path}.`;
-        }, "Read the file first; edit_file needs an exact, unique fragment."),
+        }, "Read the file first; edit_file needs an exact, unique fragment.");
+      },
     }),
 
     move_file: tool({
@@ -197,12 +239,15 @@ export function createLocalTools(options: {
           to: z.string().describe("Workspace-relative destination path or folder."),
         }),
       ),
-      execute: async ({ from, to }) =>
-        attemptText(async () => {
+      execute: async ({ from, to }) => {
+        const denied = await checkPolicy("move_file", `${from} -> ${to}`);
+        if (denied) return denied;
+        return attemptText(async () => {
           const result = await moveLocalEntry(cwd, from, to);
           const shape = result.directory ? "folder" : `${result.size} bytes`;
           return `Moved ${result.from} to ${result.to} (${shape}).`;
-        }, "Check both paths with list_directory; a destination that already exists is refused."),
+        }, "Check both paths with list_directory; a destination that already exists is refused.");
+      },
     }),
 
     copy_file: tool({
@@ -214,12 +259,15 @@ export function createLocalTools(options: {
           to: z.string().describe("Workspace-relative destination path or folder."),
         }),
       ),
-      execute: async ({ from, to }) =>
-        attemptText(async () => {
+      execute: async ({ from, to }) => {
+        const denied = await checkPolicy("copy_file", `${from} -> ${to}`);
+        if (denied) return denied;
+        return attemptText(async () => {
           const result = await copyLocalEntry(cwd, from, to);
           const shape = result.directory ? "folder" : `${result.size} bytes`;
           return `Copied ${result.from} to ${result.to} (${shape}).`;
-        }, "Check both paths with list_directory; a destination that already exists is refused."),
+        }, "Check both paths with list_directory; a destination that already exists is refused.");
+      },
     }),
 
     create_directory: tool({
@@ -230,11 +278,14 @@ export function createLocalTools(options: {
           path: z.string().describe("Workspace-relative folder path."),
         }),
       ),
-      execute: async ({ path }) =>
-        attemptText(async () => {
+      execute: async ({ path }) => {
+        const denied = await checkPolicy("create_directory", path);
+        if (denied) return denied;
+        return attemptText(async () => {
           await makeLocalDirectory(cwd, path);
           return `Created folder ${path}.`;
-        }, "Check list_directory first: the folder may already exist."),
+        }, "Check list_directory first: the folder may already exist.");
+      },
     }),
 
     delete_path: tool({
@@ -245,25 +296,40 @@ export function createLocalTools(options: {
           path: z.string().describe("Workspace-relative file or folder path."),
         }),
       ),
-      execute: async ({ path }) =>
-        attemptText(async () => {
+      execute: async ({ path }) => {
+        const denied = await checkPolicy("delete_path", path);
+        if (denied) return denied;
+        return attemptText(async () => {
           await trashLocalEntry(cwd, path);
           return `Deleted ${path} (moved to trash).`;
-        }, "Check the path with list_directory before deleting."),
+        }, "Check the path with list_directory before deleting.");
+      },
     }),
 
     remember: tool({
       description:
-        "Save a durable note to the built-in memory. Use workspace scope for facts about the current workspace, and global scope for preferences that should follow every workspace. Memory is shown to you automatically in later turns.",
+        "Save a durable note to memory. Set important=true for long-lived core preferences or facts that should never be dropped; otherwise it goes into the recent notes. Memory is shown to you automatically in later turns.",
       inputSchema: zodSchema(
         z.object({
           text: z.string().describe("The note to remember. One short paragraph."),
           scope: z.enum(["workspace", "global"]).optional().describe("Defaults to the current workspace."),
+          important: z
+            .boolean()
+            .optional()
+            .describe("True for long-lived core preferences or facts; false or omitted for recent notes."),
         }),
       ),
-      execute: async ({ text, scope }) =>
+      execute: async ({ text, scope, important }) =>
         attemptText(
-          () => appendLocalMemory(cwd, text, scope ?? "workspace"),
+          () =>
+            appendMemory
+              ? appendMemory(text, scope ?? "workspace", important ?? false)
+              : appendLocalMemory(
+                  cwd,
+                  text,
+                  kind === "personal" ? "global" : (scope ?? "workspace"),
+                  important ?? false,
+                ),
           "The note was not saved. Continue the task without it; memory is best-effort.",
         ),
     }),
@@ -396,4 +462,5 @@ export function createLocalTools(options: {
         }, "The reader service may be rate limited; wait a moment or use web_search."),
     }),
   };
+  return extraTools ? { ...tools, ...extraTools } as typeof tools : tools;
 }

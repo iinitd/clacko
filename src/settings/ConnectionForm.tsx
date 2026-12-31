@@ -32,7 +32,8 @@ type Transport =
   | "paseo-direct"
   | "paseo-relay"
   | "opencode-direct"
-  | "opencode-pair";
+  | "opencode-pair"
+  | "clacko-direct";
 
 // Tavily web search is wired end to end but stays out of the form until the
 // feature is ready to show.
@@ -43,6 +44,7 @@ const TRANSPORT_TITLE_KEYS = {
   "paseo-relay": "connection.relay",
   "opencode-direct": "connection.direct",
   "opencode-pair": "connection.pair",
+  "clacko-direct": "connection.direct",
 } as const;
 
 /**
@@ -72,6 +74,8 @@ export function ConnectionForm({
     opencodeUsername,
     opencodePassword,
     opencodePairLink,
+    clackoUrl,
+    clackoToken,
     localSearchApiKey,
     localProviders,
     alias,
@@ -84,6 +88,8 @@ export function ConnectionForm({
     setOpenCodeUsername,
     setOpenCodePassword,
     setOpenCodePairLink,
+    setClackoUrl,
+    setClackoToken,
     setLocalSearchApiKey,
     setLocalProviders,
     updateConnectionFromForm,
@@ -100,6 +106,8 @@ export function ConnectionForm({
       opencodeUsername: state.opencodeUsername,
       opencodePassword: state.opencodePassword,
       opencodePairLink: state.opencodePairLink,
+      clackoUrl: state.clackoUrl,
+      clackoToken: state.clackoToken,
       localSearchApiKey: state.localSearchApiKey,
       localProviders: state.localProviders,
       alias: state.alias,
@@ -112,6 +120,8 @@ export function ConnectionForm({
       setOpenCodeUsername: state.setOpenCodeUsername,
       setOpenCodePassword: state.setOpenCodePassword,
       setOpenCodePairLink: state.setOpenCodePairLink,
+      setClackoUrl: state.setClackoUrl,
+      setClackoToken: state.setClackoToken,
       setLocalSearchApiKey: state.setLocalSearchApiKey,
       setLocalProviders: state.setLocalProviders,
       updateConnectionFromForm: state.updateConnectionFromForm,
@@ -121,7 +131,7 @@ export function ConnectionForm({
     })),
   );
 
-  const [backend, setBackend] = useState<"opencode" | "paseo" | "local">("opencode");
+  const [backend, setBackend] = useState<"opencode" | "paseo" | "local" | "clacko">("opencode");
   const [transport, setTransport] = useState<Transport>("opencode-direct");
   const [revealedKeys, setRevealedKeys] = useState<number[]>([]);
   const [connecting, setConnecting] = useState(false);
@@ -175,6 +185,10 @@ export function ConnectionForm({
       if (mode !== "local") setMode("local");
       return;
     }
+    if (transport.startsWith("clacko")) {
+      if (mode !== "clacko") setMode("clacko");
+      return;
+    }
     if (transport.startsWith("opencode")) {
       if (mode !== "opencode") setMode("opencode");
       return;
@@ -185,7 +199,7 @@ export function ConnectionForm({
 
   useEffect(() => {
     if (!editing) return;
-    setAlias(builtInLocal ? "Clacko" : editing.alias ?? editing.label);
+    setAlias(editing.alias?.trim() || (builtInLocal ? "Clacko" : editing.label));
     if (editing.mode === "local") {
       setBackend("local");
       setMode("local");
@@ -203,6 +217,14 @@ export function ConnectionForm({
       setOpenCodePassword(editing.password ?? "");
       setOpenCodePairLink("");
       setTransport("opencode-direct");
+      return;
+    }
+    if (editing.mode === "clacko") {
+      setBackend("clacko");
+      setMode("clacko");
+      setClackoUrl(editing.endpoint);
+      setClackoToken(editing.token ?? "");
+      setTransport("clacko-direct");
       return;
     }
     setBackend("paseo");
@@ -308,6 +330,21 @@ export function ConnectionForm({
         </View>
       );
     }
+    if (transport === "clacko-direct") {
+      return (
+        <UrlFields
+          value={clackoUrl}
+          onChange={setClackoUrl}
+          schemes={{ plain: "http", secure: "https" }}
+          defaultPort="4097"
+          password={clackoToken}
+          onPasswordChange={setClackoToken}
+          passwordLabel={t("connection.token")}
+          passwordPlaceholder={t("connection.tokenPlaceholder")}
+          insecureHint={t("connection.insecureClacko")}
+        />
+      );
+    }
     return (
       <UrlFields
         value={opencodeUrl}
@@ -331,17 +368,21 @@ export function ConnectionForm({
     provider.enabled !== false && Boolean(provider.apiKey.trim()));
 
   const backendOptions =
-    backend === "opencode"
-      ? (["opencode-direct", "opencode-pair"] as const)
-      : (["paseo-direct", "paseo-relay"] as const);
+    backend === "clacko"
+      ? (["clacko-direct"] as const)
+      : backend === "opencode"
+        ? (["opencode-direct", "opencode-pair"] as const)
+        : (["paseo-direct", "paseo-relay"] as const);
   const transportHint =
-    transport === "opencode-direct"
-      ? t("connection.opencodeHint")
-      : transport === "opencode-pair"
-        ? t("connection.pairLinkHint")
-          : transport === "paseo-direct"
-            ? t("connection.paseoDirectHint")
-            : t("connection.pairingLinkHint");
+    transport === "clacko-direct"
+      ? t("connection.clackoHint")
+      : transport === "opencode-direct"
+        ? t("connection.opencodeHint")
+        : transport === "opencode-pair"
+          ? t("connection.pairLinkHint")
+            : transport === "paseo-direct"
+              ? t("connection.paseoDirectHint")
+              : t("connection.pairingLinkHint");
 
   return (
     <View style={styles.form}>
@@ -350,44 +391,36 @@ export function ConnectionForm({
           <View style={styles.section}>
             <View style={styles.row}>
               <Text style={styles.rowLabel}>{t("connection.name")}</Text>
-              {builtInLocal ? (
-                <View style={styles.rowValue}>
-                  <Text style={styles.rowValueText}>Clacko</Text>
-                </View>
-              ) : (
-                <>
-                  <TextInput
-                    ref={nameInput}
-                    style={[styles.rowInput, nameError ? styles.rowInputInvalid : null]}
-                    value={alias}
-                    onChangeText={(text) => {
-                      setAlias(text);
-                      if (nameError && text.trim()) setNameError(null);
-                    }}
-                    placeholder={t("connection.namePlaceholder")}
-                    placeholderTextColor={theme.colors.textMuted}
-                    autoCapitalize="words"
-                    autoCorrect={false}
-                  />
-                  <Pressable
-                    style={({ pressed }) => [styles.diceButton, pressed && styles.diceButtonPressed]}
-                    onPress={() => {
-                      hapticTap("light");
-                      setAlias(
-                        randomAlias(
-                          alias,
-                          savedConnections.map((entry) => entry.alias ?? ""),
-                        ),
-                      );
-                      setNameError(null);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t("connection.namePlaceholder")}
-                  >
-                    <Icon name="dice" size={18} color={theme.colors.textSecondary} />
-                  </Pressable>
-                </>
-              )}
+              <TextInput
+                ref={nameInput}
+                style={[styles.rowInput, nameError ? styles.rowInputInvalid : null]}
+                value={alias}
+                onChangeText={(text) => {
+                  setAlias(text);
+                  if (nameError && text.trim()) setNameError(null);
+                }}
+                placeholder={t("connection.namePlaceholder")}
+                placeholderTextColor={theme.colors.textMuted}
+                autoCapitalize="words"
+                autoCorrect={false}
+              />
+              <Pressable
+                style={({ pressed }) => [styles.diceButton, pressed && styles.diceButtonPressed]}
+                onPress={() => {
+                  hapticTap("light");
+                  setAlias(
+                    randomAlias(
+                      alias,
+                      savedConnections.map((entry) => entry.alias ?? ""),
+                    ),
+                  );
+                  setNameError(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={t("connection.namePlaceholder")}
+              >
+                <Icon name="dice" size={18} color={theme.colors.textSecondary} />
+              </Pressable>
             </View>
             {nameError ? <Text style={styles.rowError}>{nameError}</Text> : null}
           </View>
@@ -698,9 +731,9 @@ export function ConnectionForm({
               <View style={styles.pillRow}>
                 <Text style={styles.rowLabel}>{t("connection.backend")}</Text>
                 <View style={styles.pillOptions}>
-                  {(["opencode", "paseo"] as const).map((value) => {
+                  {(["opencode", "paseo", "clacko"] as const).map((value) => {
                     const active = backend === value;
-                    const label = value === "opencode" ? "OpenCode" : "Paseo";
+                    const label = value === "opencode" ? "OpenCode" : value === "clacko" ? "Clacko CLI" : "Paseo";
                     return (
                       <Pressable
                         key={value}
@@ -713,7 +746,7 @@ export function ConnectionForm({
                           if (active) return;
                           hapticTap("selection");
                           setBackend(value);
-                          setTransport(value === "opencode" ? "opencode-direct" : "paseo-direct");
+                          setTransport(value === "opencode" ? "opencode-direct" : value === "clacko" ? "clacko-direct" : "paseo-direct");
                         }}
                         disabled={isBusy}
                         accessibilityRole="button"

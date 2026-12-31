@@ -6,7 +6,7 @@
     "@ai-sdk/anthropic": "^4.0.111",
     "@ai-sdk/openai": "^4.0.125",
     "@expo/metro-runtime": "~57.0.16",
-    "@getpaseo/client": "^0.1.97",
+    "@getpaseo/client": "^0.22.4",
     "@mdgate/epub": "^0.6.26",
     "@mdgate/mobi": "^0.6.26",
     "@noble/hashes": "^1.8.0",

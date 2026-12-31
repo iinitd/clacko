@@ -17,6 +17,7 @@ export type {
   BackendPermissionRequestMessage,
   BackendPermissionResponse,
   BackendProviderEntry,
+  BackendBot,
   BackendSessionMode,
   BackendProvidersSnapshot,
   BackendStreamEvent,
@@ -43,6 +44,9 @@ export { createOpenClawClient, connectOpenClawGateway } from "./openclaw/connect
 export type { OpenClawConnectionOptions } from "./openclaw/transport";
 
 export { connectOpenCodeServer } from "./opencode/connection";
+export { connectClackoDaemon } from "./clacko/connection";
+export type { ClackoConnectionOptions } from "./clacko/adapter";
+export { ClackoBackend } from "./clacko/adapter";
 export { parseOpenCodePairLink, redeemOpenCodePairLink } from "./opencode/pair";
 export type { OpenCodePairResult } from "./opencode/pair";
 export type { OpenCodeConnectionOptions } from "./opencode/transport";

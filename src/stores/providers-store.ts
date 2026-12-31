@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   AgentModelDefinition,
   ProviderStatus,
+  WriterBackend,
 } from "../backend";
 import { useConnectionStore } from "./connection-store";
 import { normalizeWorkspaceCwd } from "./workspace-session-key";
@@ -31,6 +32,8 @@ interface ProvidersStore {
   loadedAt: number | null;
   loadedCwd: string | null;
   loadedProvider: string | null;
+  /** Connection the cached entries came from; a switch must never reuse them. */
+  loadedConnectionId: string | null;
   error: string | null;
 
   loadProviders: (options?: { cwd?: string; force?: boolean }) => Promise<void>;
@@ -40,6 +43,11 @@ interface ProvidersStore {
 
 const STALE_MS = 60_000;
 let providersGeneration = 0;
+let loadSequence = 0;
+// The request that currently owns the loading flag. A stale request from a
+// previous client/connection must never keep a newer connection waiting or
+// leave its spinner stuck.
+let activeLoad: { token: number; client: WriterBackend; connectionId: string | null } | null = null;
 
 export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
   entries: [],
@@ -47,37 +55,56 @@ export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
   loadedAt: null,
   loadedCwd: null,
   loadedProvider: null,
+  loadedConnectionId: null,
   error: null,
 
   loadProviders: async (options) => {
     const client = useConnectionStore.getState().client;
+    const connectionId = useConnectionStore.getState().activeConnectionId;
     if (!client) {
       set({ error: "Not connected to backend" });
       return;
     }
 
     const requestedCwd = options?.cwd ? normalizeWorkspaceCwd(options.cwd) : null;
-    const requestedProvider = client.kind === "openclaw" || client.kind === "opencode"
+    const requestedProvider = client.kind === "openclaw" || client.kind === "opencode" || client.kind === "clacko"
       ? useSessionStore.getState().provider
       : null;
-    const { loadedAt, loadedCwd, loadedProvider, loading } = get();
-    if (loading) {
+    const { loadedAt, loadedCwd, loadedProvider, loadedConnectionId, loading } = get();
+    const ownerIsHere =
+      activeLoad !== null &&
+      activeLoad.token === loadSequence &&
+      activeLoad.client === client &&
+      activeLoad.connectionId === connectionId;
+    if (loading && ownerIsHere) {
       const generation = providersGeneration;
+      const waitingToken = activeLoad!.token;
       await new Promise<void>((resolve) => {
         const unsubscribe = useProvidersStore.subscribe((state) => {
-          if (state.loading) return;
+          if (state.loading && activeLoad?.token === waitingToken) return;
           unsubscribe();
           resolve();
         });
-        if (!get().loading) { unsubscribe(); resolve(); }
+        if (!(get().loading && activeLoad?.token === waitingToken)) {
+          unsubscribe();
+          resolve();
+        }
       });
-      if (generation !== providersGeneration || useConnectionStore.getState().client !== client) return;
+      if (
+        generation !== providersGeneration ||
+        useConnectionStore.getState().client !== client ||
+        useConnectionStore.getState().activeConnectionId !== connectionId
+      ) return;
       // An in-flight snapshot may have been requested for another directory.
-      // Scoped opening must await its own snapshot before choosing defaults.
-      return get().loadProviders(options);
+      // Scoped opening must await its own snapshot before choosing defaults;
+      // a matching in-flight load already satisfies a forced refresh, so do
+      // not start a redundant second request and spinner cycle.
+      return get().loadProviders({ ...options, force: false });
     }
+    const connectionChanged = loadedConnectionId !== connectionId;
     if (
       !options?.force &&
+      !connectionChanged &&
       loadedCwd === requestedCwd &&
       loadedProvider === requestedProvider &&
       loadedAt !== null &&
@@ -88,9 +115,18 @@ export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
     }
 
     const generation = providersGeneration;
-    const isCurrent = () => generation === providersGeneration && useConnectionStore.getState().client === client;
+    const token = ++loadSequence;
+    activeLoad = { token, client, connectionId };
+    const isCurrent = () =>
+      token === loadSequence &&
+      activeLoad?.token === token &&
+      generation === providersGeneration &&
+      useConnectionStore.getState().client === client &&
+      useConnectionStore.getState().activeConnectionId === connectionId;
     set({ loading: true, error: null,
-      ...(loadedCwd !== requestedCwd || loadedProvider !== requestedProvider ? { entries: [], loadedAt: null } : {}) });
+      ...(connectionChanged || loadedCwd !== requestedCwd || loadedProvider !== requestedProvider
+        ? { entries: [], loadedAt: null }
+        : {}) });
     try {
       const snapshot = await client.getProvidersSnapshot(
         options?.cwd ? { cwd: options.cwd } : undefined,
@@ -114,13 +150,22 @@ export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
         models: e.models ?? [],
         defaultModeId: e.defaultModeId,
       }));
-      set({ entries, loading: false, loadedAt: Date.now(), loadedCwd: requestedCwd, loadedProvider: requestedProvider });
+      activeLoad = null;
+      set({
+        entries,
+        loading: false,
+        loadedAt: Date.now(),
+        loadedCwd: requestedCwd,
+        loadedProvider: requestedProvider,
+        loadedConnectionId: connectionId,
+      });
     } catch (err) {
       if (!isCurrent()) return;
       console.log("[models] providers failed", {
         kind: client.kind,
         message: err instanceof Error ? err.message : String(err),
       });
+      activeLoad = null;
       set({
         loading: false,
         error: err instanceof Error ? err.message : "Failed to load providers",
@@ -134,6 +179,16 @@ export const useProvidersStore = create<ProvidersStore>()((set, get) => ({
 
   reset: () => {
     providersGeneration++;
-    set({ entries: [], loading: false, loadedAt: null, loadedCwd: null, loadedProvider: null, error: null });
+    loadSequence++;
+    activeLoad = null;
+    set({
+      entries: [],
+      loading: false,
+      loadedAt: null,
+      loadedCwd: null,
+      loadedProvider: null,
+      loadedConnectionId: null,
+      error: null,
+    });
   },
 }));

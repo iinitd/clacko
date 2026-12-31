@@ -61,7 +61,7 @@ export const ChatInput = memo(function ChatInput({
   // with its message and goes out when the run ends. OpenCode accepts images
   // natively, the local harness forwards them as content parts, and the Paseo
   // daemon takes base64 images on its message request.
-  const canAttach = (backendKind === "opencode" || backendKind === "local" || backendKind === "paseo") && canCompose;
+  const canAttach = (backendKind === "opencode" || backendKind === "local" || backendKind === "paseo" || backendKind === "clacko") && canCompose;
 
   async function handleSend() {
     const trimmed = text.trim();

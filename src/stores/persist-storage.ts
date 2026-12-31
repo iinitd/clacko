@@ -11,9 +11,8 @@ import {
 import { createJSONStorage, type StateStorage } from "zustand/middleware";
 import { appDataRoot } from "../storage/app-paths";
 
-// Config lives in the app data directory, outside the local workspace. The
-// files are plain JSON so a later iCloud layer can sync them. AsyncStorage is
-// the web backend only. Credentials stay in connections.json.
+// Connection and preference config lives in the private app data directory as
+// plain JSON; bot files and bots.json stay in Documents/.clacko instead.
 
 const WRITE_DELAY_MS = 250;
 
@@ -27,8 +26,12 @@ const FILE_NAMES: Record<string, string> = {
   "clacko-workspace-settings": "workspace-settings.json",
 };
 
+function fileNameFor(name: string): string {
+  return FILE_NAMES[name] ?? `${encodeURIComponent(name)}.json`;
+}
+
 function fileFor(name: string): string {
-  return `${configDirectory()}/${FILE_NAMES[name] ?? `${encodeURIComponent(name)}.json`}`;
+  return `${configDirectory()}/${fileNameFor(name)}`;
 }
 
 const pending = new Map<string, string>();

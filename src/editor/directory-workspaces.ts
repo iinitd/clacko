@@ -90,6 +90,7 @@ export function groupDirectoryWorkspaces(
 
   for (const entry of sessions) {
     if (entry.agent.archivedAt) continue;
+    if (entry.agent.kind === "personal") continue;
     const project = (entry.agent.workspaceId
       ? projectOfWorkspaceId.get(entry.agent.workspaceId)
       : undefined) ?? projectOfCwd.get(normalizeWorkspaceCwd(entry.agent.cwd));

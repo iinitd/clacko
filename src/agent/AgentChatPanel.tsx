@@ -9,6 +9,7 @@ import {
   Platform,
   Alert,
   Animated,
+  Switch,
   Easing,
   Pressable,
   TextInput,
@@ -30,6 +31,7 @@ import {
 } from "../stores/backend-catalog-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
+import { localProviderLabelForId } from "../backend/local/presets";
 import { useCachedTranscript } from "../stores/transcript-cache-store";
 import { useQuietProcess, useWorkspaceStore } from "../stores/workspace-store";
 import { t as translate, useI18n } from "../i18n";
@@ -38,7 +40,9 @@ import { useWriterOpeningStore } from "../stores/writer-opening-store";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { ActivityRow, ActivitySheet, ChatMessageItem } from "./ChatMessageItem";
+import { GeneratedHtmlCard } from "./GeneratedHtmlCard";
 import { ActivityDot, TypingDots } from "../components/TypingDots";
+import { MessageAvatar } from "../components/MessageAvatar";
 import { ChatInput } from "./ChatInput";
 import { PromptDialog } from "../components/PromptDialog";
 import { RingSpinner } from "../components/RingSpinner";
@@ -63,6 +67,7 @@ import type { BackendAgentEntry } from "../backend";
 type DisplayRow =
   | { type: "item"; key: string; item: StreamItem }
   | { type: "activity"; key: string; items: Array<ThoughtItem | ToolCallItem> }
+  | { type: "html"; key: string; item: ToolCallItem }
   // Shown between sending and the first streamed step, so the turn never looks
   // like it was swallowed. Quiet workspaces show only the dots, and a press
   // opens the process that is hidden from the transcript.
@@ -85,6 +90,12 @@ function groupRows(items: StreamItem[], quietProcess = false): DisplayRow[] {
   };
 
   for (const item of items) {
+    // The local show_html tool renders a rich card instead of a process row.
+    if (item.kind === "tool_call" && item.name === "show_html" && item.input !== undefined) {
+      flushRun();
+      rows.push({ type: "html", key: item.id, item });
+      continue;
+    }
     // Reasoning and tool calls are one continuous activity stream: the agent
     // thinks, acts, thinks again, and the transcript reads better as one row.
     if (item.kind === "thought" || item.kind === "tool_call") {
@@ -242,14 +253,21 @@ const LoadingRow = memo(function LoadingRow() {
 const DisplayRowItem = memo(function DisplayRowItem({
   row,
   streaming,
+  botAvatar,
+  showAssistantAvatar,
+  showUserAvatar,
   onRetry,
   onOpenActivity,
 }: {
   row: DisplayRow;
   streaming: boolean;
+  botAvatar?: string | null;
+  showAssistantAvatar?: boolean;
+  showUserAvatar?: boolean;
   onRetry?: (text: string) => void;
   onOpenActivity?: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   if (row.type === "activity") {
     return <ActivityRow items={row.items} streaming={streaming} />;
   }
@@ -259,10 +277,39 @@ const DisplayRowItem = memo(function DisplayRowItem({
   if (row.type === "loading") {
     return <LoadingRow />;
   }
-  return <ChatMessageItem item={row.item} onRetry={onRetry} />;
+  if (row.type === "html") {
+    if (!showAssistantAvatar) return <GeneratedHtmlCard input={row.item.input} />;
+    return (
+      <View style={styles.botCardRow}>
+        <MessageAvatar role="assistant" avatar={botAvatar} />
+        <View style={styles.botCardBody}>
+          <GeneratedHtmlCard input={row.item.input} embedded />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <ChatMessageItem
+      item={row.item}
+      avatar={botAvatar}
+      showAssistantAvatar={showAssistantAvatar}
+      showUserAvatar={showUserAvatar}
+      onRetry={onRetry}
+    />
+  );
 });
 
-function AgentTranscript({ active = true }: { active?: boolean }) {
+function AgentTranscript({
+  active = true,
+  botAvatar,
+  showAssistantAvatar,
+  showUserAvatar,
+}: {
+  active?: boolean;
+  botAvatar?: string | null;
+  showAssistantAvatar?: boolean;
+  showUserAvatar?: boolean;
+}) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
@@ -278,10 +325,15 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
   const { tail: liveTail, head: liveHead } = useRenderTimeline();
   const liveAgentId = useSessionStore((state) => state.agentId);
   const liveCwd = useSessionStore((state) => state.cwd);
+  const liveKind = useSessionStore((state) => state.kind);
+  const liveBotId = useSessionStore((state) => state.botId);
   const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const cachedTranscript = useCachedTranscript(activeConnectionId, liveAgentId);
   const timelineLoading = useSessionStore((state) => state.timelineLoading);
-  const quietProcess = useQuietProcess(activeConnectionId, liveCwd);
+  const quietProcess = useQuietProcess(activeConnectionId, liveCwd, {
+    kind: liveKind,
+    botId: liveBotId,
+  });
   const cachedMatches =
     cachedTranscript !== null &&
     (cachedTranscript.tail.length > 0 || cachedTranscript.head.length > 0) &&
@@ -463,15 +515,16 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
   // otherwise the newest run already committed, so the dots can still explain
   // themselves after a reload.
   const activityItems = useMemo(() => {
-    const fromHead = head.filter(
-      (item): item is ThoughtItem | ToolCallItem =>
-        item.kind === "thought" || item.kind === "tool_call",
-    );
+    const isActivity = (item: StreamItem): item is ThoughtItem | ToolCallItem =>
+      item.kind === "thought" ||
+      (item.kind === "tool_call" &&
+        !(item.name === "show_html" && item.input !== undefined));
+    const fromHead = head.filter(isActivity);
     if (fromHead.length > 0) return fromHead;
     const run: Array<ThoughtItem | ToolCallItem> = [];
     for (let index = tail.length - 1; index >= 0; index -= 1) {
       const item = tail[index]!;
-      if (item.kind === "thought" || item.kind === "tool_call") run.unshift(item);
+      if (isActivity(item)) run.unshift(item);
       else if (run.length > 0) break;
     }
     return run;
@@ -483,13 +536,16 @@ function AgentTranscript({ active = true }: { active?: boolean }) {
       <DisplayRowItem
         row={item}
         streaming={isStreaming && index === 0}
+        botAvatar={botAvatar}
+        showAssistantAvatar={showAssistantAvatar}
+        showUserAvatar={showUserAvatar}
         // Only the newest row may retry: an older interruption has newer turns
         // after it, and rerunning it out of order would rewrite the context.
         onRetry={!isStreaming && index === 0 ? retryInterruptedTurn : undefined}
         onOpenActivity={() => setActivityOpen(true)}
       />
     ),
-    [isStreaming, retryInterruptedTurn],
+    [botAvatar, isStreaming, retryInterruptedTurn, showAssistantAvatar, showUserAvatar],
   );
 
   return (
@@ -606,9 +662,14 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
   // A question's options are easy to hit by accident, so a tap only selects one
   // and the explicit confirm sends it. Permission prompts stay one tap.
   const [selectedAction, setSelectedAction] = useState<number | null>(null);
+  // Structured multi-question forms (Paseo) keep one draft per question.
+  const [questionDrafts, setQuestionDrafts] = useState<
+    Array<{ selected: number[]; text: string }>
+  >([]);
   useEffect(() => {
     setAnswer("");
     setSelectedAction(null);
+    setQuestionDrafts((request?.questions ?? []).map(() => ({ selected: [], text: "" })));
   }, [request?.id]);
   if (!request) return null;
 
@@ -620,6 +681,58 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
   const actions = request.actions?.length
     ? request.actions
     : [{ id: "", label: t("chat.permissionDeny"), behavior: "deny" as const }];
+  const questions = request.questions ?? [];
+  const structured = questions.length > 0;
+  const draftFor = (index: number) =>
+    questionDrafts[index] ?? { selected: [] as number[], text: "" };
+  const updateDraft = (index: number, patch: Partial<{ selected: number[]; text: string }>) => {
+    setQuestionDrafts((previous) => {
+      const next = questions.map((_, questionIndex) => (
+        previous[questionIndex] ?? { selected: [] as number[], text: "" }
+      ));
+      next[index] = { ...next[index]!, ...patch };
+      return next;
+    });
+  };
+  const allowsText = (question: (typeof questions)[number]) =>
+    !question.options?.length || question.allowOther === true;
+  const questionAnswered = (
+    question: (typeof questions)[number],
+    draft: { selected: number[]; text: string },
+  ) => {
+    if (allowsText(question) && draft.text.trim()) return true;
+    if (draft.selected.length > 0) return true;
+    return question.allowEmpty === true;
+  };
+  const structuredReady =
+    structured && questions.every((question, index) => questionAnswered(question, draftFor(index)));
+  const buildQuestionAnswers = () => {
+    const answers: Record<string, string | string[]> = {};
+    questions.forEach((question, index) => {
+      const draft = draftFor(index);
+      const text = draft.text.trim();
+      const labels = draft.selected
+        .map((optionIndex) => question.options?.[optionIndex]?.label)
+        .filter((label): label is string => Boolean(label));
+      const allowText = allowsText(question);
+      const key = question.key || question.header || `Question ${index + 1}`;
+      if (question.multiSelect) {
+        const values = [...labels, ...(allowText && text ? [text] : [])];
+        if (values.length > 0) answers[key] = values;
+        else if (question.allowEmpty) answers[key] = [];
+      } else {
+        const value = allowText && text ? text : labels[0];
+        if (value !== undefined) answers[key] = value;
+        else if (question.allowEmpty) answers[key] = "";
+      }
+    });
+    return answers;
+  };
+  const dismissQuestion = () => {
+    hapticTap("selection");
+    const deny = request.actions?.find((action) => action.behavior === "deny");
+    void respond(deny?.id || null);
+  };
 
   return (
     <View style={styles.permissionCard}>
@@ -629,7 +742,90 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
       {request.description ? (
         <Text style={styles.permissionText}>{request.description}</Text>
       ) : null}
-      {request.input ? (
+      {structured ? (
+        <View style={styles.permissionQuestions}>
+          {questions.map((question, index) => {
+            const draft = draftFor(index);
+            const options = question.options ?? [];
+            const allowText = allowsText(question);
+            return (
+              <View key={question.key || index} style={styles.permissionQuestion}>
+                {question.header ? (
+                  <Text style={styles.permissionQuestionHeader}>{question.header}</Text>
+                ) : null}
+                {question.question && question.question !== question.header ? (
+                  <Text style={styles.permissionText}>{question.question}</Text>
+                ) : null}
+                {options.length > 0 ? (
+                  <View style={styles.permissionOptions}>
+                    {options.map((option, optionIndex) => {
+                      const selected = draft.selected.includes(optionIndex);
+                      return (
+                        <TouchableOpacity
+                          key={option.label + optionIndex}
+                          style={[
+                            styles.permissionOption,
+                            selected && styles.permissionActionSelected,
+                          ]}
+                          activeOpacity={0.7}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            hapticTap("selection");
+                            if (question.multiSelect) {
+                              updateDraft(index, {
+                                selected: selected
+                                  ? draft.selected.filter((value) => value !== optionIndex)
+                                  : [...draft.selected, optionIndex],
+                              });
+                              return;
+                            }
+                            updateDraft(index, { selected: [optionIndex], text: "" });
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.permissionOptionText,
+                              selected && styles.permissionActionTextSelected,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                          {option.description ? (
+                            <Text
+                              style={[
+                                styles.permissionOptionDescription,
+                                selected && styles.permissionOptionDescriptionSelected,
+                              ]}
+                            >
+                              {option.description}
+                            </Text>
+                          ) : null}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : null}
+                {allowText ? (
+                  <TextInput
+                    style={styles.permissionInput}
+                    value={draft.text}
+                    onChangeText={(text) => {
+                      updateDraft(index, {
+                        text,
+                        ...(question.multiSelect || !text ? {} : { selected: [] }),
+                      });
+                    }}
+                    placeholder={question.placeholder ?? t("chat.permissionAnswerPlaceholder")}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ) : request.input ? (
         <View style={styles.permissionInputRow}>
           <TextInput
             style={styles.permissionInput}
@@ -667,79 +863,115 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
           ) : null}
         </View>
       ) : null}
-      <View style={styles.permissionActions}>
-        {actions.map((action, index) => {
-          const deny = action.behavior === "deny";
-          const selected = isQuestion && selectedAction === index;
-          return (
-            <TouchableOpacity
-              key={action.id || "deny"}
-              style={[
-                styles.permissionAction,
-                deny && styles.permissionActionDeny,
-                selected && styles.permissionActionSelected,
-              ]}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityState={isQuestion ? { selected } : undefined}
-              onPress={() => {
-                hapticTap("selection");
-                if (isQuestion) {
-                  setSelectedAction(index);
-                  // Picking an option replaces whatever was typed.
-                  setAnswer("");
-                  return;
-                }
-                void respond(action.id || null);
-              }}
-            >
-              <Text
-                style={[
-                  styles.permissionActionText,
-                  deny && styles.permissionActionTextDeny,
-                  selected && styles.permissionActionTextSelected,
-                ]}
-                numberOfLines={1}
-              >
-                {action.label || (deny ? t("chat.permissionDeny") : t("chat.permissionAllow"))}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-        {isQuestion ? (
-          (() => {
-            const typed = answer.trim();
-            const ready = Boolean(typed) || selectedAction !== null;
+      {structured ? (
+        <View style={styles.permissionActions}>
+          <TouchableOpacity
+            style={[styles.permissionAction, styles.permissionActionDeny]}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            onPress={dismissQuestion}
+          >
+            <Text style={[styles.permissionActionText, styles.permissionActionTextDeny]}>
+              {request.actions?.find((action) => action.behavior === "deny")?.label ||
+                t("chat.permissionDeny")}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.permissionAction,
+              styles.permissionConfirm,
+              !structuredReady && styles.permissionActionDisabled,
+            ]}
+            activeOpacity={0.7}
+            disabled={!structuredReady}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !structuredReady }}
+            onPress={() => {
+              if (!structuredReady) return;
+              hapticTap("selection");
+              void respond(null, undefined, buildQuestionAnswers());
+            }}
+          >
+            <Text style={[styles.permissionActionText, styles.permissionConfirmText]}>
+              {t("chat.questionConfirm")}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.permissionActions}>
+          {actions.map((action, index) => {
+            const deny = action.behavior === "deny";
+            const selected = isQuestion && selectedAction === index;
             return (
               <TouchableOpacity
+                key={action.id || "deny"}
                 style={[
                   styles.permissionAction,
-                  styles.permissionConfirm,
-                  !ready && styles.permissionActionDisabled,
+                  deny && styles.permissionActionDeny,
+                  selected && styles.permissionActionSelected,
                 ]}
                 activeOpacity={0.7}
-                disabled={!ready}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !ready }}
+                accessibilityState={isQuestion ? { selected } : undefined}
                 onPress={() => {
-                  if (!ready) return;
                   hapticTap("selection");
-                  if (typed) {
-                    void respond(null, typed);
+                  if (isQuestion) {
+                    setSelectedAction(index);
+                    // Picking an option replaces whatever was typed.
+                    setAnswer("");
                     return;
                   }
-                  if (selectedAction === null) return;
-                  void respond(actions[selectedAction]?.id || null);
+                  void respond(action.id || null);
                 }}
               >
-                <Text style={[styles.permissionActionText, styles.permissionConfirmText]}>
-                  {t("chat.questionConfirm")}
+                <Text
+                  style={[
+                    styles.permissionActionText,
+                    deny && styles.permissionActionTextDeny,
+                    selected && styles.permissionActionTextSelected,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {action.label || (deny ? t("chat.permissionDeny") : t("chat.permissionAllow"))}
                 </Text>
               </TouchableOpacity>
             );
-          })()
-        ) : null}
-      </View>
+          })}
+          {isQuestion ? (
+            (() => {
+              const typed = answer.trim();
+              const ready = Boolean(typed) || selectedAction !== null;
+              return (
+                <TouchableOpacity
+                  style={[
+                    styles.permissionAction,
+                    styles.permissionConfirm,
+                    !ready && styles.permissionActionDisabled,
+                  ]}
+                  activeOpacity={0.7}
+                  disabled={!ready}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !ready }}
+                  onPress={() => {
+                    if (!ready) return;
+                    hapticTap("selection");
+                    if (typed) {
+                      void respond(null, typed);
+                      return;
+                    }
+                    if (selectedAction === null) return;
+                    void respond(actions[selectedAction]?.id || null);
+                  }}
+                >
+                  <Text style={[styles.permissionActionText, styles.permissionConfirmText]}>
+                    {t("chat.questionConfirm")}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })()
+          ) : null}
+        </View>
+      )}
     </View>
   );
 });
@@ -854,6 +1086,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const runningSessions = useAgentActivityStore((state) => state.running);
   const completedSessions = useAgentActivityStore((state) => state.completedAt);
   const cwd = useSessionStore((state) => state.cwd);
+  const activeKind = useSessionStore((state) => state.kind);
+  const activeBotId = useSessionStore((state) => state.botId);
   const workspaceId = useSessionStore((state) => state.workspaceId);
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
@@ -862,6 +1096,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const setModelReasoning = usePreferencesStore((state) => state.setModelReasoning);
   const client = useConnectionStore((state) => state.client);
   const connections = useConnectionStore((state) => state.connections);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const savedConnections = useConnectionStore((state) => state.savedConnections);
   const [providerOpen, setProviderOpen] = useState(false);
   const availableProviders = providerModels.filter((entry) => entry.available);
   // The row always reports which endpoint serves the session; only a local
@@ -869,17 +1105,35 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   const canSwitchProvider = client?.kind === "local" && availableProviders.length > 1;
   const localNeedsSetup = client?.kind === "local" && !localApiReady;
   const currentProviderEntry = providerModels.find((entry) => entry.provider === provider);
+  const activeSavedLocal = savedConnections.find(
+    (entry) => entry.id === activeConnectionId && entry.mode === "local",
+  );
+  const rawProviderLabel =
+    localProviderLabelForId(provider, activeSavedLocal?.localProviders) ??
+    currentProviderEntry?.label ??
+    provider ??
+    t("model.providerFallback");
   const currentProviderLabel =
-    currentProviderEntry?.label === "Built-in"
+    rawProviderLabel === "Built-in"
       ? t("connection.builtIn")
-      : currentProviderEntry?.label ?? provider ?? t("model.providerFallback");
+      : rawProviderLabel === "Custom"
+        ? t("connection.apiPresetCustom")
+        : rawProviderLabel;
 
-  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
-  const quietProcess = useQuietProcess(activeConnectionId, cwd);
+  // A restored session can open before the provider catalog was fetched
+  // (including a Paseo session after switching connections). Load it so the
+  // details panel and new-session picker already have models to show.
+  useEffect(() => {
+    if (!client) return;
+    void useProvidersStore.getState().loadProviders({ cwd: cwd ?? undefined });
+  }, [client, cwd]);
+  const quietProcess = useQuietProcess(activeConnectionId, cwd, {
+    kind: activeKind,
+    botId: activeBotId,
+  });
   const isSwitchingConnection = useConnectionStore((state) => state.isSwitchingConnection);
   const connectingConnectionIds = useConnectionStore((state) => state.connectingConnectionIds);
   const connectionState = useActiveConnectionState();
-  const savedConnections = useConnectionStore((state) => state.savedConnections);
   const cachedTranscript = useCachedTranscript(activeConnectionId, agentId);
   const showingCachedTranscript =
     !hasLiveTranscript &&
@@ -1016,7 +1270,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     const siblings = (source?.sessions ?? []).filter(
       ({ agent }) =>
         !agent.archivedAt &&
-        normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(item.agent.cwd),
+        (item.agent.kind === "personal"
+          ? agent.kind === "personal" &&
+            (!item.agent.agentId || agent.agentId === item.agent.agentId)
+          : agent.kind !== "personal" &&
+            normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(item.agent.cwd)),
     );
     const index = siblings.findIndex(({ agent }) => agent.id === item.agent.id);
     const replacement = index >= 0 ? siblings[index + 1] ?? siblings[index - 1] ?? null : null;
@@ -1094,21 +1352,50 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     }
   }
 
+  // Bots are one persistent conversation each: no session list or new chat.
+  const isPersonal = activeKind === "personal";
+  useEffect(() => {
+    if (isPersonal) setSwitcherOpen(false);
+  }, [isPersonal]);
+  const [activeBotAvatar, setActiveBotAvatar] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isPersonal || !activeBotId || !client?.listBots) {
+      setActiveBotAvatar(null);
+      return;
+    }
+    let cancelled = false;
+    void client
+      .listBots()
+      .then((bots) => {
+        if (cancelled) return;
+        const bot = bots.find((entry) => entry.id === activeBotId);
+        setActiveBotAvatar(bot ? bot.avatar ?? "robot" : null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isPersonal, activeBotId, client, entries]);
   const sessionSources = useMemo(
     () => entries.flatMap((source) => {
       if (source.connectionId !== activeConnectionId || !cwd) return [];
       const connection = connections.find((item) => item.id === source.connectionId);
       if (!connection) return [];
+      const personal = activeKind === "personal";
       return [{
         key: source.connectionId,
         source,
         data: source.sessions
-          .filter(({ agent }) => !agent.archivedAt &&
-            normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(cwd))
+          .filter(({ agent }) => !agent.archivedAt && (
+            personal
+              ? agent.kind === "personal" &&
+                (!activeBotId || agent.agentId === activeBotId)
+              : agent.kind !== "personal" && normalizeWorkspaceCwd(agent.cwd) === normalizeWorkspaceCwd(cwd)
+          ))
           .map(({ agent }): CatalogSession => ({ connectionId: source.connectionId, agent })),
       }];
     }),
-    [entries, connections, activeConnectionId, cwd],
+    [entries, connections, activeConnectionId, activeKind, activeBotId, cwd],
   );
 
   // The session sheet names the connection it belongs to. The same banner the
@@ -1206,8 +1493,8 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     : activeSessionTitle(entries, activeConnectionId, agentId);
 
   useEffect(() => {
-    onSessionListChange?.(switcherOpen, sessionTitle);
-  }, [onSessionListChange, sessionTitle, switcherOpen]);
+    onSessionListChange?.(isPersonal ? false : switcherOpen, sessionTitle);
+  }, [isPersonal, onSessionListChange, sessionTitle, switcherOpen]);
 
   async function switchToSession({ connectionId, agent }: CatalogSession) {
     const connection = useConnectionStore.getState();
@@ -1248,6 +1535,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   }
 
   async function startNewSession(selection: ProviderModelSelection) {
+    if (isPersonal) return;
     if (operationInFlight.current || useWriterOpeningStore.getState().opening || !cwd || !client || !activeConnectionId) return;
     const connection = useConnectionStore.getState();
     if (connection.isSwitchingConnection || connection.activeConnectionId !== activeConnectionId ||
@@ -1264,10 +1552,17 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     setNewSessionError(null);
     setNewSessionBusy(true);
     try {
-      const creation = useSessionStore.getState().createAgent(selection.provider, cwd, {
+      const currentSession = useSessionStore.getState();
+      const creation = currentSession.createAgent(selection.provider, cwd, {
         model: selection.model ?? undefined,
         mode: selection.mode,
         workspaceId: workspaceId ?? undefined,
+        ...(currentSession.kind === "personal"
+          ? {
+              kind: "personal" as const,
+              ...(currentSession.botId ? { botId: currentSession.botId } : {}),
+            }
+          : {}),
       });
       const restoreGeneration = useSessionStore.getState()._restoreGeneration;
       await creation;
@@ -1322,24 +1617,41 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       {showHeader ? (
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <TouchableOpacity
-              style={styles.headerSessionPicker}
-              activeOpacity={0.6}
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.chooseSession", { title: sessionTitle })}
-              accessibilityState={{ expanded: switcherOpen }}
-              onPress={() => {
-                hapticTap("light");
-                setSwitcherOpen((value) => !value);
-              }}
-            >
-              <Text style={styles.headerTitle} numberOfLines={1}>{sessionTitle}</Text>
-              <Icon
-                name={switcherOpen ? "chevron-up" : "chevron-down"}
-                size={16}
-                color={theme.colors.textSecondary}
-              />
-            </TouchableOpacity>
+            {isPersonal ? (
+              <TouchableOpacity
+                style={styles.headerSessionPicker}
+                activeOpacity={0.6}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.sessionInfo")}
+                accessibilityState={{ expanded: infoOpen }}
+                onPress={() => {
+                  hapticTap("light");
+                  setInfoOpen((value) => !value);
+                }}
+              >
+                <Text style={styles.headerTitle} numberOfLines={1}>{sessionTitle}</Text>
+                <Icon name="toc" size={15} color={theme.colors.textMuted} />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={styles.headerSessionPicker}
+                activeOpacity={0.6}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.chooseSession", { title: sessionTitle })}
+                accessibilityState={{ expanded: switcherOpen }}
+                onPress={() => {
+                  hapticTap("light");
+                  setSwitcherOpen((value) => !value);
+                }}
+              >
+                <Text style={styles.headerTitle} numberOfLines={1}>{sessionTitle}</Text>
+                <Icon
+                  name={switcherOpen ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={theme.colors.textSecondary}
+                />
+              </TouchableOpacity>
+            )}
             {isStreaming && (
               <>
                 <RingSpinner size={14} />
@@ -1361,7 +1673,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             {/* Sessions live in the body like the file browser: minimize on the
                 left opens them, the title's toc-shaped icon opens the details
                 that used to sit behind the right "…" button. */}
-            {switcherOpen || localNeedsSetup ? (
+            {switcherOpen || localNeedsSetup || isPersonal ? (
               <View style={styles.mobileHeaderSide} />
             ) : (
               <TouchableOpacity
@@ -1380,7 +1692,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 {hasUnreadSession ? <View style={styles.mobileHeaderMinimizeDot} /> : null}
               </TouchableOpacity>
             )}
-            {switcherOpen ? (
+            {!isPersonal && switcherOpen ? (
               // Session list page: plain centred page title, no back button;
               // tapping the open session row returns to the conversation.
               <View style={styles.mobileHeaderCenter}>
@@ -1450,7 +1762,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           />
         </Animated.View>
       ) : null}
-      {(showHeader || onRequestClose) && switcherOpen ? (
+      {(showHeader || onRequestClose) && !isPersonal && switcherOpen ? (
         <View style={[styles.sessionPage, { top: inlinePanelTop }]}>
           <View style={styles.sessionToolbar}>
             <PressableRow
@@ -1619,7 +1931,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           ]}
         >
           <View style={styles.infoBody}>
-            {currentSession ? (
+            {currentSession && !isPersonal ? (
               <TouchableOpacity
                 style={styles.switcherModelRow}
                 activeOpacity={0.6}
@@ -1674,7 +1986,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                     {availableProviders.map((entry) => {
                       const active = entry.provider === provider;
                       const label =
-                        entry.label === "Built-in" ? t("connection.builtIn") : entry.label;
+                        entry.label === "Built-in"
+                          ? t("connection.builtIn")
+                          : entry.label === "Custom"
+                            ? t("connection.apiPresetCustom")
+                            : entry.label;
                       return (
                         <PressableRow
                           key={entry.provider}
@@ -1755,8 +2071,28 @@ export const AgentChatPanel = memo(function AgentChatPanel({
                 )}
               </View>
             ) : null}
+            {isPersonal ? (
+              <View style={styles.switcherModelRow}>
+                <Text style={styles.switcherModelLabel}>{t("chat.hideProcess")}</Text>
+                <Switch
+                  value={quietProcess}
+                  onValueChange={(quiet) => {
+                    if (!activeConnectionId || !activeBotId) return;
+                    hapticTap("selection");
+                    useWorkspaceStore.getState().setBotQuietProcess(
+                      activeConnectionId,
+                      activeBotId,
+                      quiet,
+                    );
+                  }}
+                  trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+                  thumbColor={theme.colors.onPrimary}
+                  accessibilityLabel={t("chat.hideProcess")}
+                />
+              </View>
+            ) : null}
             <SessionUsageRow />
-            {currentSession ? (
+            {currentSession && !isPersonal ? (
               <View style={styles.infoActions}>
                 <TouchableOpacity
                   style={[styles.infoAction, styles.infoActionDanger]}
@@ -1780,7 +2116,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       ) : null}
 
       <ProviderModelPickerModal
-        visible={newSessionPickerOpen}
+        visible={newSessionPickerOpen && !isPersonal}
         initialProvider={provider}
         initialModel={model}
         allowProviderChange
@@ -1815,7 +2151,12 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         <LocalSetupFallback />
       ) : (
         <>
-          <AgentTranscript active={active} />
+          <AgentTranscript
+            active={active}
+            botAvatar={isPersonal ? activeBotAvatar : null}
+            showAssistantAvatar={isPersonal}
+            showUserAvatar={isPersonal}
+          />
           <PendingPermissionCard />
         </>
       )}
@@ -1856,6 +2197,42 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: theme.colors.textSecondary,
+  },
+  permissionQuestions: {
+    gap: 14,
+    marginTop: 2,
+  },
+  permissionQuestion: {
+    gap: 6,
+  },
+  permissionQuestionHeader: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: theme.colors.text,
+  },
+  permissionOptions: {
+    gap: 6,
+  },
+  permissionOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+    gap: 2,
+  },
+  permissionOptionText: {
+    fontSize: 14,
+    color: theme.colors.text,
+  },
+  permissionOptionDescription: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: theme.colors.textSecondary,
+  },
+  permissionOptionDescriptionSelected: {
+    color: theme.colors.onPrimary,
   },
   permissionInputRow: {
     flexDirection: "row",
@@ -2407,6 +2784,19 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   statusTapCatcherContent: {
     height: 4000,
+  },
+  botCardRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    alignSelf: "stretch",
+    gap: 8,
+    marginVertical: 5,
+  },
+  botCardBody: {
+    width: "76%",
+    maxWidth: "76%",
+    flexShrink: 1,
+    minWidth: 0,
   },
   messageList: {
     flex: 1,

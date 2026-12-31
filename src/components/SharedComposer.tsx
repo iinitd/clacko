@@ -95,7 +95,7 @@ export const SharedComposer = memo(function SharedComposer({
   const sendDisabled = !text.trim() && !hasRef;
   // A run in flight no longer blocks picking an image: it waits in the queue
   // with its message and goes out when the turn ends, same as the chat input.
-  const canAttach = (backendKind === "opencode" || backendKind === "local" || backendKind === "paseo") && canCompose;
+  const canAttach = (backendKind === "opencode" || backendKind === "local" || backendKind === "paseo" || backendKind === "clacko") && canCompose;
   const placeholder = localApiReady
     ? basePlaceholder
     : t("chat.notConfigured", { name: composerName });

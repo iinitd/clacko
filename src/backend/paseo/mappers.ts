@@ -27,6 +27,7 @@ import type {
   BackendAgentUpdateMessage,
   BackendDirectory,
   BackendFile,
+  BackendPermissionQuestion,
   BackendPermissionRequest,
   BackendPermissionRequestMessage,
   BackendProvidersSnapshot,
@@ -90,25 +91,82 @@ export function mapAgentEntry(entry: FetchAgentsEntry): BackendAgentEntry {
 }
 
 export function mapWorkspace(entry: FetchWorkspacesEntry): BackendWorkspaceEntry {
+  const rootPath = entry.projectRootPath ?? entry.workspaceDirectory ?? "";
   return {
     id: entry.id,
     title: entry.title ?? null,
     name: entry.name,
-    workspaceDirectory: entry.workspaceDirectory ?? entry.projectRootPath,
-    rootPath: entry.projectRootPath,
-    customName: entry.projectCustomName,
-    displayName: entry.projectDisplayName,
-    projectId: entry.projectId,
+    workspaceDirectory: entry.workspaceDirectory ?? rootPath,
+    rootPath,
+    customName: entry.projectCustomName ?? null,
+    displayName: entry.projectDisplayName ?? entry.projectCustomName ?? entry.name,
+    ...(entry.projectId ? { projectId: entry.projectId } : {}),
   };
 }
 
+function mapPermissionQuestions(
+  input: AgentPermissionRequest["input"],
+): BackendPermissionQuestion[] | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const rawQuestions = (input as Record<string, unknown>).questions;
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) return undefined;
+  const questions: BackendPermissionQuestion[] = [];
+  for (const [index, rawQuestion] of rawQuestions.entries()) {
+    if (!rawQuestion || typeof rawQuestion !== "object" || Array.isArray(rawQuestion)) continue;
+    const record = rawQuestion as Record<string, unknown>;
+    const header = typeof record.header === "string" && record.header.trim()
+      ? record.header.trim()
+      : undefined;
+    const question = typeof record.question === "string" && record.question.trim()
+      ? record.question.trim()
+      : header;
+    if (!question) continue;
+    const options = Array.isArray(record.options)
+      ? record.options.flatMap((rawOption) => {
+          if (!rawOption || typeof rawOption !== "object" || Array.isArray(rawOption)) return [];
+          const option = rawOption as Record<string, unknown>;
+          const label = typeof option.label === "string"
+            ? option.label
+            : typeof option.value === "string"
+              ? option.value
+              : undefined;
+          if (!label) return [];
+          return [{
+            label,
+            ...(typeof option.description === "string" && option.description
+              ? { description: option.description }
+              : {}),
+          }];
+        })
+      : undefined;
+    const key = typeof record.key === "string" && record.key.trim()
+      ? record.key.trim()
+      : header ?? `Question ${index + 1}`;
+    questions.push({
+      key,
+      ...(header ? { header } : {}),
+      question,
+      ...(options ? { options } : {}),
+      ...(record.multiSelect === true ? { multiSelect: true } : {}),
+      ...(record.allowOther === true ? { allowOther: true } : {}),
+      ...(typeof record.placeholder === "string" && record.placeholder
+        ? { placeholder: record.placeholder }
+        : {}),
+      ...(record.allowEmpty === true ? { allowEmpty: true } : {}),
+    });
+  }
+  return questions.length > 0 ? questions : undefined;
+}
+
 export function mapPermissionRequest(request: AgentPermissionRequest): BackendPermissionRequest {
+  const questions = mapPermissionQuestions(request.input);
   return {
     id: request.id,
     kind: request.kind,
     name: request.name,
     ...(request.title ? { title: request.title } : {}),
     ...(request.description ? { description: request.description } : {}),
+    ...(questions ? { questions } : {}),
     actions: request.actions?.map((action) => ({
       id: action.id,
       label: action.label,
