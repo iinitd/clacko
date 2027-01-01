@@ -59,12 +59,12 @@ function backendPreferencesFromState(state: ReturnType<typeof usePreferencesStor
     lastCwd: state.lastCwd,
     lastWorkspaceId: state.lastWorkspaceId,
     lastDocumentByCwd: state.lastDocumentByCwd,
+    lastFolioByCwd: state.lastFolioByCwd ?? {},
     scrollByDocument: state.scrollByDocument,
     agentIdByWorkspaceKey: state.agentIdByWorkspaceKey,
     queuedMessagesByAgent: state.queuedMessagesByAgent,
     recentWorkspaces: state.recentWorkspaces,
     recentSessions: state.recentSessions,
-    webPreviewRootCache: state.webPreviewRootCache,
   };
 }
 
@@ -76,12 +76,12 @@ function emptyBackendPreferences(): BackendPreferences {
     lastCwd: "/tmp/clacko",
     lastWorkspaceId: null,
     lastDocumentByCwd: {},
+    lastFolioByCwd: {},
     scrollByDocument: {},
     agentIdByWorkspaceKey: {},
     queuedMessagesByAgent: {},
     recentWorkspaces: [],
     recentSessions: [],
-    webPreviewRootCache: {},
   };
 }
 
@@ -199,12 +199,12 @@ function sanitizeBackendPreferences(value: unknown): BackendPreferences {
     lastCwd: asString(value.lastCwd, "/tmp/clacko"),
     lastWorkspaceId: typeof value.lastWorkspaceId === "string" ? value.lastWorkspaceId : null,
     lastDocumentByCwd: isRecord(value.lastDocumentByCwd) ? (value.lastDocumentByCwd as Record<string, string>) : {},
+    lastFolioByCwd: isRecord(value.lastFolioByCwd) ? (value.lastFolioByCwd as Record<string, string>) : {},
     scrollByDocument: isRecord(value.scrollByDocument) ? (value.scrollByDocument as Record<string, number>) : {},
     agentIdByWorkspaceKey: isRecord(value.agentIdByWorkspaceKey) ? (value.agentIdByWorkspaceKey as Record<string, string>) : {},
     queuedMessagesByAgent: isRecord(value.queuedMessagesByAgent) ? (value.queuedMessagesByAgent as any) : {},
     recentWorkspaces: Array.isArray(value.recentWorkspaces) ? (value.recentWorkspaces as any) : [],
     recentSessions: Array.isArray(value.recentSessions) ? (value.recentSessions as any) : [],
-    webPreviewRootCache: isRecord(value.webPreviewRootCache) ? (value.webPreviewRootCache as Record<string, string>) : {},
   };
 }
 
@@ -278,7 +278,6 @@ export function importConfig(json: string): { ok: true } | { ok: false; error: s
         queuedMessagesByAgent: activePrefs.queuedMessagesByAgent,
         recentWorkspaces: activePrefs.recentWorkspaces,
         recentSessions: activePrefs.recentSessions,
-        webPreviewRootCache: activePrefs.webPreviewRootCache,
       };
     }
 

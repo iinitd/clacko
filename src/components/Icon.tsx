@@ -27,6 +27,7 @@ export type IconName =
   | "toc"
   | "minimize"
   | "file"
+  | "folio"
   | "close"
   | "send"
   | "target"
@@ -204,6 +205,14 @@ export function Icon({
             {...common}
           />
           <Path d="M14 3v5.5a2.5 2.5 0 0 0 2.5 2.5H20" {...common} />
+        </>
+      ) : null}
+      {name === "folio" ? (
+        <>
+          <Rect x="4" y="4" width="16" height="16" rx="2.5" {...common} />
+          <Line x1="9" y1="4" x2="9" y2="20" {...common} />
+          <Line x1="12" y1="8.5" x2="16.5" y2="8.5" {...common} />
+          <Line x1="12" y1="12" x2="16.5" y2="12" {...common} />
         </>
       ) : null}
       {name === "close" ? (

@@ -1,4 +1,10 @@
-import type { BackendDirectory, BackendDirectoryEntry, BackendFile } from "../types";
+import type {
+  BackendDirectory,
+  BackendDirectoryEntry,
+  BackendFile,
+  BackendGitInfo,
+} from "../types";
+import { gitInfoCommand, parseGitInfo } from "../git-info";
 import type { OpenCodeTransport } from "./transport";
 import { asRecord, asString, OpenCodeRequestError } from "./wire";
 
@@ -46,8 +52,84 @@ function mimeKind(mime: string, path: string): BackendFile["kind"] {
   return "binary";
 }
 
+function extractShellText(value: unknown, depth = 0): string {
+  if (depth > 3 || value == null) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map((item) => extractShellText(item, depth + 1)).join("");
+  if (typeof value === "object") {
+    const record = asRecord(value);
+    for (const key of ["text", "output", "stdout", "stderr", "line", "data", "content", "result", "chunk"]) {
+      if (key in record) {
+        const text = extractShellText(record[key], depth + 1);
+        if (text) return text;
+      }
+    }
+  }
+  return "";
+}
+
+function shellOutput(info: Record<string, unknown>): string {
+  const pieces: string[] = [];
+  for (const key of ["stdout", "output", "text", "result", "log", "lines", "data", "content", "stderr"] as const) {
+    if (!(key in info)) continue;
+    const text = extractShellText(info[key]);
+    if (text) pieces.push(text);
+  }
+  return pieces.join("");
+}
+
 export class OpenCodeFiles {
   constructor(private readonly transport: OpenCodeTransport) {}
+
+  private async runShell(cwd: string, command: string): Promise<{ exit: number; output: string }> {
+    const location = `location[directory]=${cwd}`;
+    const created = await this.transport.requestJson<Record<string, unknown>>(`/api/shell?${location}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command }),
+    });
+    let info = asRecord(created.data);
+    const id = asString(info.id);
+    if (!id) throw new OpenCodeRequestError("PROTOCOL_ERROR", "OpenCode did not start the shell command.");
+    const deadline = Date.now() + 15_000;
+    // Always read the shell record at least once from GET: the POST answer may
+    // only carry the initial running state even for a fast command.
+    for (;;) {
+      if (Date.now() > deadline) {
+        await this.transport
+          .requestJson(`/api/shell/${encodeURIComponent(id)}?${location}`, { method: "DELETE" })
+          .catch(() => {});
+        throw new Error("OpenCode shell command timed out.");
+      }
+      const polled = await this.transport.requestJson<Record<string, unknown>>(
+        `/api/shell/${encodeURIComponent(id)}?${location}`,
+      );
+      info = asRecord(polled.data);
+      const status = asString(info.status);
+      if (status && status !== "running" && status !== "pending" && status !== "queued") break;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    let output = shellOutput(info);
+    try {
+      const captured = await this.transport.requestJson<Record<string, unknown>>(
+        `/api/shell/${encodeURIComponent(id)}/output?${location}`,
+      );
+      const data = asRecord(captured.data);
+      const text = asString(data.output);
+      if (text) output = text;
+    } catch {
+      // Fall back to inline output fields from the shell record.
+    }
+    return { exit: Number(info.exit ?? 1), output };
+  }
+
+  async getGitInfo(cwd: string): Promise<BackendGitInfo | null> {
+    const result = await this.runShell(cwd, gitInfoCommand());
+    if (!result.output.trim()) {
+      throw new Error(`Git command returned no output (OpenCode shell exit ${result.exit}).`);
+    }
+    return parseGitInfo(result.output);
+  }
 
   async listDirectory(cwd: string, path: string): Promise<BackendDirectory> {
     const target = normalizePath(cwd, path);

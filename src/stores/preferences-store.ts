@@ -116,12 +116,12 @@ export interface BackendPreferences {
   lastCwd: string;
   lastWorkspaceId: string | null;
   lastDocumentByCwd: Record<string, string>;
+  lastFolioByCwd: Record<string, string>;
   scrollByDocument: Record<string, number>;
   agentIdByWorkspaceKey: Record<string, string>;
   queuedMessagesByAgent: Record<string, PersistedQueuedMessage[]>;
   recentWorkspaces: RecentWorkspace[];
   recentSessions: RecentSession[];
-  webPreviewRootCache: Record<string, string>;
 }
 
 function emptyBackendPreferences(): BackendPreferences {
@@ -132,12 +132,12 @@ function emptyBackendPreferences(): BackendPreferences {
     lastCwd: "",
     lastWorkspaceId: null,
     lastDocumentByCwd: {},
+    lastFolioByCwd: {},
     scrollByDocument: {},
     agentIdByWorkspaceKey: {},
     queuedMessagesByAgent: {},
     recentWorkspaces: [],
     recentSessions: [],
-    webPreviewRootCache: {},
   };
 }
 
@@ -149,12 +149,12 @@ function backendPreferences(state: PreferencesStore): BackendPreferences {
     lastCwd: state.lastCwd,
     lastWorkspaceId: state.lastWorkspaceId,
     lastDocumentByCwd: state.lastDocumentByCwd,
+    lastFolioByCwd: state.lastFolioByCwd ?? {},
     scrollByDocument: state.scrollByDocument,
     agentIdByWorkspaceKey: state.agentIdByWorkspaceKey,
     queuedMessagesByAgent: state.queuedMessagesByAgent,
     recentWorkspaces: state.recentWorkspaces,
     recentSessions: state.recentSessions,
-    webPreviewRootCache: state.webPreviewRootCache,
   };
 }
 
@@ -195,7 +195,7 @@ interface PreferencesStore {
   toggleWorkspaceSource: (connectionId: string) => void;
   activeBackendKey: string | null;
   preferencesByBackend: Record<string, BackendPreferences>;
-  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "clacko" | "local") => void;
+  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "codex" | "clacko" | "local") => void;
   lastProvider: string | null;
   lastModel: string | null;
   // Thinking controls chosen in the model picker, keyed by model id. The local
@@ -210,6 +210,9 @@ interface PreferencesStore {
   setCommentPrompt: (value: string) => void;
   // Last opened document path (relative to cwd), keyed by workspace cwd.
   lastDocumentByCwd: Record<string, string>;
+  // Last selected Folio pill id per workspace cwd; takes priority over the last
+  // document when reopening a workspace.
+  lastFolioByCwd: Record<string, string>;
   // Last editor scroll offset (px), keyed by docScrollKey(cwd, path).
   scrollByDocument: Record<string, number>;
   // Current Paseo agent, keyed by stable workspace ID when available, otherwise
@@ -226,11 +229,6 @@ interface PreferencesStore {
   // Workspaces removed from the sidebar list, keyed by hiddenWorkspaceKey(). Local
   // only: the rows disappear here, while the backend and its sessions stay put.
   hiddenWorkspaces: Record<string, boolean>;
-  // Previously discovered web-preview root path, keyed by workspace ID (or by
-  // normalized cwd when no workspace id is available). "" means "preview lives
-  // at cwd root"; "__none__" means "no preview exists" — both are legitimate
-  // results we don't want to re-discover on every switch.
-  webPreviewRootCache: Record<string, string>;
   hasHydrated: boolean;
 
   setLastProvider: (provider: string | null) => void;
@@ -239,6 +237,9 @@ interface PreferencesStore {
   setLastCwd: (cwd: string) => void;
   setLastWorkspaceId: (workspaceId: string | null) => void;
   setLastDocument: (cwd: string, path: string) => void;
+  clearLastDocument: (cwd: string) => void;
+  setLastFolio: (cwd: string, folioId: string) => void;
+  clearLastFolio: (cwd: string) => void;
   setDocumentScroll: (cwd: string, path: string, offset: number) => void;
   getDocumentScroll: (cwd: string, path: string) => number;
   agentIdForWorkspace: (workspaceKey: string) => string | null;
@@ -254,8 +255,6 @@ interface PreferencesStore {
   removeRecentSession: (agentId: string) => void;
   hideWorkspace: (connectionId: string, cwd: string) => void;
   showWorkspace: (connectionId: string, cwd: string) => void;
-  webPreviewRootForKey: (key: string) => string | null;
-  setWebPreviewRootForKey: (key: string, root: string | null) => void;
   _setHydrated: () => void;
 }
 
@@ -320,13 +319,13 @@ export const usePreferencesStore = create<PreferencesStore>()(
       lastCwd: "/tmp/clacko",
       lastWorkspaceId: null,
       lastDocumentByCwd: {},
+      lastFolioByCwd: {},
       scrollByDocument: {},
       agentIdByWorkspaceKey: {},
       queuedMessagesByAgent: {},
       recentWorkspaces: [],
       recentSessions: [],
       hiddenWorkspaces: {},
-      webPreviewRootCache: {},
       hasHydrated: false,
 
       activateBackend: (key, kind) =>
@@ -363,6 +362,20 @@ export const usePreferencesStore = create<PreferencesStore>()(
         set((state) => ({
           lastDocumentByCwd: { ...state.lastDocumentByCwd, [cwd]: path },
         })),
+      clearLastDocument: (cwd) =>
+        set((state) => {
+          const { [cwd]: _removed, ...rest } = state.lastDocumentByCwd ?? {};
+          return { lastDocumentByCwd: rest };
+        }),
+      setLastFolio: (cwd, folioId) =>
+        set((state) => ({
+          lastFolioByCwd: { ...(state.lastFolioByCwd ?? {}), [cwd]: folioId },
+        })),
+      clearLastFolio: (cwd) =>
+        set((state) => {
+          const { [cwd]: _removed, ...rest } = state.lastFolioByCwd ?? {};
+          return { lastFolioByCwd: rest };
+        }),
       setDocumentScroll: (cwd, path, offset) =>
         set((state) => ({
           scrollByDocument: {
@@ -481,18 +494,6 @@ export const usePreferencesStore = create<PreferencesStore>()(
           if (!state.hiddenWorkspaces[key]) return state;
           const { [key]: _shown, ...hiddenWorkspaces } = state.hiddenWorkspaces;
           return { hiddenWorkspaces };
-        }),
-      webPreviewRootForKey: (key) => {
-        const value = get().webPreviewRootCache[key];
-        return typeof value === "string" ? value : null;
-      },
-      setWebPreviewRootForKey: (key, root) =>
-        set((state) => {
-          // null → cache "no preview" so we skip the discovery RPCs next time.
-          // "" is a legitimate hit (preview lives at cwd root).
-          const next = { ...state.webPreviewRootCache };
-          next[key] = root ?? "__none__";
-          return { webPreviewRootCache: next };
         }),
       _setHydrated: () => set({ hasHydrated: true }),
     }),

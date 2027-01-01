@@ -14,7 +14,7 @@ import {
   useConnectionStore,
 } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
-import { useWriterOpeningStore } from "../stores/writer-opening-store";
+import { hasCachedSwitchTarget, useWriterOpeningStore } from "../stores/writer-opening-store";
 import { localProviderPreset } from "../backend/local/presets";
 import { agentActivityKey, useAgentActivityStore } from "../stores/agent-activity-store";
 import {
@@ -180,12 +180,15 @@ function GroupExpandRow({
 export function WorkspacePane({
   bottomInset = 0,
   onSwitched,
+  scheduleSwitch,
   onAddConnection,
   onEditConnection,
   onChooseConnection,
 }: {
   bottomInset?: number;
   onSwitched?: () => void;
+  /** Host sheet: run the open after the sheet's dismissal animation. */
+  scheduleSwitch?: (run: () => void) => void;
   // The workspace tab is where a first-time setup lands, so its empty state is
   // also the way to add the first server. Hosts that do not own that form (the
   // desktop files pane) leave it out.
@@ -242,6 +245,7 @@ export function WorkspacePane({
   const [menuRowKey, setMenuRowKey] = useState<string | null>(null);
   const operationInFlight = useRef(false);
   const operationGeneration = useRef(0);
+  const newWorkspaceRequest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -293,19 +297,26 @@ export function WorkspacePane({
     const key = `personal:${source.connectionId}`;
     setBusyKey(key);
     onSwitched?.();
-    try {
-      const opened = await useWriterOpeningStore.getState().open({
-        connectionId: source.connectionId,
-        kind: "personal",
-      });
-      if (!mounted.current || generation !== operationGeneration.current) return;
-      if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
-    } finally {
-      if (generation === operationGeneration.current) {
-        operationInFlight.current = false;
-        if (mounted.current) setBusyKey(null);
+    const proceed = async () => {
+      try {
+        const opened = await useWriterOpeningStore.getState().open({
+          connectionId: source.connectionId,
+          kind: "personal",
+        });
+        if (!mounted.current || generation !== operationGeneration.current) return;
+        if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
+      } finally {
+        if (generation === operationGeneration.current) {
+          operationInFlight.current = false;
+          if (mounted.current) setBusyKey(null);
+        }
       }
+    };
+    if (scheduleSwitch) {
+      scheduleSwitch(() => { void proceed(); });
+      return;
     }
+    await proceed();
   }
 
   // Show the last known bot list immediately while the local backend is still
@@ -359,23 +370,36 @@ export function WorkspacePane({
     if (operationInFlight.current || opening || isSwitchingConnection) return;
     operationInFlight.current = true;
     const generation = ++operationGeneration.current;
-    if (options?.closeSheet !== false) onSwitched?.();
-    try {
-      const opened = await useWriterOpeningStore.getState().open({
-        connectionId,
-        kind: "personal",
-        botId: bot.id,
-      });
-      if (!mounted.current || generation !== operationGeneration.current) return;
-      if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
-    } finally {
-      if (generation === operationGeneration.current) {
-        operationInFlight.current = false;
+    const closeSheet = options?.closeSheet !== false;
+    const target = { connectionId, kind: "personal" as const, botId: bot.id };
+    if (closeSheet) onSwitched?.();
+    const proceed = async () => {
+      try {
+        const opened = await useWriterOpeningStore.getState().open(target);
+        if (!mounted.current || generation !== operationGeneration.current) return;
+        if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
+      } finally {
+        if (generation === operationGeneration.current) {
+          operationInFlight.current = false;
+        }
       }
+    };
+    if (closeSheet && scheduleSwitch && !hasCachedSwitchTarget(target)) {
+      scheduleSwitch(() => { void proceed(); });
+      return;
     }
+    await proceed();
   }
 
-  async function createBot(connectionId: string, rawName: string, avatar?: BotAvatarId) {
+  async function openBotEditor(connectionId: string, bot: BackendBot) {
+    setEditingBot({ connectionId, bot });
+  }
+
+  async function createBot(
+    connectionId: string,
+    rawName: string,
+    avatar?: BotAvatarId,
+  ) {
     const name = rawName.trim();
     if (!name || operationInFlight.current || opening || isSwitchingConnection) return;
     const local = connections.find((entry) => entry.id === connectionId);
@@ -501,24 +525,32 @@ export function WorkspacePane({
     operationInFlight.current = true;
     const generation = ++operationGeneration.current;
     setBusyKey(key);
-    // Leave the list on the tap. Waiting for the open meant the row sat there
-    // for the metadata round trip plus the sheet's own dismissal animation.
+    const target = {
+      connectionId: source.connectionId, cwd: ws.cwd, workspaceId: ws.id, label: ws.label,
+    };
+    // Cached targets can start opening on the tap; uncached ones wait for the
+    // sheet dismissal so the two animations do not fight on the JS thread.
     onSwitched?.();
-    try {
-      const opened = await useWriterOpeningStore.getState().open({
-        connectionId: source.connectionId, cwd: ws.cwd, workspaceId: ws.id, label: ws.label,
-      });
-      if (!mounted.current || generation !== operationGeneration.current) return;
-      // Opening a workspace shows its sessions, but does not mean every finished
-      // conversation was read. Keep each session's Done mark until that
-      // session is opened from the switcher.
-      if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
-    } finally {
-      if (generation === operationGeneration.current) {
-        operationInFlight.current = false;
-        if (mounted.current) setBusyKey(null);
+    const proceed = async () => {
+      try {
+        const opened = await useWriterOpeningStore.getState().open(target);
+        if (!mounted.current || generation !== operationGeneration.current) return;
+        // Opening a workspace shows its sessions, but does not mean every finished
+        // conversation was read. Keep each session's Done mark until that
+        // session is opened from the switcher.
+        if (!opened) showToast(useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"));
+      } finally {
+        if (generation === operationGeneration.current) {
+          operationInFlight.current = false;
+          if (mounted.current) setBusyKey(null);
+        }
       }
+    };
+    if (scheduleSwitch && !hasCachedSwitchTarget(target)) {
+      scheduleSwitch(() => { void proceed(); });
+      return;
     }
+    await proceed();
   }
 
   async function openFolder(source: BackendCatalogEntry, folder: string, label: string) {
@@ -528,45 +560,58 @@ export function WorkspacePane({
     operationInFlight.current = true;
     const generation = ++operationGeneration.current;
     setBusyKey(key);
-    try {
-      onSwitched?.();
-      const opened = await useWriterOpeningStore.getState().open({
-        connectionId: source.connectionId, cwd: folder, workspaceId: null, label,
-      });
-      if (!mounted.current || generation !== operationGeneration.current) return;
-      if (opened) {
-        // A new directory only enters the catalog after it has a session.
-        await useBackendCatalogStore.getState().refresh(source.connectionId, { workspaces: true });
-      } else {
-        const message = useWriterOpeningStore.getState().error;
-        if (message) setError({ connectionId: source.connectionId, message });
-        showToast(message ?? t("workspace.couldNotOpen"));
+    const target = { connectionId: source.connectionId, cwd: folder, workspaceId: null, label };
+    const proceed = async () => {
+      try {
+        const opened = await useWriterOpeningStore.getState().open(target);
+        if (!mounted.current || generation !== operationGeneration.current) return;
+        if (opened) {
+          // A new directory only enters the catalog after it has a session.
+          await useBackendCatalogStore.getState().refresh(source.connectionId, { workspaces: true });
+        } else {
+          const message = useWriterOpeningStore.getState().error;
+          if (message) setError({ connectionId: source.connectionId, message });
+          showToast(message ?? t("workspace.couldNotOpen"));
+        }
+      } finally {
+        if (generation === operationGeneration.current) {
+          operationInFlight.current = false;
+          if (mounted.current) setBusyKey(null);
+        }
       }
-    } finally {
-      if (generation === operationGeneration.current) {
-        operationInFlight.current = false;
-        if (mounted.current) setBusyKey(null);
-      }
+    };
+    onSwitched?.();
+    if (scheduleSwitch && !hasCachedSwitchTarget(target)) {
+      scheduleSwitch(() => { void proceed(); });
+      return;
     }
+    await proceed();
   }
 
   async function openConnection(source: BackendCatalogEntry) {
     if (operationInFlight.current || opening || isSwitchingConnection) return;
     dismissKeyboard();
     operationInFlight.current = true;
-    try {
-      onSwitched?.();
-      const opened = await useWriterOpeningStore.getState().open({
-        connectionId: source.connectionId,
-      });
-      if (!opened) {
-        const message = useWriterOpeningStore.getState().error;
-        if (message) setError({ connectionId: source.connectionId, message });
-        showToast(message ?? t("workspace.couldNotOpen"));
+    const proceed = async () => {
+      try {
+        const opened = await useWriterOpeningStore.getState().open({
+          connectionId: source.connectionId,
+        });
+        if (!opened) {
+          const message = useWriterOpeningStore.getState().error;
+          if (message) setError({ connectionId: source.connectionId, message });
+          showToast(message ?? t("workspace.couldNotOpen"));
+        }
+      } finally {
+        operationInFlight.current = false;
       }
-    } finally {
-      operationInFlight.current = false;
+    };
+    onSwitched?.();
+    if (scheduleSwitch) {
+      scheduleSwitch(() => { void proceed(); });
+      return;
     }
+    await proceed();
   }
 
   function labelForCwd(cwd: string): string {
@@ -607,12 +652,25 @@ export function WorkspacePane({
 
   function openNewWorkspace(source: BackendCatalogEntry) {
     if (operationInFlight.current || opening || isSwitchingConnection) return;
+    const request = ++newWorkspaceRequest.current;
+    const root = newWorkspaceRootFor(source);
     setNewWorkspaceSource(source);
-    setNewWorkspaceRoot(newWorkspaceRootFor(source));
+    setNewWorkspaceRoot(root);
     setNewWorkspaceVisible(true);
+    if (root) return;
+    // A fresh server may have no workspace or session yet (Codex derives its
+    // workspace list from existing threads). Ask the backend for a known host
+    // directory so the picker can still browse and create the first workspace.
+    const client = connections.find((entry) => entry.id === source.connectionId)?.client;
+    if (!client?.fetchDefaultDirectory) return;
+    void client.fetchDefaultDirectory().then((cwd) => {
+      if (newWorkspaceRequest.current !== request || !cwd) return;
+      setNewWorkspaceRoot((current) => current ?? { cwd, label: labelForCwd(cwd) });
+    }).catch(() => {});
   }
 
   function closeNewWorkspace() {
+    newWorkspaceRequest.current += 1;
     setNewWorkspaceVisible(false);
     setNewWorkspaceSource(null);
   }
@@ -882,7 +940,7 @@ export function WorkspacePane({
                 onPress={() => void openBot(localEntry.connectionId, bot)}
                 onLongPress={() => {
                   hapticTap("warning");
-                  setEditingBot({ connectionId: localEntry.connectionId, bot });
+                  void openBotEditor(localEntry.connectionId, bot);
                 }}
                 delayLongPress={350}
                 haptic="light"
@@ -1335,7 +1393,14 @@ export function WorkspacePane({
       onSubmit={(name, avatar) => {
         const target = editingBot;
         setEditingBot(null);
-        if (target) void updateBot(target.connectionId, target.bot.id, name, avatar);
+        if (target) {
+          void updateBot(
+            target.connectionId,
+            target.bot.id,
+            name,
+            avatar,
+          );
+        }
       }}
       onArchive={() => {
         const target = editingBot;

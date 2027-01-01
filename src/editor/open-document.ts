@@ -136,6 +136,7 @@ export async function openWorkspaceDocument(
     useEditorStore.getState().openDocument(path, basename(path), "", false);
     useContentStore.getState().openFile(path, "epub");
     usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
     return true;
   }
 
@@ -152,6 +153,7 @@ export async function openWorkspaceDocument(
     useEditorStore.getState().openDocument(path, basename(path), html, false);
     useContentStore.getState().openFile(path, "markdown");
     usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
     return true;
   }
 
@@ -160,6 +162,7 @@ export async function openWorkspaceDocument(
     useEditorStore.getState().openDocument(path, basename(path), "", false);
     useContentStore.getState().openFile(path, "pdf");
     usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
     return true;
   }
 
@@ -173,6 +176,7 @@ export async function openWorkspaceDocument(
       useEditorStore.getState().openDocument(path, basename(path), "", false);
       useContentStore.getState().openFile(path, "image");
       usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
       return true;
     }
     // SVG and desktop formats only a WebView draws: keep the document path.
@@ -186,6 +190,7 @@ export async function openWorkspaceDocument(
     useEditorStore.getState().openDocument(path, basename(path), html, false);
     useContentStore.getState().openFile(path, "markdown");
     usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
     return true;
   }
 
@@ -203,6 +208,7 @@ export async function openWorkspaceDocument(
     store.setDocumentView("source");
     useContentStore.getState().openFile(path, "markdown");
     usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
     return true;
   }
 
@@ -223,6 +229,7 @@ export async function openWorkspaceDocument(
     store.setSourceText(raw);
     useContentStore.getState().openFile(path, pluginId);
     usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
     return true;
   }
   const store = useEditorStore.getState();
@@ -230,6 +237,7 @@ export async function openWorkspaceDocument(
   store.setSourceText(raw);
   useContentStore.getState().openFile(path, pluginId);
   usePreferencesStore.getState().setLastDocument(cwd, path);
+    usePreferencesStore.getState().clearLastFolio(cwd);
   // Reopening a document must never reuse an asset that changed while the
   // document was closed. Live changes are handled by useWatchOpenFile.
   invalidateDocumentAssetCache(cwd, documentAssetPaths(baseHtml, cwd));

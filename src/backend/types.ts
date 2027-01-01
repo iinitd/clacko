@@ -291,6 +291,23 @@ export interface BackendDirectory {
   entries: BackendDirectoryEntry[];
 }
 
+export interface BackendGitChange {
+  /** Two-character porcelain status, trimmed (e.g. "M", "??", "A"). */
+  status: string;
+  path: string;
+}
+
+export interface BackendGitCommit {
+  hash: string;
+  subject: string;
+}
+
+export interface BackendGitInfo {
+  branch: string;
+  changes: BackendGitChange[];
+  commits: BackendGitCommit[];
+}
+
 export interface BackendFile {
   bytes: Uint8Array;
   mime: string;
@@ -398,6 +415,8 @@ export interface WriterBackend {
   fetchAgentTimeline(agentId: string, options?: FetchAgentTimelineOptions): Promise<BackendAgentTimeline>;
   listDirectory(cwd: string, path: string): Promise<BackendDirectory>;
   readFile(cwd: string, path: string): Promise<BackendFile>;
+  /** Optional: read-only Git summary for workspaces that are Git repositories. */
+  getGitInfo?(cwd: string): Promise<BackendGitInfo | null>;
   /** Optional: working modes this backend can put a conversation in. */
   listSessionModes?(options?: { cwd?: string }): Promise<BackendSessionMode[]>;
   /** Optional: switch the mode used by subsequent turns of a conversation. */
@@ -412,6 +431,12 @@ export interface WriterBackend {
    * backends without it hide the import action.
    */
   writeBinaryFile?(cwd: string, path: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * Optional: starting folder for the workspace picker on a fresh connection
+   * that has no workspace or session yet. Backends that can browse the host
+   * filesystem from a known directory provide this.
+   */
+  fetchDefaultDirectory?(): Promise<string | null>;
   /** Optional local-only file management. */
   createDirectory?(cwd: string, path: string): Promise<void>;
   moveEntry?(cwd: string, from: string, to: string): Promise<void>;

@@ -106,6 +106,23 @@ interface SessionStore {
   restoreAgentById: (agentId: string, workspaceKey: string) => Promise<boolean>;
   /** Enter a Bot's shell while its local backend is still connecting. */
   preparePersonalPending: (botId: string, cwd: string) => void;
+  /**
+   * Switch the visible shell to the target session's workspace/bot before its
+   * transcript lands: clears the previous transcript and shows the loading
+   * state so the UI never lingers on the old conversation.
+   */
+  prepareSessionSwitch: (target: {
+    cwd: string;
+    workspaceId: string | null;
+    kind: "personal" | "workspace";
+    botId: string | null;
+    /** Session we expect to restore, so its cached transcript can stand in at once. */
+    agentIdHint?: string | null;
+    /** Cached transcript rows to paint while the live session restores. */
+    seed?: { tail: StreamItem[]; head: StreamItem[] } | null;
+    provider?: string | null;
+    model?: string | null;
+  }) => void;
   catchUpAgent: () => Promise<void>;
   sendMessage: (text: string, attachments?: BackendAttachment[]) => Promise<void>;
   /**
@@ -138,6 +155,11 @@ function getClient(): WriterBackend {
 // user_message in the timeline. We prefix that prompt with this sentinel so it
 // can be identified as the session system prompt.
 const SYSTEM_PROMPT_MARKER = "\u200b[clacko-system]";
+
+// While a deliberate cancel is in flight, the turn-ending event must not
+// auto-drain the queue: cancelAgent itself sends the queued follow-ups after
+// the backend confirms the stop.
+const cancellingAgents = new Set<string>();
 
 // The editable part of the prompt. It is session instructions, not a message:
 // backends with a system prompt apply it at creation, and the rest ignore it.
@@ -398,6 +420,7 @@ export interface AbandonedTranscript {
   agentId: string;
   cwd: string;
   workspaceId: string | null;
+  botId?: string | null;
   provider: string | null;
   model: string | null;
   tail: StreamItem[];
@@ -424,6 +447,7 @@ function rememberAbandonedTranscript(
     agentId,
     cwd: agent.cwd,
     workspaceId: agent.workspaceId ?? null,
+    botId: agent.kind === "personal" ? agent.agentId ?? null : null,
     provider: agent.provider,
     model: agent.model,
     tail: reduced.tail,
@@ -607,7 +631,7 @@ function handleAgentStreamMessage(
 
   // A turn just finished — if the user queued follow-up messages while it ran,
   // dispatch the next one now. Deferred a tick so this set() settles first.
-  if (turnEnded && get().queued.length > 0) {
+  if (turnEnded && get().queued.length > 0 && !cancellingAgents.has(msgAgentId)) {
     const completedAgentId = msgAgentId;
     const completedRestoreGeneration = get()._restoreGeneration;
     setTimeout(() => {
@@ -885,6 +909,45 @@ async function hydrateAgentTimeline(args: {
   });
 }
 
+// Last non-empty transcript per switch target (bot or workspace), kept inside
+// the session store so an explicit switch can paint it on the first frame.
+interface SwitchSnapshot {
+  agentId: string;
+  cwd: string;
+  workspaceId: string | null;
+  botId: string | null;
+  provider: string | null;
+  model: string | null;
+  tail: StreamItem[];
+  head: StreamItem[];
+}
+const switchSnapshots = new Map<string, SwitchSnapshot>();
+function switchSnapshotKey(filter: {
+  connectionId: string | null;
+  cwd?: string | null;
+  workspaceId?: string | null;
+  botId?: string | null;
+}): string | null {
+  const connection = filter.connectionId ?? "";
+  if (filter.botId) return `${connection}::bot::${filter.botId}`;
+  if (filter.cwd) {
+    const cwd = filter.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+    return `${connection}::ws::${cwd}`;
+  }
+  return null;
+}
+export function cachedSessionSwitchSnapshot(filter: {
+  connectionId: string | null;
+  cwd?: string | null;
+  workspaceId?: string | null;
+  botId?: string | null;
+}): SwitchSnapshot | null {
+  const key = switchSnapshotKey(filter);
+  if (!key) return null;
+  const hit = switchSnapshots.get(key);
+  return hit && (hit.tail.length > 0 || hit.head.length > 0) ? hit : null;
+}
+
 export const useSessionStore = create<SessionStore>()(
   subscribeWithSelector((set, get) => ({
     agentId: null,
@@ -1115,7 +1178,7 @@ export const useSessionStore = create<SessionStore>()(
       }
     },
 
-    preparePersonalPending: (botId, cwd) => {
+    prepareSessionSwitch: (target) => {
       const prevStream = get()._unsubStream;
       const prevUpdate = get()._unsubUpdate;
       const prevPermission = get()._unsubPermission;
@@ -1124,18 +1187,18 @@ export const useSessionStore = create<SessionStore>()(
       prevPermission?.();
       beginSessionOperation(set, get);
       set({
-        agentId: null,
+        agentId: target.agentIdHint ?? null,
         agentStatus: "closed",
-        provider: null,
-        model: null,
+        provider: target.provider ?? null,
+        model: target.model ?? null,
         modeId: null,
-        cwd,
-        workspaceId: null,
-        kind: "personal",
-        botId,
+        cwd: target.cwd,
+        workspaceId: target.workspaceId,
+        kind: target.kind,
+        botId: target.botId,
         usage: null,
-        tail: [],
-        head: [],
+        tail: target.seed?.tail ?? [],
+        head: target.seed?.head ?? [],
         hasOlder: false,
         loadingOlder: false,
         timelineLoading: true,
@@ -1146,6 +1209,15 @@ export const useSessionStore = create<SessionStore>()(
         _unsubStream: null,
         _unsubUpdate: null,
         _unsubPermission: null,
+      });
+    },
+
+    preparePersonalPending: (botId, cwd) => {
+      get().prepareSessionSwitch({
+        cwd,
+        workspaceId: null,
+        kind: "personal",
+        botId,
       });
     },
 
@@ -1263,6 +1335,9 @@ export const useSessionStore = create<SessionStore>()(
       // Rehydrate any queued follow-ups the user typed before the previous
       // session ended, so a cold restart doesn't swallow them.
       const persistedQueue = usePreferencesStore.getState().queuedMessagesForAgent(agent.id);
+      const previous = get();
+      // Keep the seeded cached transcript visible until the live history lands.
+      const keepSeed = previous.agentId === agent.id && (previous.tail.length > 0 || previous.head.length > 0);
       set({
         agentId: agent.id,
         agentStatus: agent.status,
@@ -1274,8 +1349,8 @@ export const useSessionStore = create<SessionStore>()(
         kind: agent.kind ?? "workspace",
         botId: (agent.kind ?? "workspace") === "personal" ? agent.agentId ?? null : null,
         usage: agent.usage ?? null,
-        tail: [],
-        head: [],
+        tail: keepSeed ? previous.tail : [],
+        head: keepSeed ? previous.head : [],
         hasOlder: false,
         loadingOlder: false,
         timelineLoading: true,
@@ -1565,11 +1640,14 @@ export const useSessionStore = create<SessionStore>()(
 
       if (isStreaming) {
         try {
+          cancellingAgents.add(agentId);
           await client.cancelAgent(agentId);
           if (get().agentId !== agentId || get()._restoreGeneration !== _restoreGeneration) return;
           set({ isStreaming: false, agentStatus: "idle" });
         } catch {
           // If cancel fails, fall through and try sending when possible.
+        } finally {
+          cancellingAgents.delete(agentId);
         }
       }
 
@@ -1736,12 +1814,17 @@ export const useSessionStore = create<SessionStore>()(
       if (!agentId) return;
 
       const client = getClient();
-      const backendKey = usePreferencesStore.getState().activeBackendKey;
-      await client.cancelAgent(agentId);
-      setBackendQueuedMessages(backendKey, agentId, []);
+      cancellingAgents.add(agentId);
+      try {
+        await client.cancelAgent(agentId);
+      } finally {
+        cancellingAgents.delete(agentId);
+      }
       if (get()._restoreGeneration !== generation || useConnectionStore.getState().client !== client) return;
-      // Cancelling abandons any queued follow-ups too.
-      set({ isStreaming: false, queued: [] });
+      set({ isStreaming: false, agentStatus: "idle", pendingPermission: null });
+      // Stopping the current turn immediately dispatches whatever the user
+      // queued while it was running.
+      if (get().queued.length > 0) await get().drainQueue();
     },
 
     // Change the model on the current agent in place. The daemon keeps the same
@@ -1849,4 +1932,50 @@ export const useSessionStore = create<SessionStore>()(
       });
     },
   })),
+);
+
+useSessionStore.subscribe(
+  (state) => ({
+    agentId: state.agentId,
+    cwd: state.cwd,
+    workspaceId: state.workspaceId,
+    botId: state.botId,
+    provider: state.provider,
+    model: state.model,
+    tail: state.tail,
+    head: state.head,
+  }),
+  (state) => {
+    if (!state.agentId || !state.cwd) return;
+    if (state.tail.length === 0 && state.head.length === 0) return;
+    const connectionId = useConnectionStore.getState().activeConnectionId;
+    const key = switchSnapshotKey({
+      connectionId,
+      cwd: state.cwd,
+      workspaceId: state.workspaceId,
+      botId: state.botId,
+    });
+    if (!key) return;
+    switchSnapshots.set(key, {
+      agentId: state.agentId,
+      cwd: state.cwd,
+      workspaceId: state.workspaceId,
+      botId: state.botId,
+      provider: state.provider,
+      model: state.model,
+      tail: state.tail,
+      head: state.head,
+    });
+  },
+  {
+    equalityFn: (left, right) =>
+      left.agentId === right.agentId &&
+      left.cwd === right.cwd &&
+      left.workspaceId === right.workspaceId &&
+      left.botId === right.botId &&
+      left.provider === right.provider &&
+      left.model === right.model &&
+      left.tail === right.tail &&
+      left.head === right.head,
+  },
 );

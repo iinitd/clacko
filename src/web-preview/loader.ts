@@ -1,5 +1,5 @@
 import type { WriterBackend } from "../backend";
-import { joinWorkspacePath } from "./location";
+import { joinWorkspacePath } from "./path";
 import { WEB_PREVIEW_DIRECTORY, WEB_PREVIEW_ENTRY, type WebPreviewFile, type WebPreviewSnapshot } from "./types";
 
 const MAX_FILES = 400;

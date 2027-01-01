@@ -37,6 +37,9 @@ import { PressableRow } from "../../src/components/PressableRow";
 import { RingSpinner } from "../../src/components/RingSpinner";
 import { ContentPreview } from "../../src/content/ContentPreview";
 import { ActivityStrip } from "../../src/content/ContentActivityBanner";
+import { RestoreFileStrip } from "../../src/content/RestoreFileStrip";
+import type { WriterBackend } from "../../src/backend";
+import { GitFolioView } from "../../src/folio/GitFolioView";
 import { SharedComposer } from "../../src/components/SharedComposer";
 import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
@@ -62,8 +65,14 @@ import { useKeyboardInset } from "../../src/hooks/use-keyboard-inset";
 import { useCompactLayout } from "../../src/hooks/use-compact-layout";
 import { useRouter } from "expo-router";
 import { useContentStore } from "../../src/content/content-store";
-import { useWebPreviewStore } from "../../src/web-preview/web-preview-store";
-import { useWatchWebPreview } from "../../src/web-preview/use-watch-web-preview";
+
+import { useFolioStore } from "../../src/folio/folio-store";
+import { FolioCard, FolioPillBar } from "../../src/folio/FolioSurface";
+import { FolioHeader } from "../../src/folio/FolioHeader";
+import { AddFolioDialog } from "../../src/folio/AddFolioDialog";
+import { FOLIO_CREATION_GUIDE, folioAgentContext } from "../../src/folio/folio-guide";
+import { clientFolioContext, readFolioManifest } from "../../src/folio/folio-repo";
+import { useLeftNavStore } from "../../src/folio/left-nav-store";
 import { getPlugin, listPreviewPlugins } from "../../src/plugins";
 import { discoverPluginInstances } from "../../src/plugins/plugin-instance-cache";
 import { measureStartupTrace, noteStartupTrace } from "../../src/utils/startup-trace";
@@ -98,6 +107,17 @@ function DisabledComposerHint({ hint }: { hint: string | null }) {
   );
 }
 
+const GIT_FOLIO_ID = "@git";
+
+async function workspaceHasGit(client: WriterBackend, cwd: string): Promise<boolean> {
+  try {
+    const directory = await client.listDirectory(cwd, "");
+    return directory.entries.some((entry) => entry.name === ".git");
+  } catch {
+    return false;
+  }
+}
+
 export default function WriterSessionScreen() {
   const styles = useThemedStyles(makeStyles);
   const router = useRouter();
@@ -114,13 +134,14 @@ export default function WriterSessionScreen() {
   const cwd = useSessionStore((state) => state.cwd);
   const workspaceCwd = normalizeWorkspaceCwd(cwd ?? "");
   const workspaceId = useSessionStore((state) => state.workspaceId);
+  const sessionKind = useSessionStore((state) => state.kind);
+  const sessionBotId = useSessionStore((state) => state.botId);
   const restoreGeneration = useSessionStore((state) => state._restoreGeneration);
   const preferencesHydrated = usePreferencesStore((state) => state.hasHydrated);
   const loadRoot = useFilesStore((state) => state.loadRoot);
   const resetFiles = useFilesStore((state) => state.reset);
   const previousConnectionStatus = useRef(connectionStatus);
   const restoreRequested = useRef(false);
-  useWatchWebPreview(cwd);
 
   useEffect(() => {
     // Shared opening spans connection reset through restored session metadata.
@@ -172,26 +193,64 @@ export default function WriterSessionScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, workspaceCwd]);
 
+  // Every workspace root can hold Folios (Folios/<id>/): local personal uses
+  // Documents/Folios, remote workspaces their own root. Refresh when the
+  // workspace/connection changes and poll while visible.
+  useLayoutEffect(() => {
+    if (!client || !cwd) return;
+    const store = useFolioStore.getState();
+    if (store.cwd !== cwd) store.reset();
+    void store.refresh(client, cwd);
+    if (useFolioStore.getState().activeId) void useFolioStore.getState().reloadActive();
+  }, [client, cwd]);
+
+  useEffect(() => {
+    if (!client || !cwd) return;
+    return startVisibilityAwarePoller(
+      () => {
+        void useFolioStore.getState().refresh(client, cwd);
+        if (useFolioStore.getState().activeId) void useFolioStore.getState().reloadActive();
+      },
+      3000,
+    );
+  }, [client, cwd]);
+  useLayoutEffect(() => {
+    useLeftNavStore.getState().setNav("folios");
+  }, [client, workspaceCwd]);
+
   // Once the root listing and persisted preferences arrive, restore the last
   // file for this workspace first, then fall back through plugin previews to
   // the empty state. Runs once per workspace load.
-  const root = useFilesStore((s) => s.root);
-  const rootLoading = useFilesStore((s) => s.rootLoading);
   const filesCwd = useFilesStore((s) => s.cwd);
   const autoOpenAttemptRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     autoOpenAttemptRef.current = null;
     useContentStore.getState().reset();
-    useWebPreviewStore.getState().reset();
     useEditorStore.getState().resetDocument();
     // Put the last document back while the connection is still restoring; the
     // normal auto-open below replaces it with the live file.
     restoreCachedDocument();
   }, [client, workspaceCwd]);
+  // Switching between personal bots keeps the same workspace root, so the
+  // workspace-change effect above does not run: clear the previous bot's
+  // document here so the Folios surface shows at once. The active Folio is
+  // independent of the bot and stays selected.
+  useLayoutEffect(() => {
+    if (sessionKind !== "personal" || !sessionBotId) return;
+    autoOpenAttemptRef.current = null;
+    useContentStore.getState().reset();
+    useEditorStore.getState().showEmptyDocument();
+    useEditorStore.getState().restoreDocument();
+  }, [sessionKind, sessionBotId]);
   useEffect(() => {
     if (!cwd || !client || !preferencesHydrated) return;
-    if (normalizeWorkspaceCwd(filesCwd ?? "") !== workspaceCwd || rootLoading) return;
-    const attemptKey = workspaceCwd;
+    if (opening) return;
+    if (normalizeWorkspaceCwd(filesCwd ?? "") !== workspaceCwd) return;
+    // A personal bot switch keeps the same workspace root but is a fresh
+    // attempt: the new bot's canvas/document is what should open.
+    const attemptKey = sessionKind === "personal" && sessionBotId
+      ? `${workspaceCwd} personal ${sessionBotId}`
+      : workspaceCwd;
     if (autoOpenAttemptRef.current === attemptKey) return;
     autoOpenAttemptRef.current = attemptKey;
     let cancelled = false;
@@ -208,6 +267,56 @@ export default function WriterSessionScreen() {
 
     void (async () => {
       try {
+        // Restore the last selected Folio pill for this workspace first: it is
+        // a real "last visited" object, ahead of the stale remembered file.
+        const lastFolioId = usePreferencesStore.getState().lastFolioByCwd?.[cwd];
+        if (lastFolioId) {
+          try {
+            if (lastFolioId === GIT_FOLIO_ID) {
+              const git = await workspaceHasGit(client, cwd);
+              if (!isCurrent()) return;
+              if (git) {
+                noteStartupTrace("workspace auto-open: git");
+                usePreferencesStore.getState().clearLastDocument(cwd);
+                useContentStore.getState().reset();
+                useEditorStore.getState().showEmptyDocument();
+                useEditorStore.getState().restoreDocument();
+                useLeftNavStore.getState().setNav("git");
+                return;
+              }
+            } else {
+              const manifest = await readFolioManifest(
+                clientFolioContext(client, cwd),
+                lastFolioId,
+              );
+              if (!isCurrent()) return;
+              if (manifest) {
+                noteStartupTrace("workspace auto-open: folio", { folioId: manifest.id });
+                usePreferencesStore.getState().clearLastDocument(cwd);
+                useContentStore.getState().reset();
+                useEditorStore.getState().showEmptyDocument();
+                useEditorStore.getState().restoreDocument();
+                useLeftNavStore.getState().setNav("folios");
+                void useFolioStore.getState().open(cwd, manifest.id);
+                return;
+              }
+            }
+          } catch {
+            // The Folio may have been deleted; fall through to the file flow.
+          }
+        }
+
+        // Local personal sessions open on the Folios library (the left tab
+        // home), ahead of any remembered document or workspace preview. Folios
+        // are independent of the bot, so switching bots does not reopen one.
+        if (sessionKind === "personal" && client.kind === "local") {
+          noteStartupTrace("workspace auto-open: folios");
+          useContentStore.getState().reset();
+          useEditorStore.getState().showEmptyDocument();
+          useEditorStore.getState().restoreDocument();
+          return;
+        }
+
         const pluginContext = createPluginContext(client, cwd, workspaceId, isCurrent);
         const rememberedFile = usePreferencesStore.getState().lastDocumentByCwd[cwd];
         if (rememberedFile) {
@@ -221,7 +330,10 @@ export default function WriterSessionScreen() {
               { path: rememberedFile },
             );
             if (!isCurrent()) return;
-            if (opened) return;
+            if (opened) {
+              useLeftNavStore.getState().setNav("doc");
+              return;
+            }
           } catch {
             // The file may have been renamed or deleted since the last visit.
             // Continue through plugin previews to the empty state.
@@ -234,7 +346,10 @@ export default function WriterSessionScreen() {
           try {
             const opened = await openWorkspaceDocument(cwd, "CLACKO.md", { isCurrent });
             if (!isCurrent()) return;
-            if (opened) return;
+            if (opened) {
+              useLeftNavStore.getState().setNav("doc");
+              return;
+            }
           } catch {
             // A workspace without the document continues to previews.
           }
@@ -278,6 +393,7 @@ export default function WriterSessionScreen() {
               useContentStore.getState().reset();
               continue;
             }
+            useLeftNavStore.getState().setNav("doc");
             return;
           } catch {
             // A candidate can disappear between discovery and open. Continue to
@@ -311,7 +427,7 @@ export default function WriterSessionScreen() {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceCwd, client, filesCwd, root, rootLoading, preferencesHydrated, restoreGeneration]);
+  }, [workspaceCwd, client, filesCwd, preferencesHydrated, restoreGeneration, sessionKind, sessionBotId, opening]);
 
   const { width: screenWidth } = useWindowDimensions();
   const isCompact = useCompactLayout();
@@ -379,6 +495,26 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // One left sheet holds the workspace list; files live in their own full-page
   // sheet opened from the document header. Settings opens from the right.
   const [navOpen, setNavOpen] = useState(false);
+  const pendingWorkspaceSwitchRef = useRef<(() => void) | null>(null);
+  const pendingWorkspaceSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runPendingWorkspaceSwitch = useCallback(() => {
+    if (pendingWorkspaceSwitchTimer.current) {
+      clearTimeout(pendingWorkspaceSwitchTimer.current);
+      pendingWorkspaceSwitchTimer.current = null;
+    }
+    const pending = pendingWorkspaceSwitchRef.current;
+    pendingWorkspaceSwitchRef.current = null;
+    pending?.();
+  }, []);
+  const scheduleWorkspaceSwitch = useCallback((run: () => void) => {
+    pendingWorkspaceSwitchRef.current = run;
+    if (pendingWorkspaceSwitchTimer.current) clearTimeout(pendingWorkspaceSwitchTimer.current);
+    // Start the open while the sheet is already sliding away, so the new
+    // session is ready by the time the sheet is gone. Waiting for onDismiss
+    // added the whole dismissal animation to the perceived switch; 180ms is
+    // enough for the dismissal to get going without the two competing.
+    pendingWorkspaceSwitchTimer.current = setTimeout(runPendingWorkspaceSwitch, 180);
+  }, [runPendingWorkspaceSwitch]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addConnectionOpen, setAddConnectionOpen] = useState(false);
   // "Edit connection" first lists what exists; the chosen one opens the form.
@@ -409,11 +545,42 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const documentMinimized = useEditorStore((state) => state.documentMinimized);
   const documentTitle = useEditorStore((state) => state.documentTitle);
   const documentContent = useEditorStore((state) => state.content);
-  const webPreviewTitle = useWebPreviewStore((state) => state.snapshot?.title);
-  const localBackend = useConnectionStore((state) => state.client?.kind === "local");
-  const importClient = useConnectionStore((state) => state.client);
+  const sessionKind = useSessionStore((state) => state.kind);
+  const connectionClient = useConnectionStore((state) => state.client);
+  const localBackend = connectionClient?.kind === "local";
+  const localPersonal = localBackend && sessionKind === "personal";
+  const showFolios = Boolean(connectionClient && filesCwd);
+  const folios = useFolioStore((state) => state.folios);
+  const folioLoaded = useFolioStore((state) => state.loaded);
+  const folioError = useFolioStore((state) => state.error);
+  const folioActiveId = useFolioStore((state) => state.activeId);
+  const folioSnapshot = useFolioStore((state) => state.snapshot);
+  const folioTitle = useFolioStore((state) => state.title);
+  const folioChrome = useFolioStore((state) => state.chrome);
+  const [hasGit, setHasGit] = useState(false);
+  useEffect(() => {
+    if (!connectionClient || !filesCwd) {
+      setHasGit(false);
+      return;
+    }
+    let cancelled = false;
+    void workspaceHasGit(connectionClient, filesCwd).then((git) => {
+      if (!cancelled) setHasGit(git);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionClient, filesCwd]);
+  // Left tab: the Folios library/Folio, Files browser, or an opened file Folio.
+  // Files and Folios are two entries into the same Folio surface; a file
+  // viewer is a Folio backed by that file. Every workspace root can have
+  // Folios (Folios/<id>/); when there are none, the left tab starts in Files.
+  const folioNav = useLeftNavStore((state) => state.nav);
+  const setFolioNav = useLeftNavStore((state) => state.setNav);
+  const importClient = connectionClient;
   const canImportFiles = Boolean(importClient?.writeBinaryFile);
   const [filesRefreshToken, setFilesRefreshToken] = useState(0);
+  const [addFolioOpen, setAddFolioOpen] = useState(false);
   // Imports from outside the app bump this so the open file sheet re-lists.
   const filesRefreshSignal = useFilesStore((state) => state.refreshSignal);
   const fileActions = useLocalFileActions({
@@ -439,7 +606,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     (activePluginId === "markdown" || activePluginId === "lark-working-copy") &&
     !openDocumentPath &&
     documentContent.trim().length === 0;
-  const browserVisible = documentMinimized || documentPageEmpty;
+  const browserVisible = documentMinimized || documentPageEmpty || folioNav === "files";
 
   // Two full-width pages — document and conversation — live side by side in a
   // pager. The header tabs and a horizontal swipe both slide between them, and
@@ -518,6 +685,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     const first = result.paths[0];
     if (first && liveFilesCwd && await openWorkspaceDocument(liveFilesCwd, first)) {
       useEditorStore.getState().restoreDocument();
+      setFolioNav("doc");
       useEditorStore.getState().showDocumentView();
     }
     showToast(
@@ -525,7 +693,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         ? t("files.importedOne")
         : t("files.importedMany", { count: result.imported }),
     );
-  }, [liveFilesCwd, t]);
+  }, [liveFilesCwd, t, showFolios]);
   const importFiles = useCallback(async () => {
     if (!liveFilesCwd || !importClient?.writeBinaryFile) return;
     try {
@@ -551,9 +719,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     browserWasVisible.current = browserVisible;
     if (!opened) return;
     void sweepDocumentInbox();
-    setFilesFolder(folderForOpenDocument());
+    // The Folios flow manages its own Files folder (root from a Folio, same
+    // folder back from a file); the classic overlay follows the open document.
+    if (!showFolios) setFilesFolder(folderForOpenDocument());
     setFilesRefreshToken((token) => token + 1);
-  }, [browserVisible, folderForOpenDocument]);
+  }, [browserVisible, folderForOpenDocument, showFolios]);
 
   useEffect(() => {
     if (!browserVisible) return;
@@ -622,6 +792,98 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     dismissKeyboard();
     goToPage(0);
   }, [goToPage]);
+  // Pills switch the left tab between the built-in Files Folio, each custom
+  // Folio, and a final "new Folio" entry. Opening a file keeps the Files pill
+  // selected and shows the file viewer below.
+  const previousPillViewRef = useRef<{ nav: "files" | "folios"; folioId: string | null }>({
+    nav: "files",
+    folioId: null,
+  });
+  const openFolio = useCallback((folioId: string) => {
+    dismissKeyboard();
+    const cwd = filesCwd ?? useFolioStore.getState().cwd;
+    if (!cwd) return;
+    if (folioNav === "folios" && folioActiveId && folioActiveId !== folioId) {
+      previousPillViewRef.current = { nav: "folios", folioId: folioActiveId };
+    } else if (folioNav !== "folios" || !folioActiveId) {
+      previousPillViewRef.current = { nav: "files", folioId: null };
+    }
+    usePreferencesStore.getState().setLastFolio(cwd, folioId);
+    usePreferencesStore.getState().clearLastDocument(cwd);
+    setFolioNav("folios");
+    void useFolioStore.getState().open(cwd, folioId);
+  }, [filesCwd, setFolioNav, folioNav, folioActiveId]);
+  const minimizeFullFolio = useCallback(() => {
+    dismissKeyboard();
+    const cwd = filesCwd ?? useFolioStore.getState().cwd;
+    const previous = previousPillViewRef.current;
+    if (previous.nav === "folios" && previous.folioId) {
+      if (cwd) {
+        usePreferencesStore.getState().setLastFolio(cwd, previous.folioId);
+        usePreferencesStore.getState().clearLastDocument(cwd);
+        void useFolioStore.getState().open(cwd, previous.folioId);
+      }
+      setFolioNav("folios");
+    } else {
+      if (cwd) {
+        usePreferencesStore.getState().clearLastFolio(cwd);
+        usePreferencesStore.getState().clearLastDocument(cwd);
+      }
+      setFolioNav("files");
+    }
+  }, [filesCwd, setFolioNav]);
+  const selectFilesPill = useCallback(() => {
+    dismissKeyboard();
+    const cwd = filesCwd ?? useFolioStore.getState().cwd;
+    if (cwd) {
+      usePreferencesStore.getState().clearLastFolio(cwd);
+      usePreferencesStore.getState().clearLastDocument(cwd);
+    }
+    if (folioNav === "doc") {
+      useEditorStore.getState().minimizeDocument();
+    }
+    setFolioNav("files");
+  }, [filesCwd, folioNav, setFolioNav]);
+  const selectGitPill = useCallback(() => {
+    dismissKeyboard();
+    const cwd = filesCwd ?? useFolioStore.getState().cwd;
+    if (cwd) {
+      usePreferencesStore.getState().setLastFolio(cwd, GIT_FOLIO_ID);
+      usePreferencesStore.getState().clearLastDocument(cwd);
+    }
+    setFolioNav("git");
+  }, [filesCwd, setFolioNav]);
+  const submitAddFolio = useCallback(async (description: string) => {
+    setAddFolioOpen(false);
+    const message = [
+      "Create a new Folio in this workspace from the user's description below.",
+      "",
+      "User description:",
+      description,
+      "",
+      FOLIO_CREATION_GUIDE,
+    ].join("\n");
+    try {
+      await useFolioStore.getState().ensureCli();
+      await useSessionStore.getState().sendMessage(message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("chat.tryAgain"));
+    }
+  }, [t]);
+  const backInFiles = useCallback(() => {
+    dismissKeyboard();
+    if (!filesFolder) return;
+    setFilesFolder(filesFolder.includes("/") ? filesFolder.slice(0, filesFolder.lastIndexOf("/")) : "");
+  }, [filesFolder]);
+  const openFileAsFolio = useCallback(async (path: string) => {
+    if (!filesCwd) return;
+    const opened = await openWorkspaceDocument(filesCwd, path);
+    if (!opened) return;
+    useEditorStore.getState().restoreDocument();
+    setFolioNav("doc");
+    showDocument();
+  }, [filesCwd, showDocument]);
+
   // A document handed over by another app opens itself; bring the document page
   // forward so the reader sees what they just opened.
   const documentViewToken = useEditorStore((state) => state.documentViewToken);
@@ -630,9 +892,39 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       // Making the document page visible always brings the document back from
       // the file browser.
       useEditorStore.getState().restoreDocument();
+      setFolioNav("doc");
       showDocument();
     }
   }, [documentViewToken, showDocument]);
+  useEffect(() => {
+    if (folioNav === "doc" && documentPageEmpty) {
+      setFolioNav(folios.length > 0 ? "folios" : "files");
+    }
+  }, [folioNav, documentPageEmpty, folios.length, setFolioNav]);
+  // The document header's minimize button collapses the file into File
+  // Explorer: the folder list shows a restore anchor for the minimized file,
+  // and the anchor lives only inside File Explorer.
+  useEffect(() => {
+    if (folioNav !== "doc" || !documentMinimized) return;
+    setFolioNav("files");
+  }, [folioNav, documentMinimized, setFolioNav]);
+  // First landing in a workspace: if there are other Folios, open the first one
+  // under the pill bar; otherwise go straight to Files.
+  const folioHomeKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!connectionClient || !filesCwd || !folioLoaded) return;
+    const key = `${connectionClient.kind}:${filesCwd}`;
+    if (folioHomeKeyRef.current === key) return;
+    folioHomeKeyRef.current = key;
+    if (folios.length === 0) {
+      if (folioNav === "folios") setFolioNav("files");
+    } else if (folioNav === "folios" && !folioActiveId) {
+      setFolioNav("folios");
+      usePreferencesStore.getState().setLastFolio(filesCwd, folios[0]!.id);
+      usePreferencesStore.getState().clearLastDocument(filesCwd);
+      void useFolioStore.getState().open(filesCwd, folios[0]!.id);
+    }
+  }, [connectionClient, filesCwd, folioLoaded, folios, folioNav, folioActiveId, setFolioNav]);
   // Choosing a workspace closes the sheet. Files are a separate sheet, opened
   // from the document header, so there is no page to jump to here.
   const handleWorkspaceSwitched = useCallback(() => {
@@ -666,9 +958,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // the reader moving a selection handle, not a page swipe, so the pager must
   // keep its hands off it.
   const touchStartedAtRef = useRef(0);
+  const pillBarGestureRef = useRef(false);
 
   const shouldClaimPageSwipe = (_evt: unknown, g: { dx: number; dy: number }) => {
-    if (navOpenRef.current || settingsOpenRef.current) return false;
+    if (navOpenRef.current || settingsOpenRef.current || pillBarGestureRef.current) return false;
     if (Date.now() - touchStartedAtRef.current > 350) return false;
     return Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5;
   };
@@ -728,18 +1021,31 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const showBubble = activeScope === "file";
   const showPreviewChat = activeScope === "root" || activeScope === "working-copy";
   const hasInput = showBubble || showPreviewChat;
+  // On the Folios library/Folio and Files browser there is no document comment
+  // bridge to send to, so the same bottom composer talks to the current bot
+  // like the chat page does, carrying the current entry's context. An opened
+  // file Folio uses its document comment bridge as before.
+  const folioLeftChat = folioNav !== "doc";
+  const filesPillSelected = folioNav === "files" || folioNav === "doc";
+  const folioComposerContext = folioLeftChat && page === 0
+    ? folioNav === "git"
+      ? `Git context: the user is on the Git Folio of this workspace (${filesCwd ?? "workspace root"}). You can use git commands via your tools; use file tools to inspect files.`
+      : folioNav === "files"
+      ? `Files context: the user is in the workspace Files browser at ${filesFolder ? `${filesFolder}/` : "the workspace root"}. Use file tools for workspace files; Folios live under Folios/ at the workspace root.`
+      : folioActiveId
+        ? folioAgentContext(folioActiveId, folioTitle || folioActiveId)
+        : "Folio context: the user is on the Folios library at Folios/ (workspace root) with no Folio open. Pick the relevant Folio id and read its SKILL.md before using folio_items."
+    : null;
   // The one dock follows the page: the document page keeps its comment box, the
   // chat page its message input. A local workspace without a key still gets the
   // same input on both pages, disabled with the "not configured" hint, so the
   // two pages never disagree about whether there is somewhere to type. The dock
   // stays put while the file browser is showing; the browser and its return
   // anchor sit above it.
-  const dockVisible = page === 0 ? hasInput : true;
+  const dockVisible = page === 0 ? (folioLeftChat || hasInput) : true;
   // What the bottom anchor returns to when the document page is minimized.
   // A document carries its own title; a web preview only has its snapshot.
-  const returnTargetTitle =
-    documentTitle ??
-    (activePluginId === "web-preview" ? webPreviewTitle || "Web Preview" : null);
+  const returnTargetTitle = documentTitle;
   const returnTargetAction = documentTitle
     ? t("editor.restoreDocument")
     : t("editor.restorePreview");
@@ -748,18 +1054,31 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // card so it reads as a folder rather than a full-bleed page. Shared by the
   // settled empty state (no document open yet) and the overlay that covers a
   // minimized document while its renderer stays mounted.
-  const renderFileBrowser = (bottomInset = 10) => (
+  const renderFileBrowser = (
+    bottomInset = 10,
+    options?: {
+      rootTitle?: string;
+      onRootUp?: () => void;
+      headerAction?: ReactNode;
+      header?: ReactNode;
+      hideDirectoryHeader?: boolean;
+      statusBar?: ReactNode;
+      onOpenFile?: (path: string) => Promise<void> | void;
+    },
+  ) => (
     <View style={[styles.filesCanvas, { paddingBottom: bottomInset }]}>
       {filesCwd ? (
         <SidebarPreviewSlots
           framed
           onOpened={() => {
             useEditorStore.getState().restoreDocument();
+            setFolioNav("doc");
             showDocument();
           }}
         />
       ) : null}
       <View style={styles.folderCard}>
+        {options?.header}
         {filesCwd ? (
           <DirectoryColumn
               cwd={filesCwd}
@@ -770,7 +1089,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               canManage={fileActions.canManage}
               onEntryLongPress={fileActions.openMenu}
               dialogs={fileActions.dialogs}
-              statusBar={<ActivityStrip onPress={openAgent} />}
+              statusBar={options?.statusBar ?? <ActivityStrip onPress={openAgent} />}
+              rootTitle={options?.rootTitle}
+              onRootUp={options?.onRootUp}
+              headerAction={options?.headerAction}
+              hideHeader={options?.hideDirectoryHeader}
               toolbar={
                 fileActions.canCreateFolder || (canImportFiles && liveFilesCwd) ? (
                   <View style={styles.filesToolbarActions}>
@@ -794,11 +1117,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 ) : undefined
               }
               onNavigate={setFilesFolder}
-              onOpenFile={async (path) => {
+              onOpenFile={options?.onOpenFile ?? (async (path) => {
                 await openWorkspaceDocument(filesCwd, path);
                 useEditorStore.getState().restoreDocument();
+                setFolioNav("doc");
                 showDocument();
-              }}
+              })}
             />
         ) : openingErrorForActive ? (
           <View style={styles.filesState}>
@@ -901,7 +1225,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
               accessibilityLabel={t("chat.showDocument")}
             >
               <Icon
-                name="file"
+                name="folio"
                 size={17}
                 color={page === 0 ? theme.colors.text : theme.colors.textSecondary}
               />
@@ -938,15 +1262,33 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         style={[styles.pager, { width: screenWidth * 2, transform: [{ translateX: pageX }] }]}
       >
         <View style={[styles.page, { width: screenWidth }]}>
-          {documentPageEmpty ? (
-            // No document open yet: the document page is the workspace desktop
-            // from the first frame. There is no separate empty-document page.
-            <View style={styles.pageFill}>{renderFileBrowser()}</View>
-          ) : (
-            <View style={styles.pageFill}>
-              {/* The renderer stays mounted while minimized: the file browser
-                  is laid over it, so restoring the document does not reload a
-                  WebView or lose the reading position. */}
+          <View style={styles.pageFill}>
+            {folioNav !== "doc" &&
+            !(folioNav === "folios" && folioActiveId && folioChrome === "full" && folioSnapshot) ? (
+              <FolioPillBar
+                folios={folios}
+                selectedId={folioNav === "folios" ? folioActiveId : null}
+                filesSelected={filesPillSelected}
+                showGit={hasGit}
+                gitSelected={folioNav === "git"}
+                error={folioError}
+                onSelectFiles={selectFilesPill}
+                onSelectGit={selectGitPill}
+                onSelectFolio={openFolio}
+                onAddFolio={() => setAddFolioOpen(true)}
+                onTouchStart={() => { pillBarGestureRef.current = true; }}
+                onTouchEnd={() => { pillBarGestureRef.current = false; }}
+              />
+            ) : null}
+            {folioNav === "folios" && folioActiveId && folioSnapshot ? (
+              <FolioCard
+                folioId={folioActiveId}
+                snapshot={folioSnapshot}
+                title={folioTitle || folioActiveId}
+                full={folioChrome === "full"}
+                onMinimize={minimizeFullFolio}
+              />
+            ) : folioNav === "doc" ? (
               <ContentPreview
                 hideHeader
                 hideInlineCommentBar
@@ -955,37 +1297,45 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 onRequestAgent={openAgent}
                 active
               />
-              {documentMinimized ? (
-                <View style={styles.fileBrowserOverlay}>
-                  {renderFileBrowser(6)}
-                  <PressableRow
-                    style={styles.returnAnchor}
-                    onPress={() => {
-                      dismissKeyboard();
-                      useEditorStore.getState().restoreDocument();
-                    }}
-                    haptic="light"
-                    scale={false}
-                    accessibilityRole="button"
-                    accessibilityLabel={returnTargetAction}
-                  >
-                    <View style={styles.returnAnchorInner}>
-                      <Icon name="file" size={16} color={theme.colors.textSecondary} />
-                      <Text style={styles.returnAnchorTitle} numberOfLines={1}>
-                        {returnTargetTitle ?? returnTargetAction}
-                      </Text>
-                      <View style={styles.returnAnchorAction}>
-                        <Text style={styles.returnAnchorActionText}>
-                          {returnTargetAction}
-                        </Text>
-                        <Icon name="chevron-up" size={14} color={theme.colors.textSecondary} />
-                      </View>
+            ) : folioNav === "git" ? (
+              <GitFolioView cwd={filesCwd ?? ""} />
+            ) : (
+              <View style={styles.pageFill}>
+                {renderFileBrowser(10, {
+                  header: (
+                    <FolioHeader
+                      title={
+                        filesFolder
+                          ? filesFolder.split("/").filter(Boolean).pop() || t("folio.files")
+                          : localPersonal
+                            ? t("folio.files")
+                            : filesCwd?.split("/").filter(Boolean).pop() || t("folio.files")
+                      }
+                      onBack={filesFolder ? backInFiles : undefined}
+                      backLabel={filesFolder ? t("files.upOneFolder") : undefined}
+                    />
+                  ),
+                  hideDirectoryHeader: true,
+                  onOpenFile: openFileAsFolio,
+                  statusBar: (
+                    <View style={{ gap: 6 }}>
+                      {documentMinimized && !documentPageEmpty ? (
+                        <RestoreFileStrip
+                          title={documentTitle || t("content.file")}
+                          onPress={() => {
+                            dismissKeyboard();
+                            useEditorStore.getState().restoreDocument();
+                            setFolioNav("doc");
+                          }}
+                        />
+                      ) : null}
+                      <ActivityStrip onPress={openAgent} />
                     </View>
-                  </PressableRow>
-                </View>
-              ) : null}
-            </View>
-          )}
+                  ),
+                })}
+              </View>
+            )}
+          </View>
         </View>
         <View style={[styles.page, { width: screenWidth }]}>
           <View style={styles.chatCanvas}>
@@ -1049,7 +1399,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
             },
           ]}
         >
-          <SharedComposer page={page} />
+          <SharedComposer
+            page={folioLeftChat && page === 0 ? 1 : page}
+            contextPrefix={folioComposerContext}
+          />
           {/* Same bar on both pages: the comment and the chat message go to the
               same session, so the model and thinking choice belongs here too.
               Without a local key there is no model to choose, so it stays away. */}
@@ -1070,6 +1423,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           setPickingConnection(false);
           setEditingConnectionId(null);
           setNavOpen(false);
+          runPendingWorkspaceSwitch();
         }}
       >
         {navOpen ? (
@@ -1222,6 +1576,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                   bottomInset={insets.bottom}
                   onChooseConnection={() => setPickingConnection(true)}
                   onWorkspaceSwitched={handleWorkspaceSwitched}
+                  scheduleWorkspaceSwitch={scheduleWorkspaceSwitch}
                   onFileOpened={() => {
                     closeWorkspaces();
                     showDocument();
@@ -1266,6 +1621,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
         </View>
       </Modal>
 
+      <AddFolioDialog
+        visible={addFolioOpen}
+        onCancel={() => setAddFolioOpen(false)}
+        onSubmit={(description) => void submitAddFolio(description)}
+      />
     </View>
   );
 }

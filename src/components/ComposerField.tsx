@@ -25,6 +25,9 @@ import { THEME } from "../styles/theme";
 import { useI18n } from "../i18n";
 import { isWeb } from "../constants/platform";
 import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-appearance";
+import { useComposerScopeStore } from "../stores/composer-scope-store";
+
+const EMPTY_IMAGES: PendingImage[] = [];
 
 /** The name the composer addresses, with the built-in local server falling back to Clacko. */
 export function useComposerName(): string {
@@ -105,32 +108,50 @@ export async function pickImageAttachment(): Promise<PendingImage | null> {
   };
 }
 
-/** Images waiting to be sent from one composer. */
-export function usePendingImages() {
+/** Images waiting to be sent from one composer. With a scope key they are cached per workspace/bot. */
+export function usePendingImages(scopeKey?: string) {
   const { t } = useI18n();
-  const [images, setImages] = useState<PendingImage[]>([]);
+  const [localImages, setLocalImages] = useState<PendingImage[]>([]);
   const [picking, setPicking] = useState(false);
+  const scopedImages = useComposerScopeStore((state) =>
+    scopeKey ? state.images[scopeKey] ?? EMPTY_IMAGES : EMPTY_IMAGES,
+  );
+  const images = scopeKey ? scopedImages : localImages;
+
+  const update = useCallback(
+    (updater: (previous: PendingImage[]) => PendingImage[]) => {
+      if (scopeKey) useComposerScopeStore.getState().updateImages(scopeKey, updater);
+      else setLocalImages(updater);
+    },
+    [scopeKey],
+  );
 
   const pick = useCallback(async () => {
     if (picking) return;
     setPicking(true);
     try {
       const image = await pickImageAttachment();
-      if (image) setImages((prev) => [...prev, image]);
+      if (image) update((prev) => [...prev, image]);
     } catch {
       Alert.alert(t("composer.couldNotAttach"), t("composer.couldNotAttachBody"));
     } finally {
       setPicking(false);
     }
-  }, [picking]);
+  }, [picking, t, update]);
 
   const remove = useCallback((id: string) => {
-    setImages((prev) => prev.filter((image) => image.id !== id));
-  }, []);
+    update((prev) => prev.filter((image) => image.id !== id));
+  }, [update]);
 
-  const clear = useCallback(() => setImages([]), []);
+  const clear = useCallback(() => {
+    if (scopeKey) useComposerScopeStore.getState().setImages(scopeKey, []);
+    else setLocalImages([]);
+  }, [scopeKey]);
   // Put a failed send's images back into the strip.
-  const restore = useCallback((next: PendingImage[]) => setImages(next), []);
+  const restore = useCallback((next: PendingImage[]) => {
+    if (scopeKey) useComposerScopeStore.getState().setImages(scopeKey, next);
+    else setLocalImages(next);
+  }, [scopeKey]);
 
   return { images, picking, pick, remove, clear, restore };
 }

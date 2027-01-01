@@ -4,6 +4,7 @@ import type {
   BackendAgentStreamMessage,
   BackendAgentUpdateMessage,
   BackendAttachment,
+  BackendGitInfo,
   BackendPermissionRequestMessage,
   BackendPermissionResponse,
   ConnectionState,
@@ -12,6 +13,7 @@ import type {
   FetchAgentTimelineOptions,
   WriterBackend,
 } from "../types";
+import { GIT_DONE_MARKER, gitInfoCommand, parseGitInfo } from "../git-info";
 import {
   mapAgent,
   mapAgentEntry,
@@ -287,6 +289,39 @@ export class PaseoBackend implements WriterBackend {
 
   async readFile(cwd: string, path: string) {
     return mapFile(await this.client.readFile(cwd, path));
+  }
+
+  async getGitInfo(cwd: string): Promise<BackendGitInfo | null> {
+    // Paseo's daemon has no git RPC; run the status/log command in a short-lived
+    // daemon terminal and capture its output.
+    const created = await this.client.createTerminal(cwd, "clacko-git", undefined, {
+      command: "/bin/sh",
+      args: ["-c", `${gitInfoCommand()}; sleep 2`],
+      size: { rows: 40, cols: 240 },
+    });
+    const terminalId = created.terminal?.id;
+    if (!terminalId) {
+      throw new Error(created.error ?? "Paseo could not start a terminal.");
+    }
+    try {
+      let output = "";
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        try {
+          const captured = await this.client.captureTerminal(terminalId, { stripAnsi: true });
+          const lines = Array.isArray(captured.lines) ? captured.lines : [];
+          output = lines.join("\n");
+          if (output.includes(GIT_DONE_MARKER)) break;
+        } catch {
+          // The command may have exited before capture; retry until deadline.
+        }
+      }
+      if (!output.trim()) return null;
+      return parseGitInfo(output);
+    } finally {
+      await this.client.killTerminal(terminalId).catch(() => {});
+    }
   }
 
   private requireServerFeature(

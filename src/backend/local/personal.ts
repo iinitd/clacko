@@ -3,11 +3,14 @@ import {
   makeDirectoryAsync,
   moveAsync,
   readAsStringAsync,
+  readDirectoryAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
 import type { PolicyAuditEntry, PolicyDocument } from "../../orchestrator/index";
 import { parsePolicyDocument } from "../../orchestrator/index";
 import { appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
+import { installDiaryFolio, mergeFolioItems, type FolioItem } from "../../folio/folio-repo";
+import { createLocalFolioContext } from "./folio-fs";
 
 export const localHarnessPersonalRoot = () => `${appDataRoot()}/personal`;
 
@@ -115,6 +118,110 @@ export async function ensureBotFiles(
   const soul = `${folder}/SOUL.md`;
   await ensureFile(soul, defaultSoulFor());
   return { soul, memory: `${folder}/MEMORY.md` };
+}
+
+/**
+ * Remove the old bot-to-Canvas pointer: move any early bot-folder diary data
+ * to the workspace-root `日记/` folder (left untouched as a backup), clear the
+ * `canvas` field from bot.json, and leave the old `.clacko/canvases` files in
+ * place. The visible data migration into Documents/Folios/diary/ happens once
+ * in migrateLegacyDiaryFolio below.
+ */
+export async function migrateLegacyCanvas(name: string): Promise<void> {
+  const clean = validateBotName(name);
+  const folder = botFolder(clean);
+  const workspaceRoot = appWorkspaceRoot();
+
+  const oldData = `${folder}/日记`;
+  const rootData = `${workspaceRoot}/日记`;
+  try {
+    if ((await exists(oldData)) && !(await exists(rootData))) {
+      await moveAsync({ from: oldData, to: rootData });
+    }
+  } catch {
+    // Data stays where it is if it cannot be moved; never delete it.
+  }
+
+  const botJson = `${folder}/bot.json`;
+  if (!(await exists(botJson))) return;
+  const raw = await readAsStringAsync(botJson).catch(() => "");
+  if (!raw) return;
+  let parsed: Record<string, unknown>;
+  try {
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    parsed = value as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  if (!("canvas" in parsed)) return;
+  const { canvas: _removed, ...rest } = parsed;
+  await writeAsStringAsync(botJson, `${JSON.stringify(rest, null, 2)}\n`, { encoding: "utf8" });
+}
+
+function parseLegacyDiaryMarkdown(date: string, text: string): FolioItem {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  let title = "";
+  const bodyLines: string[] = [];
+  for (const line of lines) {
+    if (!title && /^#\s+/.test(line)) {
+      title = line.replace(/^#\s+/, "").trim();
+      continue;
+    }
+    bodyLines.push(line);
+  }
+  const body = bodyLines.join("\n").trim();
+  if (!title) title = body.split(/\n\s*\n/)[0]?.trim().slice(0, 24) || date;
+  return { id: date, version: 1, date, title, body };
+}
+
+/**
+ * One-time migration from the old Canvas layout to the independent Folio:
+ * if the old diary canvas or its `日记/` markdown exists, install the built-in
+ * diary Folio in Documents/Folios/diary/ and copy each `YYYY-MM-DD.md` entry
+ * into items.json as an item. Old files are kept as a backup.
+ */
+export async function migrateLegacyDiaryFolio(): Promise<void> {
+  const marker = `${appDataRoot()}/folio-migration.json`;
+  if (await exists(marker)) return;
+  const workspaceRoot = appWorkspaceRoot();
+  const oldLibrary = `${workspaceRoot}/.clacko/canvases/diary`;
+  const legacyData = `${workspaceRoot}/日记`;
+  const hasOld = (await exists(oldLibrary)) || (await exists(legacyData));
+  const folioCtx = createLocalFolioContext(workspaceRoot);
+  if (hasOld) {
+    try {
+      await installDiaryFolio(folioCtx);
+    } catch {
+      // A damaged Folio folder should not block the connection.
+      return;
+    }
+    if (await exists(legacyData)) {
+      let names: string[] = [];
+      try {
+        names = await readDirectoryAsync(legacyData);
+      } catch {
+        names = [];
+      }
+      const items: FolioItem[] = [];
+      for (const name of names) {
+        const match = /^(\d{4}-\d{2}-\d{2})\.md$/i.exec(name);
+        if (!match) continue;
+        const date = match[1]!;
+        const text = await readAsStringAsync(`${legacyData}/${name}`).catch(() => "");
+        if (!text.trim()) continue;
+        items.push(parseLegacyDiaryMarkdown(date, text));
+      }
+      if (items.length > 0) {
+        await mergeFolioItems(folioCtx, "diary", items).catch(() => {});
+      }
+    }
+  }
+  await writeAsStringAsync(
+    marker,
+    `${JSON.stringify({ migratedAt: new Date().toISOString() }, null, 2)}\n`,
+    { encoding: "utf8" },
+  ).catch(() => {});
 }
 
 export async function readSoulAt(uri: string): Promise<string> {

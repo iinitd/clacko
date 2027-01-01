@@ -28,6 +28,8 @@ export interface CachedTranscript {
   connectionId: string | null;
   cwd: string;
   workspaceId: string | null;
+  /** Bot that owns this personal conversation, when it is one. */
+  botId?: string | null;
   agentId: string;
   title: string;
   provider: string | null;
@@ -82,6 +84,68 @@ export const useTranscriptCacheStore = create<TranscriptCacheStore>()((set) => (
     void persistSessions(useTranscriptCacheStore.getState().sessions);
   },
 }));
+
+// Latest transcript per target (bot or workspace), refreshed on every session
+// state change rather than only when leaving a session. A switch can look this
+// up directly, without first knowing the target's agent id.
+const latestByTarget = new Map<string, CachedTranscript>();
+
+function targetCacheKey(filter: {
+  connectionId: string | null;
+  cwd?: string | null;
+  workspaceId?: string | null;
+  botId?: string | null;
+}): string | null {
+  const connection = filter.connectionId ?? "";
+  if (filter.botId) return `${connection}::bot::${filter.botId}`;
+  if (filter.cwd) {
+    const cwd = filter.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+    return `${connection}::ws::${cwd}`;
+  }
+  return null;
+}
+
+export function rememberTranscriptTarget(
+  filter: {
+    connectionId: string | null;
+    cwd?: string | null;
+    workspaceId?: string | null;
+    botId?: string | null;
+  },
+  snapshot: CachedTranscript,
+): void {
+  if (snapshot.tail.length === 0 && snapshot.head.length === 0) return;
+  const key = targetCacheKey(filter);
+  if (key) latestByTarget.set(key, snapshot);
+  // Make sure the per-session map also has a copy as soon as a conversation
+  // has content, so its title/transcript are available to the chat panel even
+  // before the session is "left" and remembered by the key-change path.
+  const sessionKey = transcriptCacheKey(snapshot.connectionId, snapshot.agentId);
+  const existing = useTranscriptCacheStore.getState().sessions[sessionKey];
+  if (!existing || existing.tail.length === 0) {
+    useTranscriptCacheStore.getState().remember(snapshot);
+  } else if (existing.title !== snapshot.title && snapshot.title) {
+    useTranscriptCacheStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [sessionKey]: { ...state.sessions[sessionKey]!, title: snapshot.title },
+      },
+    }));
+  }
+}
+
+export function cachedTranscriptForTarget(filter: {
+  connectionId: string | null;
+  cwd?: string | null;
+  workspaceId?: string | null;
+  botId?: string | null;
+}): CachedTranscript | null {
+  const key = targetCacheKey(filter);
+  if (!key) return null;
+  const hit = latestByTarget.get(key);
+  if (!hit || (hit.tail.length === 0 && hit.head.length === 0)) return null;
+  return hit;
+}
 
 // Oldest first, so `.slice(-n)` keeps the n most recently left sessions.
 function bySavedAt(map: Record<string, CachedTranscript>): string[] {
@@ -144,6 +208,75 @@ export function useCachedTranscript(
   });
 }
 
+/** The cached transcript for one exact session id, when it has content. */
+export function cachedTranscriptForAgent(
+  connectionId: string | null,
+  agentId: string | null,
+): CachedTranscript | null {
+  if (!agentId) return null;
+  const state = useTranscriptCacheStore.getState();
+  const entry = state.sessions[transcriptCacheKey(connectionId, agentId)]
+    ?? Object.values(state.sessions).find((item) => item.agentId === agentId)
+    ?? (state.snapshot?.agentId === agentId ? state.snapshot : undefined);
+  if (!entry) return null;
+  if (!connectionId || !entry.connectionId || entry.connectionId === connectionId) {
+    if (entry.tail.length > 0 || entry.head.length > 0) return entry;
+  }
+  return null;
+}
+
+/**
+ * The cached conversation id for a target bot or workspace, used to paint the
+ * remembered transcript the moment the switch starts.
+ */
+export function cachedTranscriptSnapshotFor(filter: {
+  connectionId: string | null;
+  cwd?: string | null;
+  workspaceId?: string | null;
+  botId?: string | null;
+}): CachedTranscript | null {
+  const state = useTranscriptCacheStore.getState();
+  const entries = [
+    ...Object.values(state.sessions),
+    ...(state.snapshot ? [state.snapshot] : []),
+  ].filter((entry) =>
+    entry.tail.length > 0 || entry.head.length > 0);
+
+  const normalize = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const matchConnection = (entry: CachedTranscript) =>
+    !filter.connectionId || !entry.connectionId || entry.connectionId === filter.connectionId;
+  const newest = (list: CachedTranscript[]) =>
+    list.sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0] ?? null;
+
+  if (filter.botId) {
+    const hit = newest(entries.filter((entry) => matchConnection(entry) && entry.botId === filter.botId));
+    if (hit) return hit;
+  }
+  if (filter.cwd) {
+    const target = normalize(filter.cwd);
+    const sameCwd = entries.filter((entry) => {
+      if (!matchConnection(entry) || normalize(entry.cwd) !== target) return false;
+      return !filter.botId;
+    });
+    const hit = newest(sameCwd.filter((entry) =>
+      filter.workspaceId != null && entry.workspaceId === filter.workspaceId,
+    )) ?? newest(sameCwd);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** The cached conversation id for a target bot or workspace, used to paint the
+ *  remembered transcript the moment the switch starts. */
+export function cachedTranscriptAgentFor(filter: {
+  connectionId: string | null;
+  cwd?: string | null;
+  workspaceId?: string | null;
+  botId?: string | null;
+}): string | null {
+  return cachedTranscriptSnapshotFor(filter)?.agentId ?? null;
+}
+
 function cacheableItems(items: StreamItem[]): StreamItem[] {
   return items.slice(-MAX_ITEMS);
 }
@@ -192,6 +325,7 @@ function snapshotFrom(session: {
   agentId: string | null;
   cwd: string | null;
   workspaceId: string | null;
+  botId?: string | null;
   provider: string | null;
   model: string | null;
   tail: StreamItem[];
@@ -203,6 +337,7 @@ function snapshotFrom(session: {
     connectionId,
     cwd: session.cwd,
     workspaceId: session.workspaceId,
+    botId: session.botId ?? null,
     agentId: session.agentId,
     title: sessionTitle(connectionId, session.agentId),
     provider: session.provider,
@@ -316,6 +451,7 @@ setAbandonedTranscriptHandler((transcript) => {
     connectionId,
     cwd: transcript.cwd,
     workspaceId: transcript.workspaceId,
+    botId: transcript.botId ?? null,
     agentId: transcript.agentId,
     title: sessionTitle(connectionId, transcript.agentId),
     provider: transcript.provider,
@@ -339,6 +475,7 @@ useSessionStore.subscribe(
     agentId: state.agentId,
     cwd: state.cwd,
     workspaceId: state.workspaceId,
+    botId: state.botId,
     provider: state.provider,
     model: state.model,
     tail: state.tail,
@@ -352,6 +489,17 @@ useSessionStore.subscribe(
       useTranscriptCacheStore.getState().remember(lastSession.snapshot);
     }
     const current = key ? snapshotFrom(state) : null;
+    if (current) {
+      rememberTranscriptTarget(
+        {
+          connectionId: current.connectionId,
+          cwd: current.cwd,
+          workspaceId: current.workspaceId,
+          botId: current.botId ?? null,
+        },
+        current,
+      );
+    }
     lastSession = key && current ? { key, snapshot: current } : null;
     scheduleSave();
   },
@@ -360,6 +508,7 @@ useSessionStore.subscribe(
       left.agentId === right.agentId &&
       left.cwd === right.cwd &&
       left.workspaceId === right.workspaceId &&
+      left.botId === right.botId &&
       left.provider === right.provider &&
       left.model === right.model &&
       left.tail === right.tail &&

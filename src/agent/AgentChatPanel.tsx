@@ -31,6 +31,7 @@ import {
 } from "../stores/backend-catalog-store";
 import { usePreferencesStore } from "../stores/preferences-store";
 import { useProvidersStore } from "../stores/providers-store";
+import { composerScopeKeyFor, useComposerScopeStore } from "../stores/composer-scope-store";
 import { localProviderLabelForId } from "../backend/local/presets";
 import { useCachedTranscript } from "../stores/transcript-cache-store";
 import { useQuietProcess, useWorkspaceStore } from "../stores/workspace-store";
@@ -341,7 +342,9 @@ function AgentTranscript({
     (!activeConnectionId ||
       !cachedTranscript.connectionId ||
       cachedTranscript.connectionId === activeConnectionId) &&
-    (!liveCwd || cachedTranscript.cwd === liveCwd);
+    (!liveCwd ||
+      cachedTranscript.cwd === liveCwd ||
+      normalizeWorkspaceCwd(cachedTranscript.cwd) === normalizeWorkspaceCwd(liveCwd));
   // A switched-to session arrives in two pieces: live events from a running
   // turn land immediately, while the history read can take seconds. Stand the
   // remembered history in for whichever side is still empty, so the panel never
@@ -1253,6 +1256,20 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       await useSessionStore.getState().setRouting(nextProvider, nextModel);
       preferences.setLastProvider(nextProvider);
       preferences.setLastModel(nextModel);
+      const current = useSessionStore.getState();
+      const scopeKey = composerScopeKeyFor({
+        connectionId: activeConnectionId,
+        cwd: current.cwd,
+        workspaceId: current.workspaceId,
+        kind: current.kind,
+        botId: current.botId,
+      });
+      if (scopeKey) {
+        useComposerScopeStore.getState().setModel(scopeKey, {
+          provider: nextProvider,
+          model: nextModel,
+        });
+      }
       hapticTap("selection");
     } catch (error) {
       showToast(error instanceof Error ? error.message : t("model.failed"));
@@ -1358,9 +1375,11 @@ export const AgentChatPanel = memo(function AgentChatPanel({
     if (isPersonal) setSwitcherOpen(false);
   }, [isPersonal]);
   const [activeBotAvatar, setActiveBotAvatar] = useState<string | null>(null);
+  const [activeBotName, setActiveBotName] = useState<string | null>(null);
   useEffect(() => {
     if (!isPersonal || !activeBotId || !client?.listBots) {
       setActiveBotAvatar(null);
+      setActiveBotName(null);
       return;
     }
     let cancelled = false;
@@ -1370,6 +1389,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         if (cancelled) return;
         const bot = bots.find((entry) => entry.id === activeBotId);
         setActiveBotAvatar(bot ? bot.avatar ?? "robot" : null);
+        setActiveBotName(bot?.name ?? null);
       })
       .catch(() => {});
     return () => {
@@ -1488,9 +1508,15 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       return !runningSessions[key] && Boolean(completedSessions[key]);
     }));
 
-  const sessionTitle = showingCachedTranscript && cachedTranscript
+  const liveSessionTitle = activeSessionTitle(entries, activeConnectionId, agentId);
+  const newSessionTitle = t("chat.newSessionTitle");
+  const cachedTitle = cachedTranscript && cachedTranscript.agentId === agentId
     ? cachedTranscript.title
-    : activeSessionTitle(entries, activeConnectionId, agentId);
+    : null;
+  const sessionTitle = liveSessionTitle !== newSessionTitle
+    ? liveSessionTitle
+    : (isPersonal ? activeBotName ?? cachedTitle : cachedTitle)
+      ?? liveSessionTitle;
 
   useEffect(() => {
     onSessionListChange?.(isPersonal ? false : switcherOpen, sessionTitle);
@@ -1569,6 +1595,19 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       if (!isCurrent() || useSessionStore.getState()._restoreGeneration !== restoreGeneration) return;
       usePreferencesStore.getState().setLastProvider(selection.provider);
       usePreferencesStore.getState().setLastModel(selection.model);
+      const scopeKey = composerScopeKeyFor({
+        connectionId: activeConnectionId,
+        cwd,
+        workspaceId: currentSession.workspaceId,
+        kind: currentSession.kind,
+        botId: currentSession.botId,
+      });
+      if (scopeKey) {
+        useComposerScopeStore.getState().setModel(scopeKey, {
+          provider: selection.provider,
+          model: selection.model,
+        });
+      }
       if (selection.model && selection.reasoning) {
         usePreferencesStore.getState().setModelReasoning(selection.model, selection.reasoning);
       }

@@ -19,7 +19,6 @@ import {
   DEFAULT_BOT_AVATAR,
   type BotAvatarId,
 } from "./BotAvatar";
-
 /** Dialog for creating a bot: pick its avatar and type its name. */
 export function BotCreateDialog({
   visible,

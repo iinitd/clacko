@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { THEME } from "../styles/theme";
@@ -6,7 +6,11 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 
 const MAX_HTML_CHARS = 30_000;
 const MAX_HEIGHT = 560;
-const MEASURE_SCRIPT = `(function(){function send(){try{var h=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);window.ReactNativeWebView.postMessage(JSON.stringify({type:"clacko-ui-height",height:h}));}catch(e){}}send();setTimeout(send,80);setTimeout(send,260);})();true;`;
+// Measure the body's own border box, not documentElement.scrollHeight: the
+// root element is at least as tall as the WebView viewport, so using it made
+// the card keep its initial (taller) height and left blank space underneath
+// shorter content.
+const MEASURE_SCRIPT = `(function(){function send(){try{var body=document.body;var h=body.getBoundingClientRect().height;var padBottom=parseFloat(getComputedStyle(body).paddingBottom||"0")||0;for(var i=0;i<body.children.length;i++){var r=body.children[i].getBoundingClientRect();if(r.height>0)h=Math.max(h,r.bottom+padBottom);}window.ReactNativeWebView.postMessage(JSON.stringify({type:"clacko-ui-height",height:Math.ceil(h)}));}catch(e){}}send();setTimeout(send,80);setTimeout(send,260);})();true;`;
 
 function clampHeight(value: number): number {
   return Math.max(48, Math.min(MAX_HEIGHT, Math.ceil(value)));
@@ -110,6 +114,27 @@ export const GeneratedHtmlCard = memo(function GeneratedHtmlCard({
   const theme = useTheme();
   const parsed = useMemo(() => parseHtmlInput(input), [input]);
   const [height, setHeight] = useState(() => parsed?.height ?? 180);
+  // iOS tears down the WebContent process when the app is backgrounded or the
+  // page is under memory pressure. A terminated WKWebView stays blank, so
+  // remount it (with a small backoff) when WebKit reports the process gone.
+  const [webviewKey, setWebviewKey] = useState(0);
+  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restartAttempts = useRef(0);
+  const restartWebView = useCallback(() => {
+    if (restartTimer.current) return;
+    const delay = Math.min(1500, 120 * 2 ** restartAttempts.current);
+    restartAttempts.current = Math.min(4, restartAttempts.current + 1);
+    restartTimer.current = setTimeout(() => {
+      restartTimer.current = null;
+      setWebviewKey((key) => key + 1);
+    }, delay);
+  }, []);
+  useEffect(
+    () => () => {
+      if (restartTimer.current) clearTimeout(restartTimer.current);
+    },
+    [],
+  );
   const document = useMemo(
     () => (parsed ? buildDocument(parsed.html, theme, embedded) : ""),
     [embedded, parsed, theme],
@@ -119,9 +144,14 @@ export const GeneratedHtmlCard = memo(function GeneratedHtmlCard({
     <View style={[styles.wrap, embedded && styles.wrapEmbedded]}>
       <View style={[styles.card, { height }]}>
         <WebView
+          key={webviewKey}
           source={{ html: document, baseUrl: "about:blank" }}
           originWhitelist={["about:blank"]}
           onShouldStartLoadWithRequest={(request) => request.url === "about:blank"}
+          onContentProcessDidTerminate={restartWebView}
+          onLoad={() => {
+            restartAttempts.current = 0;
+          }}
           injectedJavaScript={MEASURE_SCRIPT}
           javaScriptEnabled
           scrollEnabled={false}

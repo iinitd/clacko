@@ -15,6 +15,16 @@ import {
   writeLocalFile,
 } from "./files";
 import { appendLocalMemory } from "./memory";
+import { searchWebKeyless } from "./web-search";
+import {
+  createFolioItem,
+  getFolioItem,
+  installStarterFolio,
+  listFolioItems,
+  removeFolioItem,
+  updateFolioItem,
+} from "../../folio/folio-repo";
+import { createLocalFolioContext } from "./folio-fs";
 
 const MAX_READ_CHARS = 120_000;
 const MAX_READ_SLICE = 40_000;
@@ -40,41 +50,8 @@ function clip(value: string, max = MAX_READ_CHARS): string {
     : value;
 }
 
-async function searchWeb(query: string, apiKey: string): Promise<string> {
-  const response = await fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      api_key: apiKey,
-      query,
-      max_results: 6,
-      include_answer: true,
-      include_raw_content: false,
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`Web search failed (${response.status}).`);
-  }
-  const payload = (await response.json()) as {
-    answer?: string;
-    results?: Array<{ title?: string; url?: string; content?: string }>;
-  };
-  const lines: string[] = [];
-  if (payload.answer?.trim()) lines.push(`Answer: ${payload.answer.trim()}`);
-  for (const [index, result] of (payload.results ?? []).entries()) {
-    lines.push(
-      `\n[${index + 1}] ${result.title ?? "Untitled"}\n${result.url ?? ""}\n${clip(
-        result.content ?? "",
-        1_500,
-      )}`,
-    );
-  }
-  return lines.length > 0 ? lines.join("\n") : "No search results.";
-}
-
 export function createLocalTools(options: {
   cwd: string;
-  searchApiKey?: string;
   /** Asks the reader something; resolves with the chosen option, or null. */
   askUser?: (question: string, options: string[]) => Promise<string | null>;
   kind?: "personal" | "workspace";
@@ -86,13 +63,13 @@ export function createLocalTools(options: {
 }) {
   const {
     cwd,
-    searchApiKey,
     askUser,
     kind = "workspace",
     authorize,
     appendMemory,
     extraTools,
   } = options;
+  const folioCtx = createLocalFolioContext(cwd);
   const checkPolicy = async (action: string, detail?: string): Promise<string | null> => {
     if (!authorize) return null;
     try {
@@ -334,6 +311,103 @@ export function createLocalTools(options: {
         ),
     }),
 
+    folio_items: tool({
+      description:
+        "Read or change the items of a Folio (an independent local artifact under Documents/Folios/<folio>/). Actions: list, get, create, update, remove. Read the Folio's SKILL.md first for its item fields. Updates and removals require the item's current version; on a version conflict, read the item again and retry. Never edit items.json directly.",
+      inputSchema: zodSchema(
+        z.object({
+          folio: z.string().describe("Folio id / folder name under Documents/Folios."),
+          action: z.enum(["list", "get", "create", "update", "remove"]),
+          id: z.string().optional().describe("Item id for get, update and remove."),
+          data: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe("Item fields for create, or fields to merge for update. Do not include version."),
+          version: z
+            .number()
+            .int()
+            .min(1)
+            .optional()
+            .describe("Current item version; required for update and remove."),
+        }),
+      ),
+      execute: async ({ folio, action, id, data, version }) => {
+        const hint = "Read Documents/Folios/<folio>/SKILL.md, then use list/get to see the current items and versions.";
+        if (action === "list") {
+          return attemptText(async () => {
+            const items = await listFolioItems(folioCtx, folio);
+            return items.length ? JSON.stringify({ items }, null, 2) : "This Folio has no items.";
+          }, hint);
+        }
+        if (action === "get") {
+          if (!id) return "Item id is required for get.";
+          return attemptText(async () => {
+            const item = await getFolioItem(folioCtx, folio, id);
+            return item ? JSON.stringify(item, null, 2) : `Item "${id}" was not found.`;
+          }, hint);
+        }
+        if (action === "create") {
+          if (!data) return "Item data is required for create.";
+          const denied = await checkPolicy("write_file", `Folios/${folio}/items.json`);
+          if (denied) return denied;
+          return attemptText(
+            async () => JSON.stringify(await createFolioItem(folioCtx, folio, data), null, 2),
+            `${hint} Check whether an item with that id already exists.`,
+          );
+        }
+        if (action === "update") {
+          if (!id || !data || version === undefined) {
+            return "Item id, data and version are required for update.";
+          }
+          const denied = await checkPolicy("write_file", `Folios/${folio}/items.json`);
+          if (denied) return denied;
+          return attemptText(
+            async () => JSON.stringify(
+              await updateFolioItem(folioCtx, folio, id, data, version),
+              null,
+              2,
+            ),
+            `${hint} After a conflict, read the item again to get its new version before retrying.`,
+          );
+        }
+        if (action === "remove") {
+          if (!id || version === undefined) return "Item id and version are required for remove.";
+          const denied = await checkPolicy("write_file", `Folios/${folio}/items.json`);
+          if (denied) return denied;
+          return attemptText(
+            async () => {
+              await removeFolioItem(folioCtx, folio, id, version);
+              return `Removed item "${id}" from Folio "${folio}".`;
+            },
+            hint,
+          );
+        }
+        return "Unknown Folio action.";
+      },
+    }),
+
+    folio_scaffold: tool({
+      description:
+        "Create a new Folio from the built-in starter scaffold (folio.json, items.json, preview page, SKILL.md). Choose a short path-safe id and a display name, then customize the generated preview/ files and items.",
+      inputSchema: zodSchema(
+        z.object({
+          folio: z.string().describe("Short path-safe Folio id, e.g. yunnan-guide."),
+          name: z.string().describe("Display name for the Folio."),
+        }),
+      ),
+      execute: async ({ folio, name }) => {
+        const denied = await checkPolicy("write_file", `Folios/${folio}/`);
+        if (denied) return denied;
+        return attemptText(
+          async () => {
+            const manifest = await installStarterFolio(folioCtx, folio, name);
+            return `Created Folio "${manifest.name}" at Folios/${manifest.id}/. Read Folios/${manifest.id}/SKILL.md, then customize preview/ and items to satisfy the user.`;
+          },
+          "Check the id; an existing Folio cannot be scaffolded again. Use list_directory to inspect Folios/.",
+        );
+      },
+    }),
+
     list_directory: tool({
       description:
         "List direct children of a folder in the local workspace. Omit path for the workspace root.",
@@ -421,15 +495,11 @@ export function createLocalTools(options: {
           query: z.string().describe("Search query."),
         }),
       ),
-      execute: async ({ query }) => {
-        if (!searchApiKey) {
-          return "Web search is not configured. Add a Tavily API key in the local harness settings.";
-        }
-        return attemptText(
-          () => searchWeb(query, searchApiKey),
+      execute: async ({ query }) =>
+        attemptText(
+          () => searchWebKeyless(query),
           "The search failed; try a different query or answer from what you already know.",
-        );
-      },
+        ),
     }),
 
     fetch_url: tool({

@@ -33,6 +33,7 @@ type Transport =
   | "paseo-relay"
   | "opencode-direct"
   | "opencode-pair"
+  | "codex-direct"
   | "clacko-direct";
 
 // Tavily web search is wired end to end but stays out of the form until the
@@ -44,6 +45,7 @@ const TRANSPORT_TITLE_KEYS = {
   "paseo-relay": "connection.relay",
   "opencode-direct": "connection.direct",
   "opencode-pair": "connection.pair",
+  "codex-direct": "connection.direct",
   "clacko-direct": "connection.direct",
 } as const;
 
@@ -74,6 +76,8 @@ export function ConnectionForm({
     opencodeUsername,
     opencodePassword,
     opencodePairLink,
+    codexUrl,
+    codexToken,
     clackoUrl,
     clackoToken,
     localSearchApiKey,
@@ -88,6 +92,8 @@ export function ConnectionForm({
     setOpenCodeUsername,
     setOpenCodePassword,
     setOpenCodePairLink,
+    setCodexUrl,
+    setCodexToken,
     setClackoUrl,
     setClackoToken,
     setLocalSearchApiKey,
@@ -106,6 +112,8 @@ export function ConnectionForm({
       opencodeUsername: state.opencodeUsername,
       opencodePassword: state.opencodePassword,
       opencodePairLink: state.opencodePairLink,
+      codexUrl: state.codexUrl,
+      codexToken: state.codexToken,
       clackoUrl: state.clackoUrl,
       clackoToken: state.clackoToken,
       localSearchApiKey: state.localSearchApiKey,
@@ -120,6 +128,8 @@ export function ConnectionForm({
       setOpenCodeUsername: state.setOpenCodeUsername,
       setOpenCodePassword: state.setOpenCodePassword,
       setOpenCodePairLink: state.setOpenCodePairLink,
+      setCodexUrl: state.setCodexUrl,
+      setCodexToken: state.setCodexToken,
       setClackoUrl: state.setClackoUrl,
       setClackoToken: state.setClackoToken,
       setLocalSearchApiKey: state.setLocalSearchApiKey,
@@ -131,7 +141,7 @@ export function ConnectionForm({
     })),
   );
 
-  const [backend, setBackend] = useState<"opencode" | "paseo" | "local" | "clacko">("opencode");
+  const [backend, setBackend] = useState<"opencode" | "paseo" | "codex" | "local" | "clacko">("opencode");
   const [transport, setTransport] = useState<Transport>("opencode-direct");
   const [revealedKeys, setRevealedKeys] = useState<number[]>([]);
   const [connecting, setConnecting] = useState(false);
@@ -189,6 +199,10 @@ export function ConnectionForm({
       if (mode !== "clacko") setMode("clacko");
       return;
     }
+    if (transport.startsWith("codex")) {
+      if (mode !== "codex") setMode("codex");
+      return;
+    }
     if (transport.startsWith("opencode")) {
       if (mode !== "opencode") setMode("opencode");
       return;
@@ -217,6 +231,14 @@ export function ConnectionForm({
       setOpenCodePassword(editing.password ?? "");
       setOpenCodePairLink("");
       setTransport("opencode-direct");
+      return;
+    }
+    if (editing.mode === "codex") {
+      setBackend("codex");
+      setMode("codex");
+      setCodexUrl(editing.endpoint);
+      setCodexToken(editing.token ?? "");
+      setTransport("codex-direct");
       return;
     }
     if (editing.mode === "clacko") {
@@ -330,6 +352,21 @@ export function ConnectionForm({
         </View>
       );
     }
+    if (transport === "codex-direct") {
+      return (
+        <UrlFields
+          value={codexUrl}
+          onChange={setCodexUrl}
+          schemes={{ plain: "ws", secure: "wss" }}
+          defaultPort="8765"
+          password={codexToken}
+          onPasswordChange={setCodexToken}
+          passwordLabel={t("connection.token")}
+          passwordPlaceholder={t("connection.codexTokenPlaceholder")}
+          insecureHint={t("connection.insecureCodex")}
+        />
+      );
+    }
     if (transport === "clacko-direct") {
       return (
         <UrlFields
@@ -370,12 +407,16 @@ export function ConnectionForm({
   const backendOptions =
     backend === "clacko"
       ? (["clacko-direct"] as const)
-      : backend === "opencode"
+      : backend === "codex"
+        ? (["codex-direct"] as const)
+        : backend === "opencode"
         ? (["opencode-direct", "opencode-pair"] as const)
         : (["paseo-direct", "paseo-relay"] as const);
   const transportHint =
     transport === "clacko-direct"
       ? t("connection.clackoHint")
+      : transport === "codex-direct"
+        ? t("connection.codexHint")
       : transport === "opencode-direct"
         ? t("connection.opencodeHint")
         : transport === "opencode-pair"
@@ -731,9 +772,9 @@ export function ConnectionForm({
               <View style={styles.pillRow}>
                 <Text style={styles.rowLabel}>{t("connection.backend")}</Text>
                 <View style={styles.pillOptions}>
-                  {(["opencode", "paseo", "clacko"] as const).map((value) => {
+                  {(["opencode", "paseo", "codex", "clacko"] as const).map((value) => {
                     const active = backend === value;
-                    const label = value === "opencode" ? "OpenCode" : value === "clacko" ? "Clacko CLI" : "Paseo";
+                    const label = value === "opencode" ? "OpenCode" : value === "codex" ? "Codex" : value === "clacko" ? "Clacko CLI" : "Paseo";
                     return (
                       <Pressable
                         key={value}
@@ -746,7 +787,7 @@ export function ConnectionForm({
                           if (active) return;
                           hapticTap("selection");
                           setBackend(value);
-                          setTransport(value === "opencode" ? "opencode-direct" : value === "clacko" ? "clacko-direct" : "paseo-direct");
+                          setTransport(value === "opencode" ? "opencode-direct" : value === "codex" ? "codex-direct" : value === "clacko" ? "clacko-direct" : "paseo-direct");
                         }}
                         disabled={isBusy}
                         accessibilityRole="button"

@@ -3,13 +3,37 @@ import { selectActiveConnectionState, useConnectionStore } from "./connection-st
 import { useBackendCatalogStore, type BackendCatalogEntry } from "./backend-catalog-store";
 import { hiddenWorkspaceKey, usePreferencesStore } from "./preferences-store";
 import { useProvidersStore } from "./providers-store";
-import { isSessionRestoreSuperseded, useSessionStore } from "./session-store";
+import { composerScopeKeyFor, useComposerScopeStore } from "./composer-scope-store";
+import { cachedSessionSwitchSnapshot, isSessionRestoreSuperseded, useSessionStore } from "./session-store";
+import {
+  cachedTranscriptForAgent,
+  cachedTranscriptForTarget,
+  cachedTranscriptSnapshotFor,
+} from "./transcript-cache-store";
 import { normalizeWorkspaceCwd, workspaceSessionKey } from "./workspace-session-key";
 import { groupDirectoryWorkspaces } from "../editor/directory-workspaces";
 import { measureStartupTrace, noteStartupTrace } from "../utils/startup-trace";
 import { showToast } from "../components/Toast";
 import { appWorkspaceRoot } from "../storage/app-paths";
 import type { BackendBot } from "../backend";
+import type { BackendProviderEntry } from "../backend";
+
+/** Per-workspace/bot model memory; falls back to the default of the first usable provider. */
+function chooseScopedProviderModel(
+  usable: BackendProviderEntry[],
+  scopeKey: string | null,
+): { provider: string | undefined; model: string | undefined } {
+  const scoped = scopeKey ? useComposerScopeStore.getState().models[scopeKey] : undefined;
+  const chosen =
+    (scoped ? usable.find((entry) => entry.provider === scoped.provider) : undefined) ??
+    usable[0];
+  if (!chosen) return { provider: undefined, model: undefined };
+  const model =
+    scoped?.model && chosen.models.some((candidate) => candidate.id === scoped.model)
+      ? scoped.model
+      : chosen.models.find((candidate) => candidate.isDefault)?.id;
+  return { provider: chosen.provider, model };
+}
 
 /** Host navigation intent. Explicit sessions never fall back to another agent. */
 export interface WriterOpenTarget {
@@ -40,6 +64,130 @@ let pending: { key: string; promise: Promise<boolean> } | null = null;
 
 function directoryLabel(cwd: string): string {
   return cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
+}
+
+/** Whether the target has a remembered transcript we can paint on tap. */
+export function hasCachedSwitchTarget(target: WriterOpenTarget): boolean {
+  const connectionId = target.connectionId ?? useConnectionStore.getState().activeConnectionId ?? null;
+  if (target.kind === "personal" && target.botId) {
+    const lookup = { connectionId, cwd: appWorkspaceRoot(), botId: target.botId };
+    return Boolean(
+      cachedSessionSwitchSnapshot(lookup) ?? cachedTranscriptForTarget(lookup),
+    );
+  }
+  if (target.cwd) {
+    const lookup = {
+      connectionId,
+      cwd: target.cwd,
+      workspaceId: target.workspaceId ?? null,
+    };
+    return Boolean(
+      cachedSessionSwitchSnapshot(lookup)
+      ?? cachedTranscriptForTarget(lookup)
+      ?? cachedTranscriptSnapshotFor(lookup),
+    );
+  }
+  return false;
+}
+
+/**
+ * Lay in the cached shell for an explicit bot/workspace target right after its
+ * connection is active, so the first frame of the restored session is the
+ * remembered transcript/title/model instead of a blank "new session".
+ */
+function applyCachedSwitch(target: WriterOpenTarget): void {
+  if (target.agentId) return;
+  const preferences = usePreferencesStore.getState();
+  const catalog = useBackendCatalogStore.getState().entries.find(
+    (entry) => entry.connectionId === target.connectionId,
+  );
+  if (target.kind === "personal" && target.botId) {
+    const lookup = {
+      connectionId: target.connectionId ?? null,
+      cwd: appWorkspaceRoot(),
+      botId: target.botId,
+    };
+    const catalogHint = catalog?.sessions
+      .filter(({ agent }) =>
+        agent.kind === "personal" &&
+        agent.agentId === target.botId &&
+        !agent.archivedAt)
+      .sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt))[0]?.agent.id
+      ?? null;
+    const direct = cachedSessionSwitchSnapshot(lookup);
+    const cached = direct
+      ?? cachedTranscriptForTarget(lookup)
+      ?? cachedTranscriptForAgent(target.connectionId ?? null, catalogHint)
+      ?? cachedTranscriptSnapshotFor(lookup);
+    const agentIdHint = cached?.agentId ?? catalogHint ?? null;
+    const exactAgent = catalog?.sessions.find(({ agent }) => agent.id === agentIdHint)?.agent;
+    useSessionStore.getState().prepareSessionSwitch({
+      cwd: appWorkspaceRoot(),
+      workspaceId: null,
+      kind: "personal",
+      botId: target.botId,
+      agentIdHint,
+      seed: cached ? { tail: cached.tail, head: cached.head } : null,
+      provider: cached?.provider ?? exactAgent?.provider ?? null,
+      model: cached?.model ?? exactAgent?.model ?? null,
+    });
+    return;
+  }
+  if (!target.cwd) return;
+  const normalized = normalizeWorkspaceCwd(target.cwd);
+  let exactHint: string | null = null;
+  if (catalog?.sessionsLoaded && !catalog.sessionsError) {
+    const rememberedIds = preferences.recentSessions
+      .filter((entry) => normalizeWorkspaceCwd(entry.cwd) === normalized)
+      .map((entry) => entry.agentId);
+    const workspaceIds = new Set<string | null>([
+      null,
+      target.workspaceId ?? null,
+      ...catalog.sessions
+        .filter(({ agent }) => normalizeWorkspaceCwd(agent.cwd) === normalized)
+        .map(({ agent }) => agent.workspaceId ?? null),
+    ]);
+    for (const id of workspaceIds) {
+      const remembered = preferences.agentIdByWorkspaceKey[
+        workspaceSessionKey(id, target.cwd)
+      ];
+      if (remembered) rememberedIds.push(remembered);
+    }
+    const candidates = catalog.sessions
+      .filter(({ agent }) =>
+        !agent.archivedAt &&
+        normalizeWorkspaceCwd(agent.cwd) === normalized)
+      .sort((a, b) => {
+        const rank = (id: string) => {
+          const index = rememberedIds.indexOf(id);
+          return index < 0 ? Infinity : index;
+        };
+        return rank(a.agent.id) - rank(b.agent.id)
+          || b.agent.updatedAt.localeCompare(a.agent.updatedAt);
+      });
+    exactHint = candidates[0]?.agent.id ?? null;
+  }
+  const lookup = {
+    connectionId: target.connectionId ?? null,
+    cwd: target.cwd,
+    workspaceId: target.workspaceId ?? null,
+  };
+  const cached = cachedSessionSwitchSnapshot(lookup)
+    ?? cachedTranscriptForTarget(lookup)
+    ?? cachedTranscriptForAgent(target.connectionId ?? null, exactHint)
+    ?? cachedTranscriptSnapshotFor(lookup);
+  const agentIdHint = cached?.agentId ?? exactHint ?? null;
+  const exactAgent = catalog?.sessions.find(({ agent }) => agent.id === agentIdHint)?.agent;
+  useSessionStore.getState().prepareSessionSwitch({
+    cwd: target.cwd,
+    workspaceId: target.workspaceId ?? null,
+    kind: "workspace",
+    botId: null,
+    agentIdHint,
+    seed: cached ? { tail: cached.tail, head: cached.head } : null,
+    provider: cached?.provider ?? exactAgent?.provider ?? null,
+    model: cached?.model ?? exactAgent?.model ?? null,
+  });
 }
 
 export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => ({
@@ -76,6 +224,19 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
         if (!session.agentId || !session.cwd) throw new Error("Could not open this workspace.");
         preferences.setLastProvider(session.provider);
         preferences.setLastModel(session.model);
+        const scopeKey = composerScopeKeyFor({
+          connectionId: target.connectionId,
+          cwd: session.cwd,
+          workspaceId: session.workspaceId,
+          kind: session.kind,
+          botId: session.botId,
+        });
+        if (scopeKey && session.provider) {
+          useComposerScopeStore.getState().setModel(scopeKey, {
+            provider: session.provider,
+            model: session.model,
+          });
+        }
         if (session.kind === "personal") {
           // Personal conversations are global: they must not rewrite the last
           // workspace or enter the recent-workspaces list.
@@ -101,9 +262,18 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           await connection.connectSaved(target.connectionId);
           checkGeneration();
         }
-        await useConnectionStore.getState().activateConnection(target.connectionId);
+        // Keep the visible session through the connection reset when we are
+        // about to replace it with this bot/workspace's cached state; otherwise
+        // resetBackendViews would paint a blank "new session" frame first.
+        const keepSession = Boolean(target.botId || target.cwd) && !target.agentId;
+        await useConnectionStore.getState().activateConnection(target.connectionId, {
+          preserveSession: keepSession,
+        });
         activeClient = useConnectionStore.getState().client;
         checkCurrent();
+        // The active connection is now the target one: replace any blank state
+        // from the connection reset with the target's cached transcript at once.
+        applyCachedSwitch(target);
         const savedConnection = useConnectionStore
           .getState()
           .savedConnections.find((entry) => entry.id === target.connectionId);
@@ -124,7 +294,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
             if (botId) {
               // Enter the Bot shell immediately; the file tree works through the
               // local backend while chat waits for the connection to finish.
-              useSessionStore.getState().preparePersonalPending(botId, appWorkspaceRoot());
+              applyCachedSwitch({ connectionId: target.connectionId, kind: "personal", botId });
               return true;
             }
           }
@@ -165,15 +335,17 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           await useProvidersStore.getState().loadProviders({ force: true });
           checkCurrent();
           const providers = useProvidersStore.getState();
-          const prefs = usePreferencesStore.getState();
           const usable = providers.entries.filter((entry) => entry.available);
-          const chosen = usable.find((entry) => entry.provider === prefs.lastProvider) ?? usable[0];
-          const provider = chosen?.provider ?? "local-0";
-          const model = chosen
-            ? chosen.models.some((entry) => entry.id === prefs.lastModel)
-              ? prefs.lastModel
-              : chosen.models.find((entry) => entry.isDefault)?.id
-            : undefined;
+          const personalScopeKey = composerScopeKeyFor({
+            connectionId: target.connectionId,
+            kind: "personal",
+            botId,
+          });
+          const { provider: chosenProvider, model } = chooseScopedProviderModel(
+            usable,
+            personalScopeKey,
+          );
+          const provider = chosenProvider ?? "local-0";
           await useSessionStore.getState().createAgent(provider, "", {
             ...(model ? { model } : {}),
             kind: "personal",
@@ -283,10 +455,18 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
         checkCurrent();
         const providers = useProvidersStore.getState();
         if (providers.error) throw new Error(providers.error);
-        const prefs = usePreferencesStore.getState();
         const usable = providers.entries.filter((entry) => entry.available);
-        const chosen = usable.find((entry) => entry.provider === prefs.lastProvider) ?? usable[0];
-        if (!chosen) {
+        const workspaceScopeKey = composerScopeKeyFor({
+          connectionId: target.connectionId,
+          cwd,
+          workspaceId,
+          kind: "workspace",
+        });
+        const { provider: chosenProvider, model } = chooseScopedProviderModel(
+          usable,
+          workspaceScopeKey,
+        );
+        if (!chosenProvider) {
           // The local workspace is usable without a model API; it still opens
           // files and existing sessions, with chat disabled.
           const connectionState = useConnectionStore.getState();
@@ -301,9 +481,7 @@ export const useWriterOpeningStore = create<WriterOpeningStore>()((set, get) => 
           });
           return finish();
         }
-        const model = chosen.models.some((entry) => entry.id === prefs.lastModel)
-          ? prefs.lastModel : chosen.models.find((entry) => entry.isDefault)?.id;
-        await useSessionStore.getState().createAgent(chosen.provider, cwd, {
+        await useSessionStore.getState().createAgent(chosenProvider, cwd, {
           model: model ?? undefined, workspaceId: workspaceId ?? undefined,
         });
         return finish();

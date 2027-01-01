@@ -37,6 +37,8 @@ import {
   INITIAL_BOT_NAME,
   ensurePersonalFiles,
   ensureBotFiles,
+  migrateLegacyCanvas,
+  migrateLegacyDiaryFolio,
   archiveBotFiles,
   loadPersonalPolicy,
   recordPersonalAudit,
@@ -934,7 +936,11 @@ export class CoreLocalBackend implements LocalHarnessBackend {
     }
     const initialBot = bots[0]!;
     await ensurePersonalFiles(initialBot.name);
-    for (const bot of bots) await ensureBotFiles(bot.name);
+    for (const bot of bots) {
+      await ensureBotFiles(bot.name);
+      await migrateLegacyCanvas(bot.name);
+    }
+    await migrateLegacyDiaryFolio();
     this.migrateConversationsToBots(initialBot.id);
     await this.migrateProviderSessions();
     await this.consolidateBotConversations();
@@ -958,7 +964,12 @@ export class CoreLocalBackend implements LocalHarnessBackend {
     }
   }
 
-  private resolveBotFiles(botId?: string): { soul: string; memory: string; label: string; name: string } {
+  private resolveBotFiles(botId?: string): {
+    soul: string;
+    memory: string;
+    label: string;
+    name: string;
+  } {
     // Conversations from before multi-bot have no owner id; use the initial bot.
     const identity = this.manager.getIdentity(botId ?? "") ?? this.manager.listPersonalAgents()[0];
     const name = identity?.name ?? INITIAL_BOT_NAME;

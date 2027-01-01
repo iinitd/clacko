@@ -11,6 +11,7 @@ import { useSessionStore } from "../stores/session-store";
 import { useConnectionStore } from "../stores/connection-store";
 import { useProvidersStore } from "../stores/providers-store";
 import { usePreferencesStore } from "../stores/preferences-store";
+import { composerScopeKeyFor, useComposerScopeStore } from "../stores/composer-scope-store";
 import { THEME } from "../styles/theme";
 import { useI18n, type MessageKey } from "../i18n";
 import { useLocalApiReady } from "../stores/connection-store";
@@ -445,11 +446,22 @@ export function ComposerModelBar() {
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
   const cwd = useSessionStore((state) => state.cwd);
+  const workspaceId = useSessionStore((state) => state.workspaceId);
+  const sessionKind = useSessionStore((state) => state.kind);
+  const sessionBotId = useSessionStore((state) => state.botId);
   const agentId = useSessionStore((state) => state.agentId);
   const modeId = useSessionStore((state) => state.modeId);
   const setMode = useSessionStore((state) => state.setMode);
   const setModel = useSessionStore((state) => state.setModel);
   const setRouting = useSessionStore((state) => state.setRouting);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const scopeKey = composerScopeKeyFor({
+    connectionId: activeConnectionId,
+    cwd,
+    workspaceId,
+    kind: sessionKind,
+    botId: sessionBotId,
+  });
   const localBackend = useConnectionStore((state) => state.client?.kind === "local");
   const entries = useProvidersStore((state) => state.entries);
   const setLastProvider = usePreferencesStore((state) => state.setLastProvider);
@@ -484,6 +496,12 @@ export function ComposerModelBar() {
       }
       setLastProvider(selection.provider);
       setLastModel(selection.model);
+      if (scopeKey) {
+        useComposerScopeStore.getState().setModel(scopeKey, {
+          provider: selection.provider,
+          model: selection.model,
+        });
+      }
       if (selection.model && selection.reasoning) {
         setModelReasoning(selection.model, selection.reasoning);
       }
@@ -559,11 +577,22 @@ export function ModelSwitcher() {
   const provider = useSessionStore((state) => state.provider);
   const model = useSessionStore((state) => state.model);
   const cwd = useSessionStore((state) => state.cwd);
+  const workspaceId = useSessionStore((state) => state.workspaceId);
+  const sessionKind = useSessionStore((state) => state.kind);
+  const sessionBotId = useSessionStore((state) => state.botId);
   const agentId = useSessionStore((state) => state.agentId);
   const modeId = useSessionStore((state) => state.modeId);
   const setMode = useSessionStore((state) => state.setMode);
   const setModel = useSessionStore((state) => state.setModel);
   const setRouting = useSessionStore((state) => state.setRouting);
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const scopeKey = composerScopeKeyFor({
+    connectionId: activeConnectionId,
+    cwd,
+    workspaceId,
+    kind: sessionKind,
+    botId: sessionBotId,
+  });
   const localBackend = useConnectionStore((state) => state.client?.kind === "local");
   const entries = useProvidersStore((state) => state.entries);
   const setLastProvider = usePreferencesStore((state) => state.setLastProvider);
@@ -620,6 +649,12 @@ export function ModelSwitcher() {
       }
       setLastProvider(selection.provider);
       setLastModel(selection.model);
+      if (scopeKey) {
+        useComposerScopeStore.getState().setModel(scopeKey, {
+          provider: selection.provider,
+          model: selection.model,
+        });
+      }
       if (selection.model && selection.reasoning) {
         setModelReasoning(selection.model, selection.reasoning);
       }

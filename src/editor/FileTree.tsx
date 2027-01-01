@@ -219,6 +219,7 @@ const TreeRow = memo(function TreeRow({
 export const FileTree = memo(function FileTree({
   onFileOpened,
   onWorkspaceSwitched,
+  scheduleWorkspaceSwitch,
   showHeader = true,
   onAddConnection,
   onEditConnection,
@@ -232,6 +233,8 @@ export const FileTree = memo(function FileTree({
   // Switching the open workspace is a context change, not a file open: the host
   // keeps whichever tab (file/chat) the reader was on.
   onWorkspaceSwitched?: () => void;
+  /** Host sheet: run the open after the sheet's dismissal animation. */
+  scheduleWorkspaceSwitch?: (run: () => void) => void;
   // Pin the sidebar to one pane (the mobile drawers each show a single one) and
   // hide the tab strip; without it the tree keeps its own Files/Workspace tabs.
   mode?: "files" | "workspaces";
@@ -434,6 +437,7 @@ export const FileTree = memo(function FileTree({
         <WorkspacePane
           bottomInset={bottomInset}
           onSwitched={onWorkspaceSwitched ?? onFileOpened}
+          scheduleSwitch={scheduleWorkspaceSwitch}
           onAddConnection={onAddConnection}
           onEditConnection={onEditConnection}
           onChooseConnection={onChooseConnection}

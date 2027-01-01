@@ -47,6 +47,8 @@ export function DirectoryColumn({
   statusBar,
   rootTitle,
   onRootUp,
+  headerAction,
+  hideHeader = false,
   filesOpenable = true,
   connectionId,
   onStateChange,
@@ -68,6 +70,10 @@ export function DirectoryColumn({
   rootTitle?: string;
   /** When set, the back button at the root goes one level above `cwd`. */
   onRootUp?: () => void;
+  /** Optional trailing action in the header row (e.g. switch to Folios). */
+  headerAction?: ReactNode;
+  /** Suppress the built-in header when the host renders its own FolioHeader. */
+  hideHeader?: boolean;
   /** False for pickers where tapping a file must not open it. */
   filesOpenable?: boolean;
   /** Browse a specific connection instead of the active one (new-workspace picker). */
@@ -189,6 +195,7 @@ export function DirectoryColumn({
       style={styles.container}
       onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}
     >
+      {hideHeader ? null : (
       <View style={styles.headerRow}>
         {canGoUp ? (
           <View style={styles.backSlot}>
@@ -218,7 +225,9 @@ export function DirectoryColumn({
             </View>
           ) : null}
         </View>
+        {headerAction ? <View style={styles.headerActionSlot}>{headerAction}</View> : null}
       </View>
+      )}
       <View pointerEvents="box-none" style={styles.statusSlot}>{statusBar}</View>
       <View style={styles.toolbarRow}>
         <PressableRow
@@ -415,6 +424,13 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     maxWidth: "100%",
+  },
+  headerActionSlot: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
   },
   // Loading spinner hangs off the text instead of sitting in its flex row, so
   // the title stays centred on the text alone.

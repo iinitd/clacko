@@ -6,12 +6,14 @@ import { useConnectionStore } from "./connection-store";
 import { usePreferencesStore } from "./preferences-store";
 import { useSessionStore } from "./session-store";
 
-// The last opened document, kept so the reading pane has content immediately on
-// launch. It is display-only until the live connection reopens the file; the
-// editor state is seeded from it and then replaced by the normal loader.
+// The last opened document per workspace, kept so the reading pane has content
+// immediately when switching back to a workspace. Display-only until the live
+// connection reopens the file; the editor state is seeded from it and then
+// replaced by the normal loader.
 
 const CACHE_KEY = "clacko-document-cache";
 const MAX_CHARS = 1_200_000;
+const MAX_ENTRIES = 8;
 const SAVE_DELAY_MS = 1_200;
 
 export interface CachedDocument {
@@ -27,14 +29,19 @@ export interface CachedDocument {
 }
 
 interface DocumentCacheStore {
-  snapshot: CachedDocument | null;
-  setSnapshot: (snapshot: CachedDocument | null) => void;
+  // Keyed by connection + cwd so every opened workspace keeps its last document.
+  snapshots: Record<string, CachedDocument>;
+  setSnapshots: (snapshots: Record<string, CachedDocument>) => void;
 }
 
 export const useDocumentCacheStore = create<DocumentCacheStore>()((set) => ({
-  snapshot: null,
-  setSnapshot: (snapshot) => set({ snapshot }),
+  snapshots: {},
+  setSnapshots: (snapshots) => set({ snapshots }),
 }));
+
+function cacheKey(connectionId: string | null, cwd: string): string {
+  return `${connectionId ?? ""}\u0000${cwd}`;
+}
 
 function activeCwd(): string | null {
   return useSessionStore.getState().cwd ?? usePreferencesStore.getState().lastCwd ?? null;
@@ -63,14 +70,25 @@ function buildSnapshot(): CachedDocument | null {
   };
 }
 
+function trimSnapshots(snapshots: Record<string, CachedDocument>): Record<string, CachedDocument> {
+  const entries = Object.entries(snapshots);
+  if (entries.length <= MAX_ENTRIES) return snapshots;
+  entries.sort((a, b) => b[1].savedAt.localeCompare(a[1].savedAt));
+  return Object.fromEntries(entries.slice(0, MAX_ENTRIES));
+}
+
 async function saveDocumentCache(): Promise<void> {
   const snapshot = buildSnapshot();
   if (!snapshot) return;
-  const raw = JSON.stringify(snapshot);
-  if (raw.length > MAX_CHARS) return;
+  if (JSON.stringify(snapshot).length > MAX_CHARS) return;
+  const key = cacheKey(snapshot.connectionId, snapshot.cwd);
+  const next = trimSnapshots({
+    ...useDocumentCacheStore.getState().snapshots,
+    [key]: snapshot,
+  });
   try {
-    await AsyncStorage.setItem(CACHE_KEY, raw);
-    useDocumentCacheStore.getState().setSnapshot(snapshot);
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ snapshots: next }));
+    useDocumentCacheStore.getState().setSnapshots(next);
   } catch {
     // The document still opens normally; the cache is only for startup.
   }
@@ -95,23 +113,36 @@ export async function flushDocumentCache(): Promise<void> {
   await saveDocumentCache();
 }
 
+function isCachedDocument(value: unknown): value is CachedDocument {
+  const parsed = value as Partial<CachedDocument> | null;
+  return Boolean(
+    parsed &&
+    typeof parsed.cwd === "string" &&
+    typeof parsed.path === "string" &&
+    typeof parsed.content === "string" &&
+    typeof parsed.pluginId === "string" &&
+    typeof parsed.editable === "boolean" &&
+    (parsed.mode === "preview" || parsed.mode === "edit"),
+  );
+}
+
 async function loadDocumentCache(): Promise<void> {
   try {
     const raw = await AsyncStorage.getItem(CACHE_KEY);
     if (!raw) return;
-    const parsed = JSON.parse(raw) as Partial<CachedDocument>;
-    if (
-      typeof parsed.cwd !== "string" ||
-      typeof parsed.path !== "string" ||
-      typeof parsed.content !== "string" ||
-      typeof parsed.pluginId !== "string" ||
-      typeof parsed.editable !== "boolean" ||
-      (parsed.mode !== "preview" && parsed.mode !== "edit")
-    ) return;
-    useDocumentCacheStore.getState().setSnapshot({
-      ...(parsed as CachedDocument),
-      cwd: parsed.cwd,
-    });
+    const parsed = JSON.parse(raw) as
+      | { snapshots?: Record<string, unknown> }
+      | Partial<CachedDocument>;
+    const snapshots: Record<string, CachedDocument> = {};
+    if ("snapshots" in parsed && parsed.snapshots && typeof parsed.snapshots === "object") {
+      for (const [key, value] of Object.entries(parsed.snapshots)) {
+        if (isCachedDocument(value)) snapshots[key] = value;
+      }
+    } else if (isCachedDocument(parsed)) {
+      // The old single-document cache: adopt it under its own workspace.
+      snapshots[cacheKey(parsed.connectionId ?? null, parsed.cwd)] = parsed;
+    }
+    useDocumentCacheStore.getState().setSnapshots(snapshots);
     restoreCachedDocument();
   } catch {
     // A corrupt cache is ignored.
@@ -119,22 +150,28 @@ async function loadDocumentCache(): Promise<void> {
 }
 
 /**
- * Seed the editor with the cached document when no live document is open yet.
- * Returns false when the cache belongs to a different workspace/connection.
+ * Seed the editor with the cached document for the current workspace when no
+ * live document is open yet. Returns false when there is no matching cache.
  */
 export function restoreCachedDocument(): boolean {
-  const cache = useDocumentCacheStore.getState().snapshot;
-  if (!cache) return false;
+  const snapshots = useDocumentCacheStore.getState().snapshots;
   const editor = useEditorStore.getState();
   if (editor.documentPath) return false;
 
   const cwd = useSessionStore.getState().cwd;
   const lastCwd = usePreferencesStore.getState().lastCwd;
-  if (cwd && cache.cwd !== cwd) return false;
-  if (!cwd && lastCwd && lastCwd.startsWith("file://") && cache.cwd !== lastCwd) {
-    return false;
-  }
+  const targetCwd = cwd ?? (lastCwd && lastCwd.startsWith("file://") ? lastCwd : null);
   const connectionId = useConnectionStore.getState().activeConnectionId;
+  let cache: CachedDocument | undefined;
+  if (targetCwd) {
+    const sameCwd = Object.values(snapshots).filter((entry) => entry.cwd === targetCwd);
+    cache = sameCwd.find((entry) => !connectionId || !entry.connectionId || entry.connectionId === connectionId)
+      ?? sameCwd[0];
+  } else {
+    cache = Object.values(snapshots)
+      .sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
+  }
+  if (!cache) return false;
   if (connectionId && cache.connectionId && connectionId !== cache.connectionId) return false;
 
   useEditorStore.getState().openDocument(cache.path, cache.title, cache.content, cache.editable);

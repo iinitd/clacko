@@ -10,7 +10,6 @@ import "./epub/plugin";
 import "./pdf/plugin";
 import "./image/plugin";
 import "./markdown/plugin";
-import "./web-preview/plugin";
 
 export { getPlugin, listPlugins, listPreviewPlugins, previewPluginForFile, registerPlugin } from "./registry";
 export type {

@@ -11,7 +11,7 @@
 // back to the document plugin — never crash — so the editor pane always
 // shows something.
 
-import { memo, type ComponentProps } from "react";
+import { memo, type ComponentProps, type ReactNode } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { EditorView } from "../editor/EditorView";
 import { useContentStore } from "./content-store";
@@ -33,6 +33,8 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 type Props = ComponentProps<typeof EditorView> & {
   /** Opens the workspace picker; omitted where the host always shows it. */
   onRequestWorkspaces?: () => void;
+  /** Slim bar rendered inside the rounded card above the renderer (Canvas file viewer). */
+  cardHeader?: ReactNode;
 };
 
 const DEFAULT_PLUGIN_ID = "markdown";
@@ -231,6 +233,7 @@ export const ContentPreview = memo(function ContentPreview(
           // The agent banner sits under the card as a same-style one-line card.
           <View style={styles.documentCanvas}>
             <View style={styles.documentCard}>
+              {props.cardHeader}
               <Renderer
                 onRequestFiles={props.onRequestFiles}
                 onRequestAgent={props.onRequestAgent}

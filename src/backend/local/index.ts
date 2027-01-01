@@ -76,6 +76,9 @@ import {
   recordPersonalAudit,
 } from "./personal";
 import { evaluatePolicy, type PolicyAuditEntry } from "../../orchestrator/index";
+import { listFolios } from "../../folio/folio-repo";
+import { FOLIO_CREATION_GUIDE } from "../../folio/folio-guide";
+import { createLocalFolioContext } from "./folio-fs";
 
 export { localHarnessPersonalRoot } from "./personal";
 
@@ -98,7 +101,12 @@ export interface LocalHarnessOptions {
     authorize: (action: string, detail?: string) => Promise<string | null>,
   ) => Record<string, unknown>;
   /** Resolve a bot's editable SOUL.md and MEMORY.md files. */
-  botFiles?: (botId?: string) => { soul: string; memory: string; label?: string; name?: string };
+  botFiles?: (botId?: string) => {
+    soul: string;
+    memory: string;
+    label?: string;
+    name?: string;
+  };
 }
 
 interface LocalSession {
@@ -800,6 +808,26 @@ export interface LocalHarnessBackend extends WriterBackend {
   flush(): Promise<void>;
 }
 
+/**
+ * Prompt section for local Folios. A Folio is a standalone artifact under
+ * Documents/Folios/<id>/ with its own page, items and SKILL.md; it is not tied
+ * to any bot, and any local agent can operate it through the folio_items tool.
+ */
+async function readFoliosNote(): Promise<string> {
+  const folios = await listFolios(createLocalFolioContext()).catch(() => []);
+  const list = folios.length
+    ? folios.map((folio) => `- ${folio.id}: ${folio.name} (Documents/Folios/${folio.id}/)`).join("\n")
+    : "- none yet";
+  return [
+    "# Folios",
+    "Folios are standalone local artifacts in Documents/Folios/<id>/: a page in preview/, its own items.json, folio.json manifest, and SKILL.md. They do not belong to any bot; any bot can work on any Folio when the user asks, and archiving or renaming a bot never touches them.",
+    "To read or change a Folio's data, use the folio_items tool with the Folio id; do not edit items.json directly. Read Documents/Folios/<id>/SKILL.md first for that Folio's item fields and rules. Only change a Folio's page files when the user asks to change how it works.",
+    `Existing Folios:\n${list}`,
+    "",
+    FOLIO_CREATION_GUIDE,
+  ].join("\n");
+}
+
 export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHarnessBackend {
   const orchestrationTools = options.orchestrationTools;
   const botFiles = options.botFiles;
@@ -1488,7 +1516,6 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         authorizePersonalAction(session, action, detail);
       const localTools = createLocalTools({
         cwd: sessionKind === "personal" ? root : normalizeLocalCwd(session.agent.cwd),
-        searchApiKey,
         kind: sessionKind,
         ...(sessionKind === "personal" ? { authorize } : {}),
         ...(bot
@@ -1527,8 +1554,8 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           return answer;
         },
       });
-      // The hosted tool owns the `web_search` name; keeping the Tavily tool too
-      // would send two tools with the same name.
+      // The hosted tool owns the `web_search` name; keeping the local keyless
+      // tool too would send two tools with the same name.
       const tools = hostedSearch
         ? { ...localTools, web_search: anthropic!.tools.webSearch_20250305({ maxUses: 5 }) }
         : localTools;
@@ -1548,6 +1575,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
             ])),
             "",
           ];
+      const foliosNote = await readFoliosNote().catch(() => "");
       const window = recentMessages(session.messages);
       let summaryNote = "";
       if (window.omitted > 0) {
@@ -1563,6 +1591,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         bot?.label
           ? `# Bot file\nYour persona file is ${bot.label}. When the user describes how you should speak, behave or what you should not do, update this file with edit_file or write_file and briefly tell the user what you saved. Keep SOUL.md for persona, style, responsibilities and boundaries; the bot name comes from the app. Changes apply from the next turn.`
           : "",
+        foliosNote,
         instructions ? `# Project instructions\n\n${instructions}` : "",
         memory ? `# Memory\n${memory}` : "",
         summaryNote,

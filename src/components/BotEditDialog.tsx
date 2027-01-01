@@ -20,7 +20,6 @@ import {
   resolveBotAvatar,
   type BotAvatarId,
 } from "./BotAvatar";
-
 /** Edit an existing bot: avatar, name, or archive it. */
 export function BotEditDialog({
   visible,

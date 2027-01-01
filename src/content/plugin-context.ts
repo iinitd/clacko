@@ -5,7 +5,6 @@ import { useConnectionStore } from "../stores/connection-store";
 import { useFilesStore } from "../stores/files-store";
 import { useSessionStore } from "../stores/session-store";
 import { openWorkspaceDocument } from "../editor/open-document";
-import { useWebPreviewStore } from "../web-preview/web-preview-store";
 
 const sources = new WeakMap<WriterBackend, Map<string, WorkspaceFiles>>();
 
@@ -50,9 +49,6 @@ export function createPluginContext(
     isCurrent,
     openDocument: async (path) => cwd && isCurrent()
       ? openWorkspaceDocument(cwd, path, { isCurrent })
-      : false,
-    openWebPreview: async (rootPath) => cwd && isCurrent()
-      ? useWebPreviewStore.getState().load(cwd, rootPath, true)
       : false,
   };
 }

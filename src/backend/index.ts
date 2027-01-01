@@ -11,6 +11,9 @@ export type {
   BackendDirectory,
   BackendDirectoryEntry,
   BackendFile,
+  BackendGitChange,
+  BackendGitCommit,
+  BackendGitInfo,
   BackendKind,
   BackendPageInfo,
   BackendPermissionRequest,
@@ -44,6 +47,8 @@ export { createOpenClawClient, connectOpenClawGateway } from "./openclaw/connect
 export type { OpenClawConnectionOptions } from "./openclaw/transport";
 
 export { connectOpenCodeServer } from "./opencode/connection";
+export { connectCodexServer } from "./codex/connection";
+export type { CodexConnectionOptions } from "./codex/transport";
 export { connectClackoDaemon } from "./clacko/connection";
 export type { ClackoConnectionOptions } from "./clacko/adapter";
 export { ClackoBackend } from "./clacko/adapter";

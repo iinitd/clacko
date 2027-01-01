@@ -53,6 +53,8 @@ yarn-error.*
 # Desktop shell: its own install, and the packaging output.
 /desktop/node_modules/
 /desktop/release/
+# Local TestFlight build output.
+/build/
 
 # Local agent instructions; they describe how I work on this machine, not the
 # app itself.

@@ -66,6 +66,7 @@ npx tsc --noEmit
 | Paseo Relay | `https://app.paseo.sh/#offer=...` | 使用 Paseo 的配对链接 |
 | OpenClaw | `ws://localhost:18789` | Gateway WebSocket，可带 token；可能需要设备配对 |
 | OpenCode | `http://localhost:4096` | 需要 OpenCode **v2** server，填写启动时打印的密码；也可以直接粘贴一次性 pair link |
+| Codex | `ws://localhost:8765` | 直连 `codex app-server --listen ws://... --ws-auth capability-token --ws-token-file ...`，填地址和 token；浏览器端会被 Codex 拒绝，请用 iOS/Android App |
 
 OpenCode 示例：
 
@@ -84,6 +85,7 @@ opencode serve --port 4096 --cors http://localhost:8081
 - [Multiple backend connections](docs/multiple-backends.md)
 - [Connecting to an OpenClaw Gateway](docs/openclaw-connection.md)
 - [Connecting to an OpenCode server](docs/opencode-connection.md)
+- [Local iOS build → TestFlight](docs/ios-testflight.md)
 - [GitHub Actions → TestFlight](docs/ios-testflight-github.md)
 
 ## 后端支持策略
@@ -156,6 +158,7 @@ assets/              图标与启动图
 - `docs/multiple-backends.md`：多后端架构说明
 - `docs/openclaw-connection.md`：OpenClaw 连接说明
 - `docs/opencode-connection.md`：OpenCode 连接说明
+- `docs/ios-testflight.md`：本地构建与 TestFlight 发布说明
 - `docs/ios-testflight-github.md`：GitHub Actions 构建与 TestFlight 发布说明
 - `docs/skills/puff-preview/SKILL.md`：Web Preview 编写规范
 

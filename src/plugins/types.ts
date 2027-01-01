@@ -30,7 +30,6 @@ export interface PluginContext {
   workspaceId: string | null;
   files: WorkspaceFiles | null;
   openDocument: (path: string) => Promise<boolean>;
-  openWebPreview: (rootPath: string) => Promise<boolean>;
   // Async opens use this to avoid publishing stale content after the user
   // switches to another workspace while a file/preview is still loading.
   isCurrent?: () => boolean;

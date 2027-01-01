@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import {
   ComposerField,
@@ -8,7 +8,11 @@ import {
   usePendingImages,
 } from "./ComposerField";
 import { PressableRow, hapticTap } from "./PressableRow";
-import { useEditorStore } from "../stores/editor-store";
+import { useEditorStore, type CommentBarBridge } from "../stores/editor-store";
+import {
+  composerScopeKeyFor,
+  useComposerScopeStore,
+} from "../stores/composer-scope-store";
 import { useActiveConnectionStatus, useConnectionStore, useLocalApiReady } from "../stores/connection-store";
 import { useSessionStore } from "../stores/session-store";
 import { useCachedTranscript } from "../stores/transcript-cache-store";
@@ -20,6 +24,12 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 
 const NOOP_SEND = async (_comment: string, _attachments?: BackendAttachment[]) => {};
 
+function bridgeHasReference(bridge: CommentBarBridge | null): boolean {
+  return Boolean(
+    bridge && ((bridge.selectionText ?? "").trim().length > 0 || bridge.imageRef),
+  );
+}
+
 /**
  * The one composer on a phone. The document page and the chat page used to own
  * a composer each, so the box slid away with the page and a draft typed on one
@@ -29,20 +39,90 @@ const NOOP_SEND = async (_comment: string, _attachments?: BackendAttachment[]) =
  */
 export const SharedComposer = memo(function SharedComposer({
   page,
+  contextPrefix,
 }: {
   /** 0 = document, 1 = conversation. */
   page: number;
+  /** Extra context prepended to a chat message, e.g. the open Folio. */
+  contextPrefix?: string | null;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
   const { t } = useI18n();
 
-  // One draft for both pages, kept in the editor store so it survives a layout
-  // change (rotation, a wider window) as well as a page switch.
-  const text = useEditorStore((state) => state.composerDraft);
-  const setText = useEditorStore((state) => state.setComposerDraft);
-  const bridge = useEditorStore((state) => state.commentBridge);
-  const pending = usePendingImages();
+  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
+  const sessionCwd = useSessionStore((state) => state.cwd);
+  const sessionWorkspaceId = useSessionStore((state) => state.workspaceId);
+  const sessionKind = useSessionStore((state) => state.kind);
+  const sessionBotId = useSessionStore((state) => state.botId);
+  const scopeKey = composerScopeKeyFor({
+    connectionId: activeConnectionId,
+    cwd: sessionCwd,
+    workspaceId: sessionWorkspaceId,
+    kind: sessionKind,
+    botId: sessionBotId,
+  }) ?? "no-scope";
+
+  // The whole composer block follows the active workspace or bot: each keeps
+  // its own draft, attached images, selection/reference chip and model choice.
+  const text = useComposerScopeStore((state) => state.drafts[scopeKey] ?? "");
+  const setText = useCallback(
+    (draft: string) => useComposerScopeStore.getState().setDraft(scopeKey, draft),
+    [scopeKey],
+  );
+  const liveBridge = useEditorStore((state) => state.commentBridge);
+  const cachedChip = useComposerScopeStore((state) => state.chips[scopeKey] ?? null);
+  const bridgeState = useRef<{
+    scope: string;
+    observed: CommentBarBridge | null;
+    current: CommentBarBridge | null;
+  }>({ scope: scopeKey, observed: liveBridge, current: liveBridge });
+  const pendingChipSaves = useRef<Array<{ scope: string; bridge: CommentBarBridge }>>([]);
+  if (bridgeState.current.scope !== scopeKey) {
+    const previous = bridgeState.current;
+    if (bridgeHasReference(previous.current)) {
+      pendingChipSaves.current.push({ scope: previous.scope, bridge: previous.current! });
+    }
+    // The bridge still in the store at this moment belongs to the outgoing
+    // renderer; a new renderer will publish the incoming scope's bridge.
+    bridgeState.current = { scope: scopeKey, observed: liveBridge, current: null };
+  } else if (bridgeState.current.observed !== liveBridge) {
+    bridgeState.current.observed = liveBridge;
+    bridgeState.current.current = liveBridge;
+    if (bridgeHasReference(liveBridge)) {
+      pendingChipSaves.current.push({ scope: scopeKey, bridge: liveBridge! });
+    }
+  }
+  useEffect(() => {
+    const pendingSaves = pendingChipSaves.current;
+    if (pendingSaves.length === 0) return;
+    pendingChipSaves.current = [];
+    for (const entry of pendingSaves) {
+      useComposerScopeStore.getState().setChip(entry.scope, entry.bridge);
+    }
+  }, [scopeKey, liveBridge]);
+  const scopedLiveBridge = bridgeState.current.current;
+  const activeBridge =
+    scopedLiveBridge && bridgeHasReference(scopedLiveBridge)
+      ? scopedLiveBridge
+      : cachedChip ?? scopedLiveBridge ?? null;
+  const bridge = useMemo<CommentBarBridge | null>(() => {
+    if (!activeBridge) return null;
+    return {
+      ...activeBridge,
+      onSend: async (comment, attachments) => {
+        await activeBridge.onSend(comment, attachments);
+        useComposerScopeStore.getState().clearChip(scopeKey);
+      },
+      onClearSelection: activeBridge.onClearSelection
+        ? () => {
+            useComposerScopeStore.getState().clearChip(scopeKey);
+            activeBridge.onClearSelection?.();
+          }
+        : undefined,
+    };
+  }, [activeBridge, scopeKey]);
+  const pending = usePendingImages(scopeKey);
 
   const sendMessage = useSessionStore((state) => state.sendMessage);
   const cancelAgent = useSessionStore((state) => state.cancelAgent);
@@ -55,7 +135,6 @@ export const SharedComposer = memo(function SharedComposer({
   const hasLiveTranscript = useSessionStore(
     (state) => state.tail.length > 0 || state.head.length > 0,
   );
-  const activeConnectionId = useConnectionStore((state) => state.activeConnectionId);
   const cachedTranscript = useCachedTranscript(activeConnectionId, agentId);
 
   const connectionStatus = useActiveConnectionStatus();
@@ -114,7 +193,9 @@ export const SharedComposer = memo(function SharedComposer({
       if (documentSend) {
         await (bridge?.onSend ?? NOOP_SEND)(trimmed, attachments);
       } else {
-        await sendMessage(trimmed, attachments);
+        const prefix = contextPrefix?.trim();
+        const message = prefix ? (trimmed ? `${prefix}\n\n${trimmed}` : prefix) : trimmed;
+        await sendMessage(message, attachments);
       }
     } catch (error) {
       setText(draft);

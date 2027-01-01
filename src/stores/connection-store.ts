@@ -8,6 +8,7 @@ import {
   connectViaRelay,
   connectOpenClawGateway,
   connectOpenCodeServer,
+  connectCodexServer,
   connectClackoDaemon,
   getBackendService,
   redeemOpenCodePairLink,
@@ -19,7 +20,7 @@ import { persistStorage } from "./persist-storage";
 import { activateBackendContext, resetBackendViews } from "./backend-context";
 import { setRemoteConnectionSource } from "../backend/local/remote-registry";
 
-export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "clacko" | "demo" | "local";
+export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "codex" | "clacko" | "demo" | "local";
 
 /** The connection state as a list row needs it: live, starting, gone, or broken. */
 export type ConnectionListStatus = "connected" | "connecting" | "offline" | "error";
@@ -108,6 +109,14 @@ function defaultOpenCodeUrl(): string {
   return `${window.location.protocol === "https:" ? "https" : "http"}://${host}:4096`;
 }
 
+function defaultCodexUrl(): string {
+  if (Platform.OS !== "web" || typeof window === "undefined") return "ws://localhost:8765";
+  const hostname = window.location.hostname;
+  if (!hostname) return "ws://localhost:8765";
+  const host = hostname.includes(":") ? `[${hostname}]` : hostname;
+  return `${window.location.protocol === "https:" ? "wss" : "ws"}://${host}:8765`;
+}
+
 function defaultClackoUrl(): string {
   if (Platform.OS !== "web" || typeof window === "undefined") return "http://localhost:4097";
   const hostname = window.location.hostname;
@@ -124,7 +133,7 @@ function endpointContextKey(mode: ConnectionMode, endpoint: string): string {
   if (mode === "local") return "local:harness";
   if (mode === "relay") return `paseo:relay:${bytesToHex(sha256(utf8ToBytes(endpoint.trim())))}`;
   const url = new URL(endpoint);
-  if (mode === "openclaw") {
+  if (mode === "openclaw" || mode === "codex") {
     if (url.protocol === "http:") url.protocol = "ws:";
     if (url.protocol === "https:") url.protocol = "wss:";
   }
@@ -132,7 +141,7 @@ function endpointContextKey(mode: ConnectionMode, endpoint: string): string {
   url.password = "";
   url.hash = "";
   url.search = "";
-  const prefix = mode === "openclaw" ? "openclaw" : mode === "opencode" ? "opencode" : mode === "clacko" ? "clacko" : "paseo";
+  const prefix = mode === "openclaw" ? "openclaw" : mode === "opencode" ? "opencode" : mode === "codex" ? "codex" : mode === "clacko" ? "clacko" : "paseo";
   return `${prefix}:${url.toString()}`;
 }
 
@@ -147,7 +156,7 @@ function connectionLabel(mode: ConnectionMode, endpoint: string): string {
     return host && host !== "harness" ? `Built-in · ${host}` : "Built-in";
   }
   if (mode === "relay") return "Paseo relay";
-  const label = mode === "openclaw" ? "OpenClaw" : mode === "opencode" ? "OpenCode" : mode === "clacko" ? "Clacko CLI" : "Paseo";
+  const label = mode === "openclaw" ? "OpenClaw" : mode === "opencode" ? "OpenCode" : mode === "codex" ? "Codex" : mode === "clacko" ? "Clacko CLI" : "Paseo";
   return `${label} · ${new URL(endpoint).host}`;
 }
 
@@ -157,11 +166,12 @@ export function isBuiltInLocalConnection(
   return entry.mode === "local" && entry.builtIn === true;
 }
 
-function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "password" | "pairingLink" | "gatewayUrl" | "gatewayToken" | "opencodeUrl" | "opencodeUsername" | "opencodePassword" | "clackoUrl" | "clackoToken" | "localSearchApiKey" | "localProviders" | "alias">, builtIn = false): SavedBackendConnection {
+function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "password" | "pairingLink" | "gatewayUrl" | "gatewayToken" | "opencodeUrl" | "opencodeUsername" | "opencodePassword" | "codexUrl" | "codexToken" | "clackoUrl" | "clackoToken" | "localSearchApiKey" | "localProviders" | "alias">, builtIn = false): SavedBackendConnection {
   const { mode } = state;
   const endpoint = (mode === "local" ? localEndpoint((state.localProviders ?? [])[0]?.baseUrl ?? "")
     : mode === "openclaw" ? state.gatewayUrl
     : mode === "opencode" ? state.opencodeUrl
+    : mode === "codex" ? state.codexUrl
     : mode === "clacko" ? state.clackoUrl
     : mode === "relay" ? state.pairingLink
     : state.daemonUrl).trim();
@@ -174,6 +184,7 @@ function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "passw
     endpoint,
     ...(mode === "direct" ? { password: state.password } : {}),
     ...(mode === "openclaw" ? { token: state.gatewayToken } : {}),
+    ...(mode === "codex" ? { token: state.codexToken } : {}),
     ...(mode === "clacko" ? { token: state.clackoToken } : {}),
     ...(mode === "opencode" ? {
       password: state.opencodePassword,
@@ -213,6 +224,8 @@ interface ConnectionStore {
   opencodeUsername: string;
   opencodePassword: string;
   opencodePairLink: string;
+  codexUrl: string;
+  codexToken: string;
   clackoUrl: string;
   clackoToken: string;
   localSearchApiKey: string;
@@ -238,6 +251,8 @@ interface ConnectionStore {
   setOpenCodeUsername: (username: string) => void;
   setOpenCodePassword: (password: string) => void;
   setOpenCodePairLink: (link: string) => void;
+  setCodexUrl: (url: string) => void;
+  setCodexToken: (token: string) => void;
   setClackoUrl: (url: string) => void;
   setClackoToken: (token: string) => void;
   setLocalSearchApiKey: (key: string) => void;
@@ -246,7 +261,7 @@ interface ConnectionStore {
   setConnectionAlias: (id: string, alias: string) => void;
   updateConnectionFromForm: (id: string) => Promise<void>;
   connect: () => Promise<void>;
-  activateConnection: (id: string) => Promise<void>;
+  activateConnection: (id: string, options?: { preserveSession?: boolean }) => Promise<void>;
   disconnect: (id?: string) => Promise<void>;
   /** Removes a saved connection from this device; built-in rows are fixed. */
   removeConnection: (id: string) => Promise<void>;
@@ -269,6 +284,8 @@ function credentialsEqual(
     case "direct":
       return (a.password ?? "") === (b.password ?? "");
     case "openclaw":
+      return (a.token ?? "") === (b.token ?? "");
+    case "codex":
       return (a.token ?? "") === (b.token ?? "");
     case "opencode":
       return (a.password ?? "") === (b.password ?? "") &&
@@ -332,7 +349,7 @@ export const useConnectionStore = create<ConnectionStore>()(
           }));
         };
 
-        const activate = async (id: string) => {
+        const activate = async (id: string, options?: { preserveSession?: boolean }) => {
           const connection = get().connections.find((entry) => entry.id === id);
           if (!connection) throw new Error("Backend connection is no longer available");
           if (get().activeConnectionId === id && get().client === connection.client) return;
@@ -341,11 +358,12 @@ export const useConnectionStore = create<ConnectionStore>()(
           markConnecting(id);
           try {
             // reset() still sees the outgoing client, including its file scope.
-            await resetBackendViews();
+            await resetBackendViews({ preserveSession: options?.preserveSession });
             if (!isCurrent()) throw new Error("Backend connection was disconnected during activation");
             await activateBackendContext(connection.contextKey,
               connection.client.kind === "openclaw" ? "openclaw"
                 : connection.client.kind === "opencode" ? "opencode"
+                : connection.client.kind === "codex" ? "codex"
                 : connection.client.kind === "clacko" ? "clacko"
                 : connection.client.kind === "local" ? "local"
                 : "paseo");
@@ -465,6 +483,11 @@ export const useConnectionStore = create<ConnectionStore>()(
                 username: profile.username,
                 password: profile.password ?? "",
               });
+            } else if (profile.mode === "codex") {
+              candidate = await connectCodexServer({
+                url: profile.endpoint,
+                token: profile.token ?? "",
+              });
             } else if (profile.mode === "clacko") {
               candidate = await connectClackoDaemon({
                 url: profile.endpoint,
@@ -577,6 +600,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           opencodeUsername: "opencode",
           opencodePassword: "",
           opencodePairLink: "",
+          codexUrl: defaultCodexUrl(),
+          codexToken: "",
           clackoUrl: defaultClackoUrl(),
           clackoToken: "",
           localSearchApiKey: "",
@@ -598,6 +623,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           setOpenCodeUsername: (opencodeUsername) => set((state) => ({ opencodeUsername, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setOpenCodePassword: (opencodePassword) => set((state) => ({ opencodePassword, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setOpenCodePairLink: (opencodePairLink) => set((state) => ({ opencodePairLink, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
+          setCodexUrl: (codexUrl) => set((state) => ({ codexUrl, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
+          setCodexToken: (codexToken) => set((state) => ({ codexToken, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setClackoUrl: (clackoUrl) => set((state) => ({ clackoUrl, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setClackoToken: (clackoToken) => set((state) => ({ clackoToken, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setLocalSearchApiKey: (localSearchApiKey) => set((state) => ({ localSearchApiKey, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
@@ -709,9 +736,9 @@ export const useConnectionStore = create<ConnectionStore>()(
             }
           },
 
-          activateConnection: (id) => {
+          activateConnection: (id, options) => {
             selectionGeneration++;
-            return serializeActivation(() => activate(id));
+            return serializeActivation(() => activate(id, options));
           },
 
           disconnect: async (requestedId) => {
