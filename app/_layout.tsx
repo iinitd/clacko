@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Slot } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { AppState, Appearance, StyleSheet, Platform } from "react-native";
+import { AppState, Appearance, StyleSheet, Platform, View } from "react-native";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { usePreferencesStore, type AppearancePreference } from "../src/stores/preferences-store";
 import { useSessionStore } from "../src/stores/session-store";
@@ -21,6 +21,7 @@ import { THEMES } from "../src/styles/theme";
 import { resolveThemeName } from "../src/styles/use-appearance";
 import { setSelectionTint } from "../modules/clacko-appearance";
 import { installDesktopShell } from "../src/platform/desktop-shell";
+import { initializeStorageRoots } from "../src/storage/icloud-sync";
 
 /**
  * Inject page-level CSS (web only) that pins the document to the viewport width
@@ -213,7 +214,30 @@ function installMobileOverscrollGuard(): () => void {
   };
 }
 
+/**
+ * RootLayout resolves whether the workspace lives in the local Documents
+ * folder or in the iCloud container before any screen or store touches files.
+ */
 export default function RootLayout() {
+  const [storageReady, setStorageReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void initializeStorageRoots()
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setStorageReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!storageReady) {
+    return <View style={styles.container} />;
+  }
+  return <RootLayoutContent />;
+}
+
+function RootLayoutContent() {
   const theme = useTheme();
   // A run streams from inside this process, and iOS suspends a backgrounded
   // app within seconds. Hold the screen awake while any session is working, and

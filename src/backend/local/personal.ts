@@ -9,6 +9,7 @@ import {
 import type { PolicyAuditEntry, PolicyDocument } from "../../orchestrator/index";
 import { parsePolicyDocument } from "../../orchestrator/index";
 import { appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
+import { ensureSyncedPathReady } from "../../storage/icloud-sync";
 import { installDiaryFolio, mergeFolioItems, type FolioItem } from "../../folio/folio-repo";
 import { createLocalFolioContext } from "./folio-fs";
 
@@ -144,6 +145,7 @@ export async function migrateLegacyCanvas(name: string): Promise<void> {
 
   const botJson = `${folder}/bot.json`;
   if (!(await exists(botJson))) return;
+  await ensureSyncedPathReady(botJson);
   const raw = await readAsStringAsync(botJson).catch(() => "");
   if (!raw) return;
   let parsed: Record<string, unknown>;
@@ -208,7 +210,9 @@ export async function migrateLegacyDiaryFolio(): Promise<void> {
         const match = /^(\d{4}-\d{2}-\d{2})\.md$/i.exec(name);
         if (!match) continue;
         const date = match[1]!;
-        const text = await readAsStringAsync(`${legacyData}/${name}`).catch(() => "");
+        const uri = `${legacyData}/${name}`;
+        await ensureSyncedPathReady(uri);
+        const text = await readAsStringAsync(uri).catch(() => "");
         if (!text.trim()) continue;
         items.push(parseLegacyDiaryMarkdown(date, text));
       }
@@ -226,6 +230,7 @@ export async function migrateLegacyDiaryFolio(): Promise<void> {
 
 export async function readSoulAt(uri: string): Promise<string> {
   if (!(await exists(uri))) return defaultSoulFor();
+  await ensureSyncedPathReady(uri);
   const text = (await readAsStringAsync(uri).catch(() => "")).trim();
   return (text || defaultSoulFor()).slice(0, 32_000);
 }

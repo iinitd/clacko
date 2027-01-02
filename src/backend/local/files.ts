@@ -11,7 +11,8 @@ import { fromByteArray, toByteArray } from "base64-js";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 import type { BackendDirectory, BackendDirectoryEntry, BackendFile } from "../types";
-import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
+import { appCacheRoot, appDataRoot, appMemoryRoot, appSessionsRoot, appWorkspaceRoot } from "../../storage/app-paths";
+import { ensureSyncedPathReady } from "../../storage/icloud-sync";
 import { APP_DATA_FORMAT, APP_DATA_SCHEMA_VERSION } from "../../storage/schema";
 import { extractPdfText } from "./pdf-text";
 import { workspaceReadme } from "./workspace-readme";
@@ -188,9 +189,9 @@ export async function ensureLocalWorkspace(): Promise<string> {
   const cache = appCacheRoot();
   await Promise.all([
     makeDirectoryAsync(root, { intermediates: true }),
-    makeDirectoryAsync(`${appData}/sessions`, { intermediates: true }),
+    makeDirectoryAsync(appSessionsRoot(), { intermediates: true }),
     makeDirectoryAsync(`${appData}/personal`, { intermediates: true }),
-    makeDirectoryAsync(`${appData}/memory`, { intermediates: true }),
+    makeDirectoryAsync(appMemoryRoot(), { intermediates: true }),
     makeDirectoryAsync(`${appData}/config`, { intermediates: true }),
     makeDirectoryAsync(`${cache}/ebooks`, { intermediates: true }),
   ]);
@@ -201,7 +202,7 @@ export async function ensureLocalWorkspace(): Promise<string> {
     JSON.stringify({ ...APP_DATA_MANIFEST, updatedAt: new Date().toISOString() }, null, 2),
   );
 
-  const memoryUri = `${appData}/memory/MEMORY.md`;
+  const memoryUri = `${appMemoryRoot()}/MEMORY.md`;
   const memoryInfo = await getInfoAsync(memoryUri).catch(() => ({ exists: false } as const));
   if (!memoryInfo.exists) {
     await writeAsStringAsync(
@@ -257,6 +258,7 @@ export async function listLocalDirectory(cwd: string, path: string): Promise<Bac
 
 export async function readLocalFile(cwd: string, path: string): Promise<BackendFile> {
   const uri = resolveLocalPath(cwd, path);
+  await ensureSyncedPathReady(uri);
   const info = await getInfoAsync(uri);
   if (!info.exists || info.isDirectory) throw new Error(`Not a file: ${path}`);
   const size = "size" in info ? info.size ?? 0 : 0;
@@ -335,6 +337,7 @@ async function transferLocalEntry(
   const toPath = normalizeRelative(to);
   if (!fromPath) throw new Error("A source path is required.");
   const source = resolveLocalPath(cwd, fromPath);
+  await ensureSyncedPathReady(source);
   const sourceInfo = await getInfoAsync(source);
   if (!sourceInfo.exists) throw new Error(`Not found: ${from}`);
 

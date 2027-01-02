@@ -15,8 +15,14 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { deleteAsync, readDirectoryAsync } from "expo-file-system/legacy";
-import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../storage/app-paths";
+import { appCacheRoot, appDataRoot, appWorkspaceRoot, deviceWorkspaceRoot } from "../storage/app-paths";
 import { getICloudStatus, type ICloudStatus } from "../../modules/clacko-icloud";
+import {
+  disableICloudSync,
+  enableICloudSync,
+  inspectICloudSync,
+  readICloudSyncEnabled,
+} from "../storage/icloud-sync";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import { Icon } from "../components/Icon";
@@ -146,7 +152,7 @@ export function SettingsPane() {
         // The workspace itself is kept as an empty folder: deleting the
         // Documents container while the app runs is not worth the risk.
         const [workspace] = await Promise.all([
-          appWorkspaceRoot(),
+          deviceWorkspaceRoot(),
           deleteAsync(appDataRoot(), { idempotent: true }),
           deleteAsync(appCacheRoot(), { idempotent: true }),
         ]);
@@ -191,16 +197,106 @@ export function SettingsPane() {
   const filesCustomized = commentPrompt.trim() !== DEFAULT_COMMENT_PROMPT.trim();
   const version = Constants.expoConfig?.version ?? "";
   const [iCloud, setICloud] = useState<ICloudStatus | null>(null);
+  const [iCloudEnabled, setICloudEnabled] = useState(false);
+  const [iCloudBusy, setICloudBusy] = useState(false);
   useEffect(() => {
-    if (!__DEV__) return;
+    if (Platform.OS !== "ios") return;
     let cancelled = false;
-    void getICloudStatus(true).then((status) => {
-      if (!cancelled) setICloud(status);
+    void Promise.all([getICloudStatus(true), readICloudSyncEnabled()]).then(([status, enabled]) => {
+      if (cancelled) return;
+      setICloud(status);
+      setICloudEnabled(enabled);
     });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  async function migrateICloud(mode: "copyLocal" | "mergeLocal" | "useCloud") {
+    setICloudBusy(true);
+    try {
+      await enableICloudSync(mode);
+      setICloudEnabled(true);
+      Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
+    } catch (error) {
+      Alert.alert(
+        t("settings.icloudFailedTitle"),
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setICloudBusy(false);
+    }
+  }
+
+  async function handleICloudToggle(next: boolean) {
+    if (iCloudBusy) return;
+    hapticTap("selection");
+    if (!next) {
+      Alert.alert(t("settings.icloudDisableTitle"), t("settings.icloudDisableBody"), [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("settings.icloudDisableConfirm"),
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              setICloudBusy(true);
+              try {
+                await disableICloudSync();
+                setICloudEnabled(false);
+                Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
+              } catch (error) {
+                Alert.alert(
+                  t("settings.icloudFailedTitle"),
+                  error instanceof Error ? error.message : String(error),
+                );
+              } finally {
+                setICloudBusy(false);
+              }
+            })();
+          },
+        },
+      ]);
+      return;
+    }
+    setICloudBusy(true);
+    try {
+      const inspection = await inspectICloudSync();
+      if (!inspection.available) {
+        Alert.alert(t("settings.icloudUnavailableTitle"), t("settings.icloudUnavailableBody"));
+        return;
+      }
+      if (!inspection.cloudHasContent) {
+        await enableICloudSync("copyLocal");
+        setICloudEnabled(true);
+        Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
+        return;
+      }
+      if (!inspection.localHasContent) {
+        await enableICloudSync("useCloud");
+        setICloudEnabled(true);
+        Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
+        return;
+      }
+      Alert.alert(t("settings.icloudConflictTitle"), t("settings.icloudConflictBody"), [
+        {
+          text: t("settings.icloudUseCloud"),
+          onPress: () => void migrateICloud("useCloud"),
+        },
+        {
+          text: t("settings.icloudMergeLocal"),
+          onPress: () => void migrateICloud("mergeLocal"),
+        },
+        { text: t("common.cancel"), style: "cancel" },
+      ]);
+    } catch (error) {
+      Alert.alert(
+        t("settings.icloudFailedTitle"),
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setICloudBusy(false);
+    }
+  }
 
   return (
     <>
@@ -439,6 +535,34 @@ export function SettingsPane() {
           />
         </View>
       </View>
+
+      {Platform.OS === "ios" ? (
+        <>
+          <Text style={styles.sectionLabel}>{t("settings.icloud")}</Text>
+          <View style={styles.card}>
+            <View style={styles.actionRow}>
+              <View style={styles.rowGlyph}>
+                <Icon name="cloud" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>{t("settings.icloudSyncTitle")}</Text>
+                <Text style={styles.rowHint}>
+                  {iCloud && !iCloud.available && iCloudEnabled
+                    ? t("settings.icloudFallbackHint")
+                    : t("settings.icloudSyncHint")}
+                </Text>
+              </View>
+              <Switch
+                value={iCloudEnabled}
+                disabled={iCloudBusy}
+                onValueChange={(next) => void handleICloudToggle(next)}
+                trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+                thumbColor={theme.colors.onPrimary}
+              />
+            </View>
+          </View>
+        </>
+      ) : null}
 
       <Text style={styles.sectionLabel}>{t("settings.reading")}</Text>
       <View style={styles.card}>

@@ -5,7 +5,8 @@ import {
   readAsStringAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
-import { appDataRoot } from "../../storage/app-paths";
+import { appMemoryRoot } from "../../storage/app-paths";
+import { ensureSyncedPathReady } from "../../storage/icloud-sync";
 import { localRelativeCwd, localWorkspaceRoot } from "./files";
 import { botFolder, INITIAL_BOT_NAME } from "./personal";
 
@@ -19,7 +20,7 @@ const OMITTED_PREFIX = "… older entries omitted\n";
 export type MemoryScope = "workspace" | "global";
 
 function memoryDirectory(): string {
-  return `${appDataRoot()}/memory`;
+  return appMemoryRoot();
 }
 
 function workspaceMemoryName(cwd: string): string {
@@ -39,6 +40,7 @@ function memoryFile(cwd: string, scope: MemoryScope): string {
 }
 
 async function readMemoryFile(uri: string): Promise<string> {
+  await ensureSyncedPathReady(uri);
   const info = await getInfoAsync(uri).catch(() => ({ exists: false } as const));
   if (!info.exists) return "";
   return readAsStringAsync(uri).catch(() => "");

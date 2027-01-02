@@ -18,9 +18,9 @@ import type {
   WorkspacePersistence,
   WorkspaceRecord,
 } from "../../orchestrator/index";
-import { appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";
+import { appCoreRoot, appWorkspaceRoot } from "../../storage/app-paths";
 
-const ROOT = () => `${appDataRoot()}/clacko-core`;
+const ROOT = () => appCoreRoot();
 const BOTS_FILE = () => `${appWorkspaceRoot()}/.clacko/bots/bots.json`;
 
 function clone<T>(value: T): T {

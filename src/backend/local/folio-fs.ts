@@ -6,6 +6,7 @@ import {
   writeAsStringAsync,
 } from "expo-file-system/legacy";
 import { appWorkspaceRoot } from "../../storage/app-paths";
+import { ensureSyncedPathReady } from "../../storage/icloud-sync";
 import type { FolioBackend, FolioContext } from "../../folio/folio-repo";
 
 function cleanRelative(path: string): string {
@@ -38,7 +39,9 @@ const localBackend: FolioBackend = {
   },
   async readText(cwd, path) {
     try {
-      return await readAsStringAsync(resolve(cwd, path));
+      const uri = resolve(cwd, path);
+      await ensureSyncedPathReady(uri);
+      return await readAsStringAsync(uri);
     } catch {
       return null;
     }

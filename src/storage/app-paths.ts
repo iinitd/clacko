@@ -5,11 +5,39 @@ function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
-/** The local workspace root: the app's Documents directory (shown as Home). */
-export function appWorkspaceRoot(): string {
+/**
+ * Synced roots resolved at startup when iCloud sync is on. Module state is
+ * enough because every helper is called from functions, never captured at
+ * import time; a toggle takes effect on the next app launch.
+ */
+let syncedRoots: { workspaceRoot: string; stateRoot: string } | null = null;
+
+export function setSyncedStorageRoots(
+  roots: { workspaceRoot: string; stateRoot: string } | null,
+): void {
+  syncedRoots = roots
+    ? {
+        workspaceRoot: trimTrailingSlash(roots.workspaceRoot),
+        stateRoot: trimTrailingSlash(roots.stateRoot),
+      }
+    : null;
+}
+
+export function hasSyncedStorageRoots(): boolean {
+  return syncedRoots !== null;
+}
+
+/** The device's own Documents directory, which stays a local backup while synced. */
+export function deviceWorkspaceRoot(): string {
   const base = documentDirectory;
   if (!base) throw new Error("The local workspace is unavailable on this platform.");
   return trimTrailingSlash(base);
+}
+
+/** The local workspace root: the app's Documents directory (shown as Home). */
+export function appWorkspaceRoot(): string {
+  if (syncedRoots) return syncedRoots.workspaceRoot;
+  return deviceWorkspaceRoot();
 }
 
 function appContainerRoot(): string {
@@ -36,6 +64,27 @@ export function appDataRoot(): string {
   return Platform.OS === "ios"
     ? `${container}/Library/Application Support/Clacko`
     : `${container}/app_Clacko`;
+}
+
+/**
+ * Synced app state (memory, Local sessions, orchestrator records) lives in the
+ * iCloud container's State folder when sync is on, and next to local config otherwise.
+ */
+export function appStateRoot(): string {
+  if (syncedRoots) return syncedRoots.stateRoot;
+  return appDataRoot();
+}
+
+export function appMemoryRoot(): string {
+  return `${appStateRoot()}/memory`;
+}
+
+export function appSessionsRoot(): string {
+  return `${appStateRoot()}/sessions`;
+}
+
+export function appCoreRoot(): string {
+  return `${appStateRoot()}/clacko-core`;
 }
 
 /** Regenerable data: ebook extraction, search indexes, temp files. */

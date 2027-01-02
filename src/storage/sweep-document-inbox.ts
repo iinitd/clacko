@@ -1,5 +1,8 @@
 import {
   deleteAsync,
+  getInfoAsync,
+  makeDirectoryAsync,
+  moveAsync,
   readAsStringAsync,
   readDirectoryAsync,
 } from "expo-file-system/legacy";
@@ -10,7 +13,7 @@ import { t } from "../i18n";
 import { useConnectionStore } from "../stores/connection-store";
 import { useEditorStore } from "../stores/editor-store";
 import { useFilesStore } from "../stores/files-store";
-import { appWorkspaceRoot } from "./app-paths";
+import { appWorkspaceRoot, deviceWorkspaceRoot } from "./app-paths";
 import { documentInboxUri, importDocumentInbox } from "./document-inbox";
 
 let inFlight: Promise<void> | null = null;
@@ -159,13 +162,50 @@ async function resolveImportedPath(name: string): Promise<string | null> {
  * The URL itself cannot be used: it is delivered during launch, before JS is
  * running, so the open request would be lost.
  */
+async function uniqueWorkspaceTarget(name: string): Promise<string> {
+  const used = new Set(await readDirectoryAsync(appWorkspaceRoot()).catch(() => [] as string[]));
+  if (!used.has(name)) return name;
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const suffix = dot > 0 ? name.slice(dot) : "";
+  let index = 2;
+  let candidate = `${stem} ${index}${suffix}`;
+  while (used.has(candidate)) {
+    index += 1;
+    candidate = `${stem} ${index}${suffix}`;
+  }
+  return candidate;
+}
+
 export async function openLastImportedDocument(): Promise<void> {
-  const marker = `${appWorkspaceRoot()}/.last-import`;
+  // The native intake always writes the marker next to the app's own Documents
+  // folder, which is the workspace root only when iCloud sync is off.
+  const marker = `${deviceWorkspaceRoot()}/.last-import`;
   const name = await readAsStringAsync(marker).catch(() => null);
   if (!name || !name.trim()) return;
   await deleteAsync(marker, { idempotent: true }).catch(() => {});
   refreshFiles();
-  const path = await resolveImportedPath(name.trim());
+  const importedName = name.trim();
+  if (appWorkspaceRoot() !== deviceWorkspaceRoot()) {
+    // The native side copied the opened file into the device Documents folder.
+    // Move it into the iCloud workspace so the reader opens the synced copy.
+    const source = `${deviceWorkspaceRoot()}/${importedName}`;
+    const sourceInfo = await getInfoAsync(source).catch(() => ({ exists: false } as const));
+    if (sourceInfo.exists) {
+      const target = await uniqueWorkspaceTarget(importedName);
+      const workspaceRoot = appWorkspaceRoot();
+      await makeDirectoryAsync(workspaceRoot, { intermediates: true }).catch(() => {});
+      try {
+        await moveAsync({ from: source, to: `${workspaceRoot}/${target}` });
+        refreshFiles();
+        queueOpen(target);
+        return;
+      } catch {
+        // Fall through to lookup in case the name already exists in the workspace.
+      }
+    }
+  }
+  const path = await resolveImportedPath(importedName);
   if (!path) {
     return;
   }

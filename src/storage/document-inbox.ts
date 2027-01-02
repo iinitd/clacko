@@ -3,7 +3,7 @@ import {
   moveAsync,
   readDirectoryAsync,
 } from "expo-file-system/legacy";
-import { appWorkspaceRoot } from "./app-paths";
+import { appWorkspaceRoot, deviceWorkspaceRoot } from "./app-paths";
 
 /**
  * iOS copies a document opened from another app into the container's
@@ -12,7 +12,9 @@ import { appWorkspaceRoot } from "./app-paths";
  * staging folder hidden from the file tree.
  */
 export function documentInboxUri(): string {
-  return `${appWorkspaceRoot()}/Inbox`;
+  // iOS always stages opened documents in the device's own Documents/Inbox,
+  // even while the workspace itself lives in the iCloud container.
+  return `${deviceWorkspaceRoot()}/Inbox`;
 }
 
 function withSuffix(name: string, index: number): string {

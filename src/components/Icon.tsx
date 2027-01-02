@@ -45,7 +45,8 @@ export type IconName =
   | "rows"
   | "archive"
   | "user"
-  | "robot";
+  | "robot"
+  | "cloud";
 
 interface IconProps {
   name: IconName;
@@ -75,6 +76,12 @@ export function Icon({
       {name === "folder-open" ? (
         <Path
           d="M5.3 14.8L6.7 11.8C7.2 10.2 8.6 9.8 11.5 9.8H17.3C20.1 9.8 21.9 11.5 21.4 13.8C21.2 17.6 18.8 20.3 15.2 20.3H8.8C5.4 20.3 1.8 18.4 1.8 14.2V6.8C1.8 4.2 3.8 3 6.8 3H7.2C8.2 3 9.1 3.2 9.7 4.2L10.3 4.9C10.9 5.4 11.6 5.6 12.6 5.6H14.6C17 5.6 18.4 7.4 18.4 9.8"
+          {...common}
+        />
+      ) : null}
+      {name === "cloud" ? (
+        <Path
+          d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"
           {...common}
         />
       ) : null}

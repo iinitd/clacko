@@ -62,7 +62,7 @@ import {
   readLocalMemory,
   readMemoryInjectionAt,
 } from "./memory";
-import { appDataRoot } from "../../storage/app-paths";
+import { appDataRoot, appSessionsRoot } from "../../storage/app-paths";
 import { usePreferencesStore } from "../../stores/preferences-store";
 import { resolveLocalProviderProfile } from "./profiles";
 import { resolveLocalProviderPreset } from "./presets";
@@ -837,7 +837,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
   const providerModelCache = new Map<string, { at: number; models: AgentModelDefinition[] }>();
   const sessions = new Map<string, LocalSession>();
   const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const sessionDirectory = () => `${appDataRoot()}/sessions`;
+  const sessionDirectory = () => appSessionsRoot();
   const sessionFile = (agentId: string) => `${sessionDirectory()}/${agentId}.json`;
 
   const persistSession = async (session: LocalSession): Promise<void> => {
