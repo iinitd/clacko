@@ -78,9 +78,11 @@ export async function cleanupLegacyStorage(): Promise<void> {
   const dataRoot = appDataRoot();
   await deleteAsync(`${dataRoot}/clacko-core/identities`, { idempotent: true }).catch(() => {});
   await deleteAsync(`${dataRoot}/personal/identity.md`, { idempotent: true }).catch(() => {});
-  // The old root memory/MEMORY.md seed is no longer read: bot memory lives in
-  // .clacko/bots/<bot>/MEMORY.md and workspace memory in memory/workspaces/.
+  // Obsolete workspace-level leftovers: root MEMORY.md seed, workspace memory
+  // files, and old Local workspace records (all Local chats are personal bots).
   await deleteAsync(`${dataRoot}/memory/MEMORY.md`, { idempotent: true }).catch(() => {});
+  await deleteAsync(`${dataRoot}/memory/workspaces`, { idempotent: true }).catch(() => {});
+  await deleteAsync(`${dataRoot}/clacko-core/workspaces`, { idempotent: true }).catch(() => {});
   await Promise.all([
     sanitizeEnvelope(`${dataRoot}/config/preferences.json`, PERSISTED_PREFERENCE_KEYS),
     sanitizeEnvelope(`${dataRoot}/config/workspace-settings.json`, PERSISTED_WORKSPACE_KEYS),

@@ -58,7 +58,7 @@ export function createLocalTools(options: {
   /** Policy check for mutating file tools; returns a refusal message or null. */
   authorize?: (action: string, detail?: string) => Promise<string | null>;
   /** Write to the active bot's memory file instead of the default global one. */
-  appendMemory?: (text: string, scope: "workspace" | "global", important: boolean) => Promise<string>;
+  appendMemory?: (text: string, important: boolean) => Promise<string>;
   extraTools?: Record<string, unknown>;
 }) {
   const {
@@ -289,24 +289,18 @@ export function createLocalTools(options: {
       inputSchema: zodSchema(
         z.object({
           text: z.string().describe("The note to remember. One short paragraph."),
-          scope: z.enum(["workspace", "global"]).optional().describe("Defaults to the current workspace."),
           important: z
             .boolean()
             .optional()
             .describe("True for long-lived core preferences or facts; false or omitted for recent notes."),
         }),
       ),
-      execute: async ({ text, scope, important }) =>
+      execute: async ({ text, important }) =>
         attemptText(
           () =>
             appendMemory
-              ? appendMemory(text, scope ?? "workspace", important ?? false)
-              : appendLocalMemory(
-                  cwd,
-                  text,
-                  kind === "personal" ? "global" : (scope ?? "workspace"),
-                  important ?? false,
-                ),
+              ? appendMemory(text, important ?? false)
+              : appendLocalMemory(cwd, text, "global", important ?? false),
           "The note was not saved. Continue the task without it; memory is best-effort.",
         ),
     }),

@@ -59,7 +59,6 @@ import { readLocalInstructions } from "./instructions";
 import {
   appendMemoryAt,
   readLocalGlobalMemory,
-  readLocalMemory,
   readMemoryInjectionAt,
 } from "./memory";
 import { appDataRoot, appSessionsRoot } from "../../storage/app-paths";
@@ -1520,7 +1519,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
         ...(sessionKind === "personal" ? { authorize } : {}),
         ...(bot
           ? {
-              appendMemory: (text: string, _scope: "workspace" | "global", important: boolean) =>
+              appendMemory: (text: string, important: boolean) =>
                 appendMemoryAt(bot.memory, text, important),
             }
           : {}),
@@ -1570,7 +1569,7 @@ export function createLocalHarnessBackend(options: LocalHarnessOptions): LocalHa
           ])
         : [
             ...(await Promise.all([
-              readLocalMemory(workspaceCwd).catch(() => ""),
+              readLocalGlobalMemory().catch(() => ""),
               readLocalInstructions(workspaceCwd).catch(() => ""),
             ])),
             "",

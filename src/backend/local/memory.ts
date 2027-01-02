@@ -5,9 +5,8 @@ import {
   readAsStringAsync,
   writeAsStringAsync,
 } from "../../storage/synced-fs";
-import { appMemoryRoot } from "../../storage/app-paths";
 import { ensureSyncedPathReady } from "../../storage/icloud-sync";
-import { localRelativeCwd, localWorkspaceRoot } from "./files";
+import { localWorkspaceRoot } from "./files";
 import { botFolder, INITIAL_BOT_NAME } from "./personal";
 
 const MAX_MEMORY_CHARS = 12_000;
@@ -17,26 +16,9 @@ const RECENT_HEADING = "## 记录";
 const TRUNCATION_MARKER = "<!-- older memory truncated -->";
 const OMITTED_PREFIX = "… older entries omitted\n";
 
-export type MemoryScope = "workspace" | "global";
-
-function memoryDirectory(): string {
-  return appMemoryRoot();
-}
-
-function workspaceMemoryName(cwd: string): string {
-  const relative = localRelativeCwd(cwd);
-  return encodeURIComponent(relative || "Home");
-}
-
 /** Fallback memory file (the initial bot) for callers without an explicit bot. */
 function globalMemoryFile(): string {
   return `${botFolder(INITIAL_BOT_NAME)}/MEMORY.md`;
-}
-
-function memoryFile(cwd: string, scope: MemoryScope): string {
-  return scope === "global"
-    ? globalMemoryFile()
-    : `${memoryDirectory()}/workspaces/${workspaceMemoryName(cwd)}.md`;
 }
 
 async function readMemoryFile(uri: string): Promise<string> {
@@ -135,20 +117,8 @@ export async function readLocalGlobalMemory(): Promise<string> {
   return readMemoryInjectionAt(globalMemoryFile());
 }
 
-export async function readLocalMemory(cwd: string): Promise<string> {
-  const [global, workspace] = await Promise.all([
-    readMemoryFile(memoryFile(cwd, "global")),
-    readMemoryFile(memoryFile(cwd, "workspace")),
-  ]);
-  const sections: string[] = [];
-  if (global.trim()) sections.push(buildGlobalMemoryInjection(global));
-  if (workspace.trim()) {
-    const relative = localRelativeCwd(cwd);
-    sections.push(`Workspace memory (${relative || "Home"}):\n${workspace.trim()}`);
-  }
-  const nonEmpty = sections.filter(Boolean);
-  if (nonEmpty.length === 0) return "";
-  return nonEmpty.join("\n\n").slice(0, MAX_MEMORY_CHARS);
+export async function readLocalMemory(_cwd: string): Promise<string> {
+  return readLocalGlobalMemory();
 }
 
 let memoryWriteQueue: Promise<unknown> = Promise.resolve();
@@ -172,18 +142,13 @@ export async function appendMemoryAt(
 }
 
 export function appendLocalMemory(
-  cwd: string,
+  _cwd: string,
   text: string,
-  scope: MemoryScope = "workspace",
+  _scope?: "workspace" | "global",
   important = false,
 ): Promise<string> {
-  const uri = memoryFile(cwd, scope);
-  return enqueueMemoryWrite(uri, text, important).then(() => {
-    const relative = localRelativeCwd(cwd);
-    if (scope === "global") {
-      return important ? "Saved to important global memory." : "Saved to global memory.";
-    }
-    return `Saved to memory for ${relative || "Home"}.`;
+  return enqueueMemoryWrite(globalMemoryFile(), text, important).then(() => {
+    return important ? "Saved to important memory." : "Saved to memory.";
   });
 }
 
