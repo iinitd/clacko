@@ -13,17 +13,26 @@ import {
   getICloudStatus,
   type ICloudStatus,
 } from "../../modules/clacko-icloud";
-import { setSyncedFsRoots } from "./synced-fs";
 import {
   appDataRoot,
   appWorkspaceRoot,
   deviceWorkspaceRoot,
-  hasSyncedStorageRoots,
   setSyncedStorageRoots,
 } from "./app-paths";
+import { setSyncedFsRoots } from "./synced-fs";
 
 const SYNC_CONFIG_FILE = "icloud-sync.json";
 const SYNCED_STATE_FOLDERS = ["memory", "sessions", "clacko-core"] as const;
+const IGNORED_ROOT_NAMES = new Set(["Inbox", ".last-import", ".DS_Store"]);
+
+export interface ICloudSyncConfig {
+  mode?: "manual";
+  /** Legacy live-sync flag. Read only to migrate back to local roots once. */
+  enabled?: boolean;
+  lastSyncAt?: string;
+  lastDownloadAt?: string;
+  legacyMigratedAt?: string;
+}
 
 function syncConfigUri(): string {
   return `${appDataRoot()}/config/${SYNC_CONFIG_FILE}`;
@@ -34,32 +43,31 @@ function trimSlash(value: string): string {
 }
 
 let activeContainerPath: string | null = null;
-let syncEnabledThisProcess = false;
+let registeredContainerUri: string | null = null;
 
-export function isICloudSyncActive(): boolean {
-  return syncEnabledThisProcess && hasSyncedStorageRoots();
-}
-
-export function isICloudSyncConfigured(): boolean {
-  return syncEnabledThisProcess;
-}
-
-export async function readICloudSyncEnabled(): Promise<boolean> {
+export async function readICloudSyncConfig(): Promise<ICloudSyncConfig> {
   try {
     const raw = await readAsStringAsync(syncConfigUri(), { encoding: "utf8" });
-    const parsed = JSON.parse(raw) as { enabled?: unknown };
-    return parsed.enabled === true;
+    const parsed = JSON.parse(raw) as ICloudSyncConfig;
+    return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
-    return false;
+    return {};
   }
 }
 
-async function writeICloudSyncEnabled(enabled: boolean): Promise<void> {
+async function writeICloudSyncConfig(config: ICloudSyncConfig): Promise<void> {
   const uri = syncConfigUri();
   const directory = uri.slice(0, uri.lastIndexOf("/"));
   const info = await getInfoAsync(directory).catch(() => ({ exists: false } as const));
   if (!info.exists) await makeDirectoryAsync(directory, { intermediates: true });
-  await writeAsStringAsync(uri, JSON.stringify({ enabled }, null, 2));
+  await writeAsStringAsync(uri, JSON.stringify(config, null, 2));
+}
+
+function registerContainer(status: ICloudStatus): void {
+  if (!status.available) return;
+  registeredContainerUri = status.containerUri ? trimSlash(status.containerUri) : null;
+  activeContainerPath = registeredContainerUri;
+  setSyncedFsRoots([status.containerUri]);
 }
 
 async function relativeToContainer(uri: string): Promise<string | null> {
@@ -72,107 +80,49 @@ async function relativeToContainer(uri: string): Promise<string | null> {
 }
 
 /**
- * Waits for an iCloud placeholder to download before a read. Local paths are a
- * no-op, so every caller can invoke this unconditionally.
+ * Waits for a placeholder inside the iCloud container to download before a
+ * read. Local paths are a no-op, so callers can invoke this unconditionally.
  */
 export async function ensureSyncedPathReady(uri: string, timeoutMs = 15_000): Promise<void> {
-  if (!isICloudSyncActive()) return;
+  if (!activeContainerPath) return;
   const relative = await relativeToContainer(uri);
   if (!relative) return;
   await ensureICloudFileDownloaded(relative, timeoutMs);
 }
 
-async function walkFiles(uri: string, found: string[]): Promise<void> {
-  const info = await getInfoAsync(uri).catch(() => ({ exists: false } as const));
-  if (!info.exists) return;
-  if (!info.isDirectory) {
-    found.push(uri);
-    return;
-  }
-  const names = await readDirectoryAsync(uri).catch(() => [] as string[]);
-  for (const name of names) {
-    if (name === ".DS_Store") continue;
-    await walkFiles(`${trimSlash(uri)}/${name}`, found);
-  }
+function isIgnoredName(name: string, isRoot: boolean): boolean {
+  if (name === ".DS_Store") return true;
+  return isRoot && IGNORED_ROOT_NAMES.has(name);
 }
 
-async function warmSyncedStateFiles(stateRoot: string): Promise<void> {
-  const files: string[] = [];
-  for (const folder of SYNCED_STATE_FOLDERS) {
-    await walkFiles(`${stateRoot}/${folder}`, files);
-  }
-  // Download in a bounded parallel burst; failures leave the file to be
-  // fetched on demand later instead of blocking startup.
-  const queue = [...files];
-  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
-    while (queue.length > 0) {
-      const uri = queue.shift()!;
-      const relative = await relativeToContainer(uri);
-      if (relative) await ensureICloudFileDownloaded(relative, 15_000);
-    }
-  });
-  await Promise.allSettled(workers);
-}
-
-/**
- * Resolves the workspace and synced-state roots once at startup. When sync is
- * enabled but iCloud is unavailable the app falls back to local storage.
- */
-export async function initializeStorageRoots(): Promise<void> {
-  if (Platform.OS === "web") {
-    syncEnabledThisProcess = false;
-    setSyncedStorageRoots(null);
-    return;
-  }
-  const enabled = await readICloudSyncEnabled();
-  if (!enabled) {
-    syncEnabledThisProcess = false;
-    activeContainerPath = null;
-    setSyncedStorageRoots(null);
-    return;
-  }
-  const status = await getICloudStatus(true);
-  if (!status.available || !status.workspaceUri || !status.stateUri) {
-    syncEnabledThisProcess = false;
-    activeContainerPath = null;
-    setSyncedStorageRoots(null);
-    return;
-  }
-  syncEnabledThisProcess = true;
-  activeContainerPath = status.containerUri ? trimSlash(status.containerUri) : null;
-  setSyncedFsRoots([status.containerUri]);
-  const workspaceRoot = trimSlash(status.workspaceUri);
-  const stateRoot = trimSlash(status.stateUri);
-  setSyncedStorageRoots({ workspaceRoot, stateRoot });
-  await warmSyncedStateFiles(stateRoot);
-}
-
-async function directoryHasContent(uri: string): Promise<boolean> {
-  const info = await getInfoAsync(uri).catch(() => ({ exists: false } as const));
-  if (!info.exists || !info.isDirectory) return false;
-  const names = await readDirectoryAsync(uri).catch(() => [] as string[]);
-  return names.some((name) => name !== ".DS_Store");
+async function listNames(uri: string): Promise<string[]> {
+  return readDirectoryAsync(uri).catch(() => [] as string[]);
 }
 
 async function copyTree(
   source: string,
   destination: string,
-  options: { skipExisting: boolean },
-): Promise<void> {
+  options: { skipExisting: boolean; root?: boolean },
+): Promise<number> {
   const info = await getInfoAsync(source).catch(() => ({ exists: false } as const));
-  if (!info.exists) return;
+  if (!info.exists) return 0;
   if (info.isDirectory) {
     await makeDirectoryAsync(destination, { intermediates: true });
-    const names = await readDirectoryAsync(source).catch(() => [] as string[]);
+    let count = 0;
+    const names = await listNames(source);
     for (const name of names) {
-      if (name === ".DS_Store") continue;
-      await copyTree(`${trimSlash(source)}/${name}`, `${trimSlash(destination)}/${name}`, options);
+      if (isIgnoredName(name, options.root === true)) continue;
+      count += await copyTree(
+        `${trimSlash(source)}/${name}`,
+        `${trimSlash(destination)}/${name}`,
+        { skipExisting: options.skipExisting },
+      );
     }
-    return;
+    return count;
   }
   const existing = await getInfoAsync(destination).catch(() => ({ exists: false } as const));
   if (existing.exists) {
-    if (options.skipExisting) return;
+    if (options.skipExisting) return 0;
     await deleteAsync(destination, { idempotent: true });
   }
   const parent = destination.slice(0, destination.lastIndexOf("/"));
@@ -181,73 +131,146 @@ async function copyTree(
     if (!parentInfo.exists) await makeDirectoryAsync(parent, { intermediates: true });
   }
   await copyAsync({ from: source, to: destination });
+  return 1;
 }
 
-async function copyLocalState(
-  localDataRoot: string,
-  cloudStateRoot: string,
-  options: { skipExisting: boolean },
+/** Deletes destination entries that no longer exist in the local source tree. */
+async function pruneTree(
+  source: string,
+  destination: string,
+  options: { root?: boolean } = {},
 ): Promise<void> {
-  for (const folder of SYNCED_STATE_FOLDERS) {
-    await copyTree(
-      `${localDataRoot}/${folder}`,
-      `${cloudStateRoot}/${folder}`,
-      options,
-    );
+  const sourceInfo = await getInfoAsync(source).catch(() => ({ exists: false } as const));
+  const destInfo = await getInfoAsync(destination).catch(() => ({ exists: false } as const));
+  const destIsDirectory = Boolean((destInfo as { isDirectory?: boolean }).isDirectory);
+  const sourceIsDirectory = Boolean((sourceInfo as { isDirectory?: boolean }).isDirectory);
+  if (!destInfo.exists || !destIsDirectory) return;
+  if (!sourceInfo.exists || !sourceIsDirectory) {
+    await deleteAsync(destination, { idempotent: true });
+    return;
+  }
+  const sourceNames = new Set(
+    (await listNames(source)).filter((name) => !isIgnoredName(name, options.root === true)),
+  );
+  for (const name of await listNames(destination)) {
+    if (isIgnoredName(name, options.root === true)) continue;
+    const destChild = `${trimSlash(destination)}/${name}`;
+    const sourceChild = `${trimSlash(source)}/${name}`;
+    if (!sourceNames.has(name)) {
+      await deleteAsync(destChild, { idempotent: true });
+      continue;
+    }
+    const destChildInfo = await getInfoAsync(destChild).catch(() => ({ exists: false } as const));
+    const sourceChildInfo = await getInfoAsync(sourceChild).catch(() => ({ exists: false } as const));
+    const destChildIsDirectory = Boolean((destChildInfo as { isDirectory?: boolean }).isDirectory);
+    const sourceChildIsDirectory = Boolean((sourceChildInfo as { isDirectory?: boolean }).isDirectory);
+    if (destChildIsDirectory && sourceChildIsDirectory) {
+      await pruneTree(sourceChild, destChild);
+    } else if (destChildIsDirectory !== sourceChildIsDirectory) {
+      await deleteAsync(destChild, { idempotent: true });
+    }
   }
 }
 
-export type ICloudSyncMigrationMode = "copyLocal" | "mergeLocal" | "useCloud";
+async function countFiles(uri: string): Promise<number> {
+  const info = await getInfoAsync(uri).catch(() => ({ exists: false } as const));
+  if (!info.exists) return 0;
+  if (!info.isDirectory) return 1;
+  let count = 0;
+  for (const name of await listNames(uri)) {
+    if (name === ".DS_Store") continue;
+    count += await countFiles(`${trimSlash(uri)}/${name}`);
+  }
+  return count;
+}
 
-export type ICloudSyncInspection =
-  | { available: false; status: ICloudStatus }
-  | {
-      available: true;
-      status: ICloudStatus;
-      cloudHasContent: boolean;
-      localHasContent: boolean;
-      cloudWorkspacePath: string;
-      cloudStatePath: string;
-    };
+async function copyLocalWorkspaceToCloud(localRoot: string, cloudRoot: string): Promise<number> {
+  const copied = await copyTree(localRoot, cloudRoot, { skipExisting: false, root: true });
+  await pruneTree(localRoot, cloudRoot, { root: true });
+  return copied;
+}
 
-/** Checks whether enabling sync needs a copy, a merge, or can just switch roots. */
-export async function inspectICloudSync(): Promise<ICloudSyncInspection> {
+async function copyCloudWorkspaceToLocal(cloudRoot: string, localRoot: string): Promise<number> {
+  return copyTree(cloudRoot, localRoot, { skipExisting: false, root: true });
+}
+
+async function copyLocalStateToCloud(localData: string, cloudState: string): Promise<number> {
+  let copied = 0;
+  for (const folder of SYNCED_STATE_FOLDERS) {
+    const source = `${localData}/${folder}`;
+    const destination = `${cloudState}/${folder}`;
+    copied += await copyTree(source, destination, { skipExisting: false });
+    await pruneTree(source, destination);
+  }
+  return copied;
+}
+
+async function copyCloudStateToLocal(cloudState: string, localData: string): Promise<number> {
+  let copied = 0;
+  for (const folder of SYNCED_STATE_FOLDERS) {
+    copied += await copyTree(`${cloudState}/${folder}`, `${localData}/${folder}`, {
+      skipExisting: false,
+    });
+  }
+  return copied;
+}
+
+async function requireAvailableStatus(): Promise<ICloudStatus> {
   const status = await getICloudStatus(true);
   if (!status.available || !status.workspaceUri || !status.stateUri) {
-    return { available: false, status };
+    throw new Error(`iCloud is unavailable (${status.reason ?? "unknown"}).`);
   }
-  setSyncedFsRoots([status.containerUri]);
-  const localWorkspace = deviceWorkspaceRoot();
-  const localData = appDataRoot();
-  const cloudWorkspace = trimSlash(status.workspaceUri);
-  const cloudState = trimSlash(status.stateUri);
+  registerContainer(status);
+  return status;
+}
 
-  let cloudHasContent = await directoryHasContent(cloudWorkspace);
-  if (!cloudHasContent) {
-    for (const folder of SYNCED_STATE_FOLDERS) {
-      if (await directoryHasContent(`${cloudState}/${folder}`)) {
-        cloudHasContent = true;
-        break;
-      }
-    }
-  }
-  let localHasContent = await directoryHasContent(localWorkspace);
-  if (!localHasContent) {
-    for (const folder of SYNCED_STATE_FOLDERS) {
-      if (await directoryHasContent(`${localData}/${folder}`)) {
-        localHasContent = true;
-        break;
-      }
-    }
-  }
-  return {
-    available: true,
-    status,
-    cloudHasContent,
-    localHasContent,
-    cloudWorkspacePath: cloudWorkspace,
-    cloudStatePath: cloudState,
-  };
+export interface ICloudSyncInfo {
+  status: ICloudStatus;
+  config: ICloudSyncConfig;
+}
+
+export async function getICloudSyncInfo(): Promise<ICloudSyncInfo> {
+  const [status, config] = await Promise.all([getICloudStatus(true), readICloudSyncConfig()]);
+  if (status.available) registerContainer(status);
+  return { status, config };
+}
+
+export interface ICloudManualSyncResult {
+  workspaceFiles: number;
+  stateFiles: number;
+  completedAt: string;
+}
+
+/** Replaces the iCloud snapshot with this device's workspace, memory and Local sessions. */
+export async function syncLocalToICloud(): Promise<ICloudManualSyncResult> {
+  const status = await requireAvailableStatus();
+  const cloudWorkspace = trimSlash(status.workspaceUri!);
+  const cloudState = trimSlash(status.stateUri!);
+  await makeDirectoryAsync(cloudWorkspace, { intermediates: true });
+  await makeDirectoryAsync(cloudState, { intermediates: true });
+
+  const workspaceFiles = await copyLocalWorkspaceToCloud(deviceWorkspaceRoot(), cloudWorkspace);
+  const stateFiles = await copyLocalStateToCloud(appDataRoot(), cloudState);
+  const completedAt = new Date().toISOString();
+  const previous = await readICloudSyncConfig();
+  await writeICloudSyncConfig({ ...previous, mode: "manual", lastSyncAt: completedAt });
+  return { workspaceFiles, stateFiles, completedAt };
+}
+
+/**
+ * Copies the iCloud snapshot into local storage. Same-path files are replaced
+ * by the snapshot; files that exist only locally are kept.
+ */
+export async function downloadFromICloud(): Promise<ICloudManualSyncResult> {
+  const status = await requireAvailableStatus();
+  const cloudWorkspace = trimSlash(status.workspaceUri!);
+  const cloudState = trimSlash(status.stateUri!);
+  const workspaceFiles = await copyCloudWorkspaceToLocal(cloudWorkspace, deviceWorkspaceRoot());
+  const stateFiles = await copyCloudStateToLocal(cloudState, appDataRoot());
+  const completedAt = new Date().toISOString();
+  const previous = await readICloudSyncConfig();
+  await writeICloudSyncConfig({ ...previous, mode: "manual", lastDownloadAt: completedAt });
+  return { workspaceFiles, stateFiles, completedAt };
 }
 
 function remapWorkspacePath(value: string, fromRoot: string, toRoot: string): string {
@@ -290,11 +313,11 @@ function remapPrefixKey(key: string, fromRoot: string, toRoot: string): string {
   const before = key.slice(0, index);
   const after = key.slice(index + from.length);
   if (after !== "" && !after.startsWith("/")) return key;
-  if (before !== "" && !before.endsWith(":") && !before.endsWith(":")) return key;
+  if (before !== "" && !before.endsWith(":")) return key;
   return `${before}${to}${after}`;
 }
 
-/** Rewrites local workspace paths in preferences when the workspace root moves. */
+/** Rewrites workspace-scoped preferences after the legacy live root returns local. */
 async function remapPreferencesForRoot(fromRoot: string, toRoot: string): Promise<void> {
   const { usePreferencesStore } = await import("../stores/preferences-store");
   const { flushPersistedState } = await import("../stores/persist-storage");
@@ -353,43 +376,50 @@ async function remapPreferencesForRoot(fromRoot: string, toRoot: string): Promis
     }
     return { workspaces };
   });
-  // Persist immediately so killing the app right after the toggle keeps the
-  // remapped session lookup.
   await flushPersistedState();
 }
 
-/** Copies local data into iCloud as needed, then turns sync on for next launch. */
-export async function enableICloudSync(mode: ICloudSyncMigrationMode): Promise<void> {
-  const inspection = await inspectICloudSync();
-  if (!inspection.available) {
-    throw new Error(`iCloud is unavailable (${inspection.status.reason ?? "unknown"}).`);
-  }
-  const localWorkspace = deviceWorkspaceRoot();
-  const localData = appDataRoot();
-  await makeDirectoryAsync(inspection.cloudWorkspacePath, { intermediates: true });
-  await makeDirectoryAsync(inspection.cloudStatePath, { intermediates: true });
-  if (mode === "copyLocal") {
-    await copyTree(localWorkspace, inspection.cloudWorkspacePath, { skipExisting: false });
-    await copyLocalState(localData, inspection.cloudStatePath, { skipExisting: false });
-  } else if (mode === "mergeLocal") {
-    await copyTree(localWorkspace, inspection.cloudWorkspacePath, { skipExisting: true });
-    await copyLocalState(localData, inspection.cloudStatePath, { skipExisting: true });
-  }
-  await writeICloudSyncEnabled(true);
-  await remapPreferencesForRoot(localWorkspace, inspection.cloudWorkspacePath);
-}
-
-/** Turns sync off for next launch. Local and iCloud data both stay untouched. */
-export async function disableICloudSync(): Promise<void> {
-  const status = await getICloudStatus(true);
-  if (status.available) setSyncedFsRoots([status.containerUri]);
-  const cloudWorkspace = status.available ? trimSlash(status.workspaceUri ?? "") || null : null;
-  await writeICloudSyncEnabled(false);
-  if (cloudWorkspace) {
-    await remapPreferencesForRoot(cloudWorkspace, deviceWorkspaceRoot());
+/**
+ * The app now keeps working in local storage and syncs manually. An install
+ * that still has the old live-sync flag gets the iCloud copy merged back first,
+ * then its workspace-scoped preferences return to the local root.
+ */
+async function migrateLegacyLiveSync(status: ICloudStatus): Promise<void> {
+  registerContainer(status);
+  if (!status.available || !status.workspaceUri || !status.stateUri) return;
+  try {
+    await copyCloudWorkspaceToLocal(trimSlash(status.workspaceUri), deviceWorkspaceRoot());
+    await copyCloudStateToLocal(trimSlash(status.stateUri), appDataRoot());
+    const localRoot = deviceWorkspaceRoot();
+    const cloudRoot = trimSlash(status.workspaceUri);
+    await remapPreferencesForRoot(cloudRoot, localRoot);
+    // The previous Swift build returned percent-encoded paths; remap those too.
+    const encodedCloudRoot = cloudRoot.replace(/ /g, "%20");
+    if (encodedCloudRoot !== cloudRoot) {
+      await remapPreferencesForRoot(encodedCloudRoot, localRoot);
+    }
+    await writeICloudSyncConfig({
+      mode: "manual",
+      lastDownloadAt: new Date().toISOString(),
+      legacyMigratedAt: new Date().toISOString(),
+    });
+  } catch {
+    // Keep the legacy flag so the migration retries on the next launch.
   }
 }
 
-export function currentWorkspaceRoot(): string {
-  return appWorkspaceRoot();
+/** Resolved before the app mounts. Keeps working data local for manual sync. */
+export async function initializeStorageRoots(): Promise<void> {
+  setSyncedStorageRoots(null);
+  if (Platform.OS === "web") return;
+  const config = await readICloudSyncConfig();
+  if (config.enabled === true) {
+    const status = await getICloudStatus(true);
+    await migrateLegacyLiveSync(status);
+  }
+}
+
+/** Kept for diagnostics: whether this process registered an iCloud container. */
+export function isICloudContainerRegistered(): boolean {
+  return registeredContainerUri !== null;
 }

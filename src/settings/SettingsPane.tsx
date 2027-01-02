@@ -18,10 +18,11 @@ import { deleteAsync, readDirectoryAsync } from "expo-file-system/legacy";
 import { appCacheRoot, appDataRoot, appWorkspaceRoot, deviceWorkspaceRoot } from "../storage/app-paths";
 import { getICloudStatus, type ICloudStatus } from "../../modules/clacko-icloud";
 import {
-  disableICloudSync,
-  enableICloudSync,
-  inspectICloudSync,
-  readICloudSyncEnabled,
+  downloadFromICloud,
+  getICloudSyncInfo,
+  readICloudSyncConfig,
+  syncLocalToICloud,
+  type ICloudSyncConfig,
 } from "../storage/icloud-sync";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
@@ -197,105 +198,102 @@ export function SettingsPane() {
   const filesCustomized = commentPrompt.trim() !== DEFAULT_COMMENT_PROMPT.trim();
   const version = Constants.expoConfig?.version ?? "";
   const [iCloud, setICloud] = useState<ICloudStatus | null>(null);
-  const [iCloudEnabled, setICloudEnabled] = useState(false);
-  const [iCloudBusy, setICloudBusy] = useState(false);
+  const [iCloudConfig, setICloudConfig] = useState<ICloudSyncConfig>({});
+  const [iCloudBusy, setICloudBusy] = useState<"upload" | "download" | null>(null);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let cancelled = false;
-    void Promise.all([getICloudStatus(true), readICloudSyncEnabled()]).then(([status, enabled]) => {
+    void getICloudSyncInfo().then(({ status, config }) => {
       if (cancelled) return;
       setICloud(status);
-      setICloudEnabled(enabled);
+      setICloudConfig(config);
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  async function migrateICloud(mode: "copyLocal" | "mergeLocal" | "useCloud") {
-    setICloudBusy(true);
+  function formatSyncTime(iso?: string): string | null {
+    if (!iso) return null;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleString();
+  }
+
+  async function runICloudUpload() {
+    if (iCloudBusy) return;
+    setICloudBusy("upload");
     try {
-      await enableICloudSync(mode);
-      setICloudEnabled(true);
-      Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
+      const result = await syncLocalToICloud();
+      const next = await readICloudSyncConfig();
+      setICloudConfig(next);
+      Alert.alert(
+        t("settings.icloudUploadDoneTitle"),
+        t("settings.icloudUploadDoneBody", {
+          workspace: result.workspaceFiles,
+          state: result.stateFiles,
+        }),
+      );
     } catch (error) {
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
       );
     } finally {
-      setICloudBusy(false);
+      setICloudBusy(null);
     }
   }
 
-  async function handleICloudToggle(next: boolean) {
+  function confirmICloudUpload() {
     if (iCloudBusy) return;
-    hapticTap("selection");
-    if (!next) {
-      Alert.alert(t("settings.icloudDisableTitle"), t("settings.icloudDisableBody"), [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("settings.icloudDisableConfirm"),
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              setICloudBusy(true);
-              try {
-                await disableICloudSync();
-                setICloudEnabled(false);
-                Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
-              } catch (error) {
-                Alert.alert(
-                  t("settings.icloudFailedTitle"),
-                  error instanceof Error ? error.message : String(error),
-                );
-              } finally {
-                setICloudBusy(false);
-              }
-            })();
-          },
-        },
-      ]);
+    if (iCloud && !iCloud.available) {
+      Alert.alert(t("settings.icloudUnavailableTitle"), t("settings.icloudUnavailableBody"));
       return;
     }
-    setICloudBusy(true);
+    Alert.alert(t("settings.icloudUploadTitle"), t("settings.icloudUploadBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("settings.icloudUploadConfirm"), onPress: () => void runICloudUpload() },
+    ]);
+  }
+
+  async function runICloudDownload() {
+    if (iCloudBusy) return;
+    setICloudBusy("download");
     try {
-      const inspection = await inspectICloudSync();
-      if (!inspection.available) {
-        Alert.alert(t("settings.icloudUnavailableTitle"), t("settings.icloudUnavailableBody"));
-        return;
-      }
-      if (!inspection.cloudHasContent) {
-        await enableICloudSync("copyLocal");
-        setICloudEnabled(true);
-        Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
-        return;
-      }
-      if (!inspection.localHasContent) {
-        await enableICloudSync("useCloud");
-        setICloudEnabled(true);
-        Alert.alert(t("settings.icloudRestartTitle"), t("settings.icloudRestartBody"));
-        return;
-      }
-      Alert.alert(t("settings.icloudConflictTitle"), t("settings.icloudConflictBody"), [
-        {
-          text: t("settings.icloudUseCloud"),
-          onPress: () => void migrateICloud("useCloud"),
-        },
-        {
-          text: t("settings.icloudMergeLocal"),
-          onPress: () => void migrateICloud("mergeLocal"),
-        },
-        { text: t("common.cancel"), style: "cancel" },
-      ]);
+      const result = await downloadFromICloud();
+      const next = await readICloudSyncConfig();
+      setICloudConfig(next);
+      Alert.alert(
+        t("settings.icloudDownloadDoneTitle"),
+        t("settings.icloudDownloadDoneBody", {
+          workspace: result.workspaceFiles,
+          state: result.stateFiles,
+        }),
+      );
     } catch (error) {
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
       );
     } finally {
-      setICloudBusy(false);
+      setICloudBusy(null);
     }
+  }
+
+  function confirmICloudDownload() {
+    if (iCloudBusy) return;
+    if (iCloud && !iCloud.available) {
+      Alert.alert(t("settings.icloudUnavailableTitle"), t("settings.icloudUnavailableBody"));
+      return;
+    }
+    Alert.alert(t("settings.icloudDownloadTitle"), t("settings.icloudDownloadBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("settings.icloudDownloadConfirm"),
+        style: "destructive",
+        onPress: () => void runICloudDownload(),
+      },
+    ]);
   }
 
   return (
@@ -547,19 +545,70 @@ export function SettingsPane() {
               <View style={styles.rowBody}>
                 <Text style={styles.rowTitle}>{t("settings.icloudSyncTitle")}</Text>
                 <Text style={styles.rowHint}>
-                  {iCloud && !iCloud.available && iCloudEnabled
-                    ? t("settings.icloudFallbackHint")
-                    : t("settings.icloudSyncHint")}
+                  {iCloud && !iCloud.available
+                    ? t("settings.icloudUnavailableShort", { reason: iCloud.reason ?? "unavailable" })
+                    : t("settings.icloudManualHint")}
+                </Text>
+                {formatSyncTime(iCloudConfig.lastSyncAt) ? (
+                  <Text style={styles.rowHint}>
+                    {t("settings.icloudLastSync", { time: formatSyncTime(iCloudConfig.lastSyncAt)! })}
+                  </Text>
+                ) : null}
+                {formatSyncTime(iCloudConfig.lastDownloadAt) ? (
+                  <Text style={styles.rowHint}>
+                    {t("settings.icloudLastDownload", {
+                      time: formatSyncTime(iCloudConfig.lastDownloadAt)!,
+                    })}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+            <View style={styles.divider} />
+            <PressableRow
+              style={styles.actionRow}
+              haptic="light"
+              scale={false}
+              pressTint={false}
+              onPress={confirmICloudUpload}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: Boolean(iCloudBusy) }}
+              accessibilityLabel={t("settings.icloudUpload")}
+            >
+              <View style={styles.rowGlyph}>
+                <Icon name="cloud" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>
+                  {iCloudBusy === "upload" ? t("settings.icloudBusy") : t("settings.icloudUpload")}
                 </Text>
               </View>
-              <Switch
-                value={iCloudEnabled}
-                disabled={iCloudBusy}
-                onValueChange={(next) => void handleICloudToggle(next)}
-                trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
-                thumbColor={theme.colors.onPrimary}
-              />
-            </View>
+              <View style={styles.rowTrailing}>
+                <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
+              </View>
+            </PressableRow>
+            <View style={styles.divider} />
+            <PressableRow
+              style={styles.actionRow}
+              haptic="light"
+              scale={false}
+              pressTint={false}
+              onPress={confirmICloudDownload}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: Boolean(iCloudBusy) }}
+              accessibilityLabel={t("settings.icloudDownload")}
+            >
+              <View style={styles.rowGlyph}>
+                <Icon name="arrow-down" size={16} color={theme.colors.textSecondary} />
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>
+                  {iCloudBusy === "download" ? t("settings.icloudBusy") : t("settings.icloudDownload")}
+                </Text>
+              </View>
+              <View style={styles.rowTrailing}>
+                <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
+              </View>
+            </PressableRow>
           </View>
         </>
       ) : null}

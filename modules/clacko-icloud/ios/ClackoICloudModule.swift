@@ -229,6 +229,9 @@ public class ClackoICloudModule: Module {
     guard fm.fileExists(atPath: sourcePath) else {
       throw NSError(domain: "ClackoICloud", code: 6, userInfo: [NSLocalizedDescriptionKey: "Source does not exist: \(sourcePath)"])
     }
+    if sourcePath.contains("/Mobile Documents/") || sourcePath.contains("/iCloud~") {
+      _ = try ensureDownloadedURL(URL(fileURLWithPath: sourcePath), timeoutMs: 15_000)
+    }
     if fm.fileExists(atPath: targetPath) {
       try fm.removeItem(atPath: targetPath)
     }
