@@ -592,23 +592,6 @@ export function SettingsPane() {
                 ? t("settings.icloudUnavailableShort", { reason: iCloud.reason ?? "unavailable" })
                 : t("settings.icloudManualHint")}
             </Text>
-            {formatSyncTime(iCloudConfig.lastSyncAt) ? (
-              <Text style={styles.icloudMetaText}>
-                {t("settings.icloudLastSync", { time: formatSyncTime(iCloudConfig.lastSyncAt)! })}
-              </Text>
-            ) : null}
-            {formatSyncTime(iCloudConfig.lastDownloadAt) ? (
-              <Text style={styles.icloudMetaText}>
-                {t("settings.icloudLastDownload", {
-                  time: formatSyncTime(iCloudConfig.lastDownloadAt)!,
-                })}
-              </Text>
-            ) : null}
-            {formatSyncTime(iCloudConfig.lastApplyAt) ? (
-              <Text style={styles.icloudMetaText}>
-                {t("settings.icloudLastApply", { time: formatSyncTime(iCloudConfig.lastApplyAt)! })}
-              </Text>
-            ) : null}
           </View>
 
           <View style={styles.card}>
@@ -635,7 +618,31 @@ export function SettingsPane() {
                 <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
               </View>
             </PressableRow>
-            <View style={styles.divider} />
+            {(iCloudConfig.uploads ?? []).length > 0 ? (
+              <>
+                <View style={styles.divider} />
+                <View style={styles.icloudRecords}>
+                  {(iCloudConfig.uploads ?? []).slice(0, 5).map((record, index) => (
+                    <View key={`${record.at}-${index}`} style={styles.icloudRecordRow}>
+                      <Text style={styles.icloudRecordTime}>
+                        {formatSyncTime(record.at) ?? record.at}
+                      </Text>
+                      <Text style={styles.icloudRecordMeta}>
+                        {record.workspaceFiles || record.stateFiles
+                          ? t("settings.icloudRecordFiles", {
+                              workspace: record.workspaceFiles,
+                              state: record.stateFiles,
+                            })
+                          : ""}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </View>
+
+          <View style={styles.card}>
             <PressableRow
               style={styles.actionRow}
               haptic="light"
@@ -724,6 +731,33 @@ export function SettingsPane() {
                     <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
                   </View>
                 </PressableRow>
+              </>
+            ) : null}
+            {(iCloudConfig.downloads ?? []).length > 0 ? (
+              <>
+                <View style={styles.divider} />
+                <View style={styles.icloudRecords}>
+                  {(iCloudConfig.downloads ?? []).slice(0, 5).map((record, index) => (
+                    <View key={`${record.at}-${index}`} style={styles.icloudRecordRow}>
+                      <Text style={styles.icloudRecordTime}>
+                        {formatSyncTime(record.at) ?? record.at}
+                      </Text>
+                      <Text style={styles.icloudRecordMeta}>
+                        {[
+                          record.workspaceFiles || record.stateFiles
+                            ? t("settings.icloudRecordFiles", {
+                                workspace: record.workspaceFiles,
+                                state: record.stateFiles,
+                              })
+                            : "",
+                          record.appliedAt ? t("settings.icloudRecordApplied") : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               </>
             ) : null}
           </View>
@@ -1294,6 +1328,27 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     height: 4,
     borderRadius: 999,
     backgroundColor: theme.colors.primary,
+  },
+  icloudRecords: {
+    gap: 0,
+    paddingVertical: 2,
+  },
+  icloudRecordRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: THEME.spacing.sm,
+    paddingVertical: 5,
+  },
+  icloudRecordTime: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: theme.colors.textSecondary,
+  },
+  icloudRecordMeta: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: theme.colors.textMuted,
   },
   icloudHeader: {
     gap: 3,

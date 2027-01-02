@@ -132,6 +132,8 @@ export const en = {
   "settings.icloudUploadHint": "Replace the iCloud snapshot with this device's data",
   "settings.icloudDownloadHint": "Download to staging, then apply after confirming",
   "settings.icloudStagedTitle": "Downloaded, waiting to apply",
+  "settings.icloudRecordFiles": "{workspace} + {state} files",
+  "settings.icloudRecordApplied": "Applied",
   "settings.icloudLastApply": "Last applied: {time}",
   "settings.icloudLastDownload": "Last download: {time}",
 

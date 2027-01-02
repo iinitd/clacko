@@ -26,14 +26,47 @@ import { setSyncedFsRoots } from "./synced-fs";
 const SYNC_CONFIG_FILE = "icloud-sync.json";
 const IGNORED_ROOT_NAMES = new Set(["Inbox", ".last-import", ".DS_Store"]);
 
+export interface ICloudSyncRecord {
+  at: string;
+  workspaceFiles: number;
+  stateFiles: number;
+}
+
+export interface ICloudDownloadRecord extends ICloudSyncRecord {
+  appliedAt?: string;
+}
+
 export interface ICloudSyncConfig {
   mode?: "manual";
   /** Legacy live-sync flag. Read only to migrate back to local roots once. */
   enabled?: boolean;
+  uploads?: ICloudSyncRecord[];
+  downloads?: ICloudDownloadRecord[];
   lastSyncAt?: string;
   lastDownloadAt?: string;
   lastApplyAt?: string;
   legacyMigratedAt?: string;
+}
+
+const MAX_SYNC_RECORDS = 10;
+
+function normalizeSyncRecords(config: ICloudSyncConfig): ICloudSyncConfig {
+  const uploads = config.uploads ?? (config.lastSyncAt
+    ? [{ at: config.lastSyncAt, workspaceFiles: 0, stateFiles: 0 }]
+    : []);
+  const downloads = config.downloads ?? (config.lastDownloadAt
+    ? [{
+        at: config.lastDownloadAt,
+        workspaceFiles: 0,
+        stateFiles: 0,
+        ...(config.lastApplyAt ? { appliedAt: config.lastApplyAt } : {}),
+      }]
+    : []);
+  return { ...config, uploads, downloads };
+}
+
+function appendRecord<T>(records: T[] | undefined, record: T): T[] {
+  return [record, ...(records ?? [])].slice(0, MAX_SYNC_RECORDS);
 }
 
 function syncConfigUri(): string {
@@ -51,9 +84,9 @@ export async function readICloudSyncConfig(): Promise<ICloudSyncConfig> {
   try {
     const raw = await readAsStringAsync(syncConfigUri(), { encoding: "utf8" });
     const parsed = JSON.parse(raw) as ICloudSyncConfig;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    return parsed && typeof parsed === "object" ? normalizeSyncRecords(parsed) : { uploads: [], downloads: [] };
   } catch {
-    return {};
+    return { uploads: [], downloads: [] };
   }
 }
 
@@ -497,7 +530,12 @@ async function runSyncLocalToICloud(): Promise<ICloudManualSyncResult> {
   const stateFiles = await copyAppDataToCloud(appDataRoot(), cloudState);
   const completedAt = new Date().toISOString();
   const previous = await readICloudSyncConfig();
-  await writeICloudSyncConfig({ ...previous, mode: "manual", lastSyncAt: completedAt });
+  await writeICloudSyncConfig({
+    ...previous,
+    mode: "manual",
+    lastSyncAt: completedAt,
+    uploads: appendRecord(previous.uploads, { at: completedAt, workspaceFiles, stateFiles }),
+  });
   return { workspaceFiles, stateFiles, completedAt };
 }
 
@@ -569,7 +607,16 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
     const marker: ICloudStagedBackup = { workspaceFiles, stateFiles, downloadedAt: completedAt };
     await writeAsStringAsync(restoreStagingMarker(), JSON.stringify(marker));
     const previous = await readICloudSyncConfig();
-    await writeICloudSyncConfig({ ...previous, mode: "manual", lastDownloadAt: completedAt });
+    await writeICloudSyncConfig({
+      ...previous,
+      mode: "manual",
+      lastDownloadAt: completedAt,
+      downloads: appendRecord(previous.downloads, {
+        at: completedAt,
+        workspaceFiles,
+        stateFiles,
+      }),
+    });
     console.log("[icloud] download staged", workspaceFiles, stateFiles);
     return { workspaceFiles, stateFiles, completedAt };
   } catch (error) {
@@ -595,7 +642,15 @@ export async function applyStagedICloudBackup(): Promise<ICloudStagedBackup & { 
   const { workspaceFiles, stateFiles } = await applyStagedSnapshot(stagingRoot, appDataRoot());
   const appliedAt = new Date().toISOString();
   const previous = await readICloudSyncConfig();
-  await writeICloudSyncConfig({ ...previous, mode: "manual", lastApplyAt: appliedAt });
+  const downloads = (previous.downloads ?? []).map((record) =>
+    record.at === staged.downloadedAt ? { ...record, appliedAt } : record,
+  );
+  await writeICloudSyncConfig({
+    ...previous,
+    mode: "manual",
+    lastApplyAt: appliedAt,
+    downloads,
+  });
   await deleteAsync(stagingRoot, { idempotent: true }).catch(() => {});
   console.log("[icloud] staged snapshot applied", workspaceFiles, stateFiles);
   return {
