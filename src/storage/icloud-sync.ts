@@ -11,11 +11,12 @@ import {
 import {
   ensureICloudFileDownloaded,
   getICloudStatus,
+  prepareICloudContainerDownload,
   type ICloudStatus,
 } from "../../modules/clacko-icloud";
 import {
+  appCacheRoot,
   appDataRoot,
-  appWorkspaceRoot,
   deviceWorkspaceRoot,
   setSyncedStorageRoots,
 } from "./app-paths";
@@ -103,10 +104,7 @@ async function copyTree(
   destination: string,
   options: { skipExisting: boolean; root?: boolean },
 ): Promise<number> {
-  const fromCloud = source.includes("iCloud~");
-  if (fromCloud) console.log("[icloud] copyTree stat", source);
   const info = await getInfoAsync(source).catch(() => ({ exists: false } as const));
-  if (fromCloud) console.log("[icloud] copyTree stat done", info.exists, (info as { isDirectory?: boolean }).isDirectory);
   if (!info.exists) return 0;
   if (info.isDirectory) {
     await makeDirectoryAsync(destination, { intermediates: true });
@@ -132,9 +130,7 @@ async function copyTree(
     const parentInfo = await getInfoAsync(parent).catch(() => ({ exists: false } as const));
     if (!parentInfo.exists) await makeDirectoryAsync(parent, { intermediates: true });
   }
-  if (fromCloud) console.log("[icloud] copy file", source, "->", destination);
   await copyAsync({ from: source, to: destination });
-  if (fromCloud) console.log("[icloud] copy file done", source);
   return 1;
 }
 
@@ -306,8 +302,7 @@ function mergeConnections(localList: ConnectionRecord[], cloudList: ConnectionRe
 }
 
 /** Merges the cloud config snapshot into the live stores without a full file overwrite. */
-async function mergeCloudConfigIntoStores(cloudState: string): Promise<void> {
-  const configDir = `${trimSlash(cloudState)}/config`;
+async function mergeConfigSnapshotIntoStores(configDir: string): Promise<void> {
   const [cloudConnections, cloudPreferences, cloudWorkspaceSettings] = await Promise.all([
     readJson(`${configDir}/connections.json`),
     readJson(`${configDir}/preferences.json`),
@@ -369,6 +364,29 @@ async function mergeCloudConfigIntoStores(cloudState: string): Promise<void> {
   await flushPersistedState();
 }
 
+async function applyStagedSnapshot(
+  stagingRoot: string,
+  localData: string,
+): Promise<{ workspaceFiles: number; stateFiles: number }> {
+  const stagedWorkspace = `${stagingRoot}/Documents`;
+  const stagedState = `${stagingRoot}/State`;
+  const workspaceFiles = await copyTree(stagedWorkspace, deviceWorkspaceRoot(), {
+    skipExisting: false,
+    root: true,
+  });
+  let stateFiles = 0;
+  const names = await listNames(stagedState);
+  for (const name of names) {
+    if (name === "trash" || name === "config" || name === ".DS_Store") continue;
+    stateFiles += await copyTree(`${trimSlash(stagedState)}/${name}`, `${trimSlash(localData)}/${name}`, {
+      skipExisting: false,
+    });
+  }
+  await mergeConfigSnapshotIntoStores(`${trimSlash(stagedState)}/config`);
+  return { workspaceFiles, stateFiles };
+}
+
+/** Kept for the one-time legacy live-sync migration (no staging needed). */
 async function copyCloudStateToLocal(cloudState: string, localData: string): Promise<number> {
   let copied = 0;
   const names = await listNames(cloudState);
@@ -378,7 +396,7 @@ async function copyCloudStateToLocal(cloudState: string, localData: string): Pro
       skipExisting: false,
     });
   }
-  await mergeCloudConfigIntoStores(cloudState);
+  await mergeConfigSnapshotIntoStores(`${trimSlash(cloudState)}/config`);
   return copied;
 }
 
@@ -408,8 +426,19 @@ export interface ICloudManualSyncResult {
   completedAt: string;
 }
 
+let uploadInFlight: Promise<ICloudManualSyncResult> | null = null;
+let downloadInFlight: Promise<ICloudManualSyncResult> | null = null;
+
 /** Replaces the iCloud snapshot with this device's workspace, memory and Local sessions. */
-export async function syncLocalToICloud(): Promise<ICloudManualSyncResult> {
+export function syncLocalToICloud(): Promise<ICloudManualSyncResult> {
+  if (uploadInFlight) return uploadInFlight;
+  uploadInFlight = runSyncLocalToICloud().finally(() => {
+    uploadInFlight = null;
+  });
+  return uploadInFlight;
+}
+
+async function runSyncLocalToICloud(): Promise<ICloudManualSyncResult> {
   const status = await requireAvailableStatus();
   const cloudWorkspace = trimSlash(status.workspaceUri!);
   const cloudState = trimSlash(status.stateUri!);
@@ -430,19 +459,44 @@ export async function syncLocalToICloud(): Promise<ICloudManualSyncResult> {
  * Copies the iCloud snapshot into local storage. Same-path files are replaced
  * by the snapshot; files that exist only locally are kept.
  */
-export async function downloadFromICloud(): Promise<ICloudManualSyncResult> {
+export function downloadFromICloud(): Promise<ICloudManualSyncResult> {
+  if (downloadInFlight) return downloadInFlight;
+  downloadInFlight = runDownloadFromICloud().finally(() => {
+    downloadInFlight = null;
+  });
+  return downloadInFlight;
+}
+
+async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
   const status = await requireAvailableStatus();
   const cloudWorkspace = trimSlash(status.workspaceUri!);
   const cloudState = trimSlash(status.stateUri!);
-  console.log("[icloud] copy workspace from cloud", cloudWorkspace);
-  const workspaceFiles = await copyCloudWorkspaceToLocal(cloudWorkspace, deviceWorkspaceRoot());
-  console.log("[icloud] workspace files copied", workspaceFiles);
-  const stateFiles = await copyCloudStateToLocal(cloudState, appDataRoot());
-  console.log("[icloud] state files copied", stateFiles);
-  const completedAt = new Date().toISOString();
-  const previous = await readICloudSyncConfig();
-  await writeICloudSyncConfig({ ...previous, mode: "manual", lastDownloadAt: completedAt });
-  return { workspaceFiles, stateFiles, completedAt };
+  console.log("[icloud] prepare container download");
+  await prepareICloudContainerDownload(60_000);
+  console.log("[icloud] container download prepared");
+
+  // Download the whole snapshot into a staging area first; local data is only
+  // touched after every cloud file has arrived, so a failure or cancel leaves
+  // the current workspace untouched.
+  const stagingRoot = `${appCacheRoot()}/icloud-restore`;
+  await deleteAsync(stagingRoot, { idempotent: true });
+  await makeDirectoryAsync(`${stagingRoot}/Documents`, { intermediates: true });
+  await makeDirectoryAsync(`${stagingRoot}/State`, { intermediates: true });
+  try {
+    console.log("[icloud] staging workspace files");
+    await copyTree(cloudWorkspace, `${stagingRoot}/Documents`, { skipExisting: false, root: true });
+    console.log("[icloud] staging state files");
+    await copyTree(cloudState, `${stagingRoot}/State`, { skipExisting: false });
+    console.log("[icloud] applying staged snapshot");
+    const { workspaceFiles, stateFiles } = await applyStagedSnapshot(stagingRoot, appDataRoot());
+    const completedAt = new Date().toISOString();
+    const previous = await readICloudSyncConfig();
+    await writeICloudSyncConfig({ ...previous, mode: "manual", lastDownloadAt: completedAt });
+    console.log("[icloud] download applied", workspaceFiles, stateFiles);
+    return { workspaceFiles, stateFiles, completedAt };
+  } finally {
+    await deleteAsync(stagingRoot, { idempotent: true }).catch(() => {});
+  }
 }
 
 function remapWorkspacePath(value: string, fromRoot: string, toRoot: string): string {

@@ -37,6 +37,13 @@ public class ClackoICloudModule: Module {
       }
     }
 
+    AsyncFunction("downloadAllAsync") { (timeoutMs: Double, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        let ready = self.downloadAll(timeoutMs: timeoutMs)
+        DispatchQueue.main.async { promise.resolve(ready) }
+      }
+    }
+
     AsyncFunction("getInfoAsync") { (uri: String, promise: Promise) in
       DispatchQueue.global(qos: .utility).async {
         DispatchQueue.main.async { promise.resolve(self.fileInfo(uri)) }
@@ -151,6 +158,45 @@ public class ClackoICloudModule: Module {
           DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
         }
       }
+    }
+  }
+
+  private func downloadAll(timeoutMs: Double) -> Bool {
+    guard let identifier = containerIdentifier, !identifier.isEmpty else { return false }
+    guard let container = FileManager.default.url(forUbiquityContainerIdentifier: identifier) else {
+      return false
+    }
+    let fm = FileManager.default
+    try? fm.startDownloadingUbiquitousItem(at: container)
+    let deadline = Date().addingTimeInterval(max(0, timeoutMs) / 1000)
+    let keys: Set<URLResourceKey> = [
+      .isUbiquitousItemKey,
+      .ubiquitousItemDownloadingStatusKey,
+      .isDirectoryKey,
+    ]
+    while true {
+      var pending = 0
+      if let enumerator = fm.enumerator(
+        at: container,
+        includingPropertiesForKeys: Array(keys),
+        options: [],
+        errorHandler: nil
+      ) {
+        for case let fileURL as URL in enumerator {
+          guard let values = try? fileURL.resourceValues(forKeys: keys) else { continue }
+          if values.isDirectory == true { continue }
+          if values.isUbiquitousItem == true {
+            if let status = values.ubiquitousItemDownloadingStatus,
+               status != .current && status != .downloaded {
+              pending += 1
+              try? fm.startDownloadingUbiquitousItem(at: fileURL)
+            }
+          }
+        }
+      }
+      if pending == 0 { return true }
+      if Date() >= deadline { return false }
+      Thread.sleep(forTimeInterval: 0.2)
     }
   }
 

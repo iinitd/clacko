@@ -30,6 +30,7 @@ interface ClackoICloudNativeModule {
   containerIdentifier?: string;
   getStatusAsync(): Promise<ICloudStatus>;
   ensureDownloadedAsync?(relativePath: string, timeoutMs: number): Promise<boolean>;
+  downloadAllAsync?(timeoutMs: number): Promise<boolean>;
   getInfoAsync?(uri: string): Promise<ICloudFileInfo>;
   readAsStringAsync?(uri: string, encoding: string): Promise<string>;
   writeAsStringAsync?(uri: string, content: string, encoding: string): Promise<boolean>;
@@ -112,4 +113,10 @@ export function getICloudFileOps(): ICloudFileOps | null {
     moveAsync: (from, to) => native.moveAsync!(from, to),
     copyAsync: (from, to) => native.copyAsync!(from, to),
   };
+}
+
+/** Starts downloading the whole container's placeholders and waits up to timeoutMs. */
+export async function prepareICloudContainerDownload(timeoutMs = 60_000): Promise<boolean> {
+  if (!nativeModule?.downloadAllAsync) return false;
+  return nativeModule.downloadAllAsync(timeoutMs).catch(() => false);
 }
