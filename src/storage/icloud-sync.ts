@@ -617,11 +617,19 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
       workspaceFiles,
       stateFiles,
     };
+    const previousDownloads = previous.downloads ?? [];
+    const downloads = appendRecord(previousDownloads, record);
+    const keptIds = new Set(downloads.map((entry) => entry.id));
+    for (const dropped of previousDownloads) {
+      if (!keptIds.has(dropped.id)) {
+        await deleteAsync(restoreStagingDir(dropped.id), { idempotent: true }).catch(() => {});
+      }
+    }
     await writeICloudSyncConfig({
       ...previous,
       mode: "manual",
       lastDownloadAt: completedAt,
-      downloads: appendRecord(previous.downloads, record),
+      downloads,
     });
     console.log("[icloud] download staged", downloadId, workspaceFiles, stateFiles);
     return { workspaceFiles, stateFiles, completedAt };
@@ -672,7 +680,6 @@ export async function applyICloudDownload(
     lastApplyAt: appliedAt,
     downloads,
   });
-  await deleteAsync(stagingRoot, { idempotent: true }).catch(() => {});
   console.log("[icloud] staged snapshot applied", id, workspaceFiles, stateFiles);
   return {
     workspaceFiles: workspaceFiles || record.workspaceFiles,

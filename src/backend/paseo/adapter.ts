@@ -1,6 +1,10 @@
 import { fromByteArray } from "base64-js";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type {
+  AgentTimelineItem as PaseoAgentTimelineItem,
+  UploadedImage as PaseoUploadedImage,
+} from "@getpaseo/protocol/agent-types";
+import type {
   BackendAgentStreamMessage,
   BackendAgentUpdateMessage,
   BackendAttachment,
@@ -26,11 +30,30 @@ import {
   mapPermissionMessage,
   mapProvidersSnapshot,
   mapWorkspace,
+  uploadedImagesForTimelineItem,
 } from "./mappers";
 
 const PROVIDER_SNAPSHOT_SETTLE_TIMEOUT_MS = 10_000;
 
 type ProviderSnapshotPayload = Parameters<typeof mapProvidersSnapshot>[0];
+type TimelineSubscriptionMessage = Parameters<
+  Parameters<DaemonClient["subscribeAgentTimeline"]>[1]
+>[0];
+type AgentStreamPayload = Extract<TimelineSubscriptionMessage, { type: "agent_stream" }>["payload"];
+
+/**
+ * Paseo stores uploaded images under its own home directory, outside the
+ * workspace. Its daemon allows reading those folders when the directory itself
+ * is the read scope.
+ */
+function splitUploadPath(path: string): { cwd: string; path: string } | null {
+  const normalized = path.replace(/\\/g, "/");
+  const slash = normalized.lastIndexOf("/");
+  if (slash < 0) return null;
+  const name = normalized.slice(slash + 1);
+  if (!name) return null;
+  return { cwd: normalized.slice(0, slash) || "/", path: name };
+}
 
 function normalizeSnapshotCwd(value: string | undefined): string | undefined {
   return value?.trim().replace(/\/+$/, "");
@@ -53,6 +76,8 @@ export class PaseoBackend implements WriterBackend {
   private timelineSubscription: ReturnType<DaemonClient["subscribeAgentTimeline"]> | null = null;
   private agentsObservation: ReturnType<DaemonClient["observeAgents"]> | null = null;
   private eventsObservation: ReturnType<DaemonClient["observeEvents"]> | null = null;
+  private readonly uploadedImageCache = new Map<string, Promise<string | null>>();
+  private streamQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly client: DaemonClient) {}
 
@@ -68,6 +93,8 @@ export class PaseoBackend implements WriterBackend {
     this.timelineSubscription = null;
     this.agentsObservation = null;
     this.eventsObservation = null;
+    this.uploadedImageCache.clear();
+    this.streamQueue = Promise.resolve();
     await this.client.close();
   }
 
@@ -158,11 +185,15 @@ export class PaseoBackend implements WriterBackend {
   }
 
   async fetchAgentTimeline(agentId: string, options?: FetchAgentTimelineOptions) {
-    return mapAgentTimeline(await this.client.fetchAgentTimeline(agentId, options ? {
+    const timeline = await this.client.fetchAgentTimeline(agentId, options ? {
       direction: options.direction,
       projection: options.projection,
       limit: options.limit,
-    } : undefined));
+    } : undefined);
+    const imagesByEntry = await Promise.all(
+      timeline.entries.map((entry) => this.resolveTimelineImages(entry.item)),
+    );
+    return mapAgentTimeline(timeline, imagesByEntry);
   }
 
   /**
@@ -195,15 +226,7 @@ export class PaseoBackend implements WriterBackend {
       case "agent_stream": {
         const payload = message.payload;
         if (payload.agentId !== agentId) return;
-        const mapped = mapAgentStream({
-          type: "agent_stream",
-          agentId: payload.agentId,
-          event: payload.event,
-          timestamp: payload.timestamp,
-          ...(typeof payload.seq === "number" ? { seq: payload.seq } : {}),
-          ...(typeof payload.epoch === "string" ? { epoch: payload.epoch } : {}),
-        });
-        for (const listener of this.streamListeners) listener(mapped);
+        this.enqueueAgentStream(agentId, payload);
         return;
       }
       case "agent.timeline.replacement":
@@ -219,6 +242,66 @@ export class PaseoBackend implements WriterBackend {
         this.emitTimelineInvalidated(agentId);
         return;
     }
+  }
+
+  private enqueueAgentStream(agentId: string, payload: AgentStreamPayload): void {
+    const deliver = async () => {
+      if (this.activeAgentId !== agentId) return;
+      const images =
+        payload.event.type === "timeline"
+          ? await this.resolveTimelineImages(payload.event.item)
+          : undefined;
+      if (this.activeAgentId !== agentId) return;
+      const mapped = mapAgentStream({
+        type: "agent_stream",
+        agentId: payload.agentId,
+        event: payload.event,
+        timestamp: payload.timestamp,
+        ...(typeof payload.seq === "number" ? { seq: payload.seq } : {}),
+        ...(typeof payload.epoch === "string" ? { epoch: payload.epoch } : {}),
+      }, images);
+      for (const listener of this.streamListeners) listener(mapped);
+    };
+    // Keep event order when a user_message has to load its uploaded images
+    // before the rest of the turn streams in.
+    this.streamQueue = this.streamQueue.then(deliver, deliver).catch(() => {});
+  }
+
+  private async resolveTimelineImages(item: PaseoAgentTimelineItem): Promise<string[] | undefined> {
+    const uploaded = uploadedImagesForTimelineItem(item);
+    if (uploaded.length === 0) return undefined;
+    const resolved = await Promise.all(uploaded.map((image) => this.resolveUploadedImage(image)));
+    const images = resolved.filter((uri): uri is string => Boolean(uri));
+    return images.length > 0 ? images : undefined;
+  }
+
+  private resolveUploadedImage(image: PaseoUploadedImage): Promise<string | null> {
+    const cached = this.uploadedImageCache.get(image.path);
+    if (cached) return cached;
+    const pending = (async () => {
+      const target = splitUploadPath(image.path);
+      if (!target) return null;
+      try {
+        const file = await this.client.readFile(target.cwd, target.path);
+        if (file.bytes.length === 0) return null;
+        // The upload record carries the real image mime; the readFile mime is
+        // guessed from the file name, which Paseo keeps from the original pick.
+        const mime = image.mimeType.toLowerCase().startsWith("image/")
+          ? image.mimeType
+          : file.mime;
+        if (!mime.toLowerCase().startsWith("image/")) return null;
+        return `data:${mime};base64,${fromByteArray(file.bytes)}`;
+      } catch {
+        return null;
+      }
+    })();
+    this.uploadedImageCache.set(image.path, pending);
+    void pending.then((uri) => {
+      if (!uri && this.uploadedImageCache.get(image.path) === pending) {
+        this.uploadedImageCache.delete(image.path);
+      }
+    });
+    return pending;
   }
 
   private emitTimelineInvalidated(agentId: string): void {

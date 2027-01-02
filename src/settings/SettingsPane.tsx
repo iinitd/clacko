@@ -707,7 +707,7 @@ export function SettingsPane() {
               <>
                 <View style={styles.divider} />
                 <View style={styles.icloudRecords}>
-                  {downloadRecords.slice(0, 5).map((record) => (
+                  {downloadRecords.map((record) => (
                     <View key={record.id} style={styles.icloudRecordRow}>
                       <View style={styles.icloudRecordBody}>
                         <Text style={styles.icloudRecordTime}>
@@ -727,7 +727,7 @@ export function SettingsPane() {
                             .join(" · ")}
                         </Text>
                       </View>
-                      {!record.appliedAt && record.staged ? (
+                      {record.staged ? (
                         <PressableRow
                           style={[
                             styles.icloudRecordApply,
