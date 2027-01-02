@@ -12,6 +12,7 @@ import type {
   AgentPermissionRequest,
   AgentTimelineItem,
   AgentUsage as PaseoAgentUsage,
+  UploadedImage,
 } from "@getpaseo/protocol/agent-types";
 import type {
   AgentSnapshotPayload,
@@ -175,9 +176,20 @@ export function mapPermissionRequest(request: AgentPermissionRequest): BackendPe
   };
 }
 
-export function mapTimelineItem(item: AgentTimelineItem): BackendTimelineItem {
+/** Uploaded images carried by a Paseo user_message timeline item. */
+export function uploadedImagesForTimelineItem(item: AgentTimelineItem): UploadedImage[] {
+  return item.type === "user_message" && item.images?.length ? item.images : [];
+}
+
+export function mapTimelineItem(item: AgentTimelineItem, images?: string[]): BackendTimelineItem {
   switch (item.type) {
     case "user_message":
+      return {
+        type: item.type,
+        text: item.text,
+        messageId: item.messageId,
+        ...(images && images.length > 0 ? { images } : {}),
+      };
     case "assistant_message":
       return { type: item.type, text: item.text, messageId: item.messageId };
     case "reasoning":
@@ -206,10 +218,10 @@ export function mapTimelineItem(item: AgentTimelineItem): BackendTimelineItem {
   }
 }
 
-export function mapStreamEvent(event: AgentStreamEventPayload): BackendStreamEvent {
+export function mapStreamEvent(event: AgentStreamEventPayload, images?: string[]): BackendStreamEvent {
   switch (event.type) {
     case "timeline":
-      return { type: event.type, item: mapTimelineItem(event.item) };
+      return { type: event.type, item: mapTimelineItem(event.item, images) };
     case "permission_requested":
       return { type: event.type, request: mapPermissionRequest(event.request) };
     case "turn_completed": {
@@ -230,10 +242,11 @@ export function mapStreamEvent(event: AgentStreamEventPayload): BackendStreamEve
 
 export function mapAgentStream(
   message: Extract<DaemonEvent, { type: "agent_stream" }>,
+  images?: string[],
 ): BackendAgentStreamMessage {
   return {
     agentId: message.agentId,
-    event: mapStreamEvent(message.event),
+    event: mapStreamEvent(message.event, images),
     ...(typeof message.seq === "number" ? { seq: message.seq } : {}),
     ...(typeof message.epoch === "string" ? { epoch: message.epoch } : {}),
   };
@@ -252,7 +265,10 @@ export function mapPermissionMessage(
   return { agentId: message.agentId, request: mapPermissionRequest(message.request) };
 }
 
-export function mapAgentTimeline(timeline: FetchAgentTimelinePayload): BackendAgentTimeline {
+export function mapAgentTimeline(
+  timeline: FetchAgentTimelinePayload,
+  imagesByEntry?: Array<string[] | undefined>,
+): BackendAgentTimeline {
   return {
     agentId: timeline.agentId,
     agent: timeline.agent ? mapAgent(timeline.agent) : null,
@@ -264,8 +280,8 @@ export function mapAgentTimeline(timeline: FetchAgentTimelinePayload): BackendAg
     },
     // Keep every entry and its sequence ranges, including unsupported items.
     // Hydration replays live events strictly after window.maxSeq.
-    entries: timeline.entries.map((entry) => ({
-      item: mapTimelineItem(entry.item),
+    entries: timeline.entries.map((entry, index) => ({
+      item: mapTimelineItem(entry.item, imagesByEntry?.[index]),
       timestamp: entry.timestamp,
       seqStart: entry.seqStart,
       seqEnd: entry.seqEnd,

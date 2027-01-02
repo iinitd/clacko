@@ -18,14 +18,14 @@ import { deleteAsync, readDirectoryAsync } from "expo-file-system/legacy";
 import { appCacheRoot, appDataRoot, appWorkspaceRoot, deviceWorkspaceRoot } from "../storage/app-paths";
 import { getICloudStatus, type ICloudStatus } from "../../modules/clacko-icloud";
 import {
-  applyStagedICloudBackup,
+  applyICloudDownload,
   downloadFromICloud,
-  getICloudStagedBackup,
+  getICloudDownloadRecords,
   getICloudSyncInfo,
   readICloudSyncConfig,
   syncLocalToICloud,
   type ICloudDownloadProgress,
-  type ICloudStagedBackup,
+  type ICloudDownloadRecordView,
   type ICloudSyncConfig,
 } from "../storage/icloud-sync";
 import * as Clipboard from "expo-clipboard";
@@ -205,15 +205,16 @@ export function SettingsPane() {
   const [iCloudConfig, setICloudConfig] = useState<ICloudSyncConfig>({});
   const [iCloudBusy, setICloudBusy] = useState<"upload" | "download" | "apply" | null>(null);
   const [iCloudProgress, setICloudProgress] = useState<ICloudDownloadProgress | null>(null);
-  const [stagedBackup, setStagedBackup] = useState<ICloudStagedBackup | null>(null);
+  const [downloadRecords, setDownloadRecords] = useState<ICloudDownloadRecordView[]>([]);
+  const [applyingId, setApplyingId] = useState<string | null>(null);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let cancelled = false;
-    void Promise.all([getICloudSyncInfo(), getICloudStagedBackup()]).then(([{ status, config }, staged]) => {
+    void Promise.all([getICloudSyncInfo(), getICloudDownloadRecords()]).then(([{ status, config }, records]) => {
       if (cancelled) return;
       setICloud(status);
       setICloudConfig(config);
-      setStagedBackup(staged);
+      setDownloadRecords(records);
     });
     return () => {
       cancelled = true;
@@ -276,10 +277,10 @@ export function SettingsPane() {
       console.log("[icloud] download staged", result);
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
-      setStagedBackup(await getICloudStagedBackup());
+      setDownloadRecords(await getICloudDownloadRecords());
     } catch (error) {
       console.log("[icloud] download failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
-      setStagedBackup(await getICloudStagedBackup().catch(() => null));
+      setDownloadRecords(await getICloudDownloadRecords().catch(() => []));
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
@@ -290,15 +291,16 @@ export function SettingsPane() {
     }
   }
 
-  async function runICloudApply() {
+  async function runICloudApply(id: string) {
     if (iCloudBusy) return;
     setICloudBusy("apply");
+    setApplyingId(id);
     try {
-      const result = await applyStagedICloudBackup();
+      const result = await applyICloudDownload(id);
       console.log("[icloud] apply done", result);
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
-      setStagedBackup(null);
+      setDownloadRecords(await getICloudDownloadRecords());
       Alert.alert(
         t("settings.icloudApplyDoneTitle"),
         t("settings.icloudApplyDoneBody", {
@@ -308,23 +310,25 @@ export function SettingsPane() {
       );
     } catch (error) {
       console.log("[icloud] apply failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+      setDownloadRecords(await getICloudDownloadRecords().catch(() => []));
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
       );
     } finally {
       setICloudBusy(null);
+      setApplyingId(null);
     }
   }
 
-  function confirmICloudApply() {
-    if (iCloudBusy || !stagedBackup) return;
+  function confirmICloudApply(record: ICloudDownloadRecordView) {
+    if (iCloudBusy) return;
     Alert.alert(t("settings.icloudApplyTitle"), t("settings.icloudApplyBody"), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("settings.icloudApplyConfirm"),
         style: "destructive",
-        onPress: () => void runICloudApply(),
+        onPress: () => void runICloudApply(record.id),
       },
     ]);
   }
@@ -699,62 +703,51 @@ export function SettingsPane() {
                 </Text>
               </View>
             ) : null}
-            {stagedBackup ? (
-              <>
-                <View style={styles.divider} />
-                <PressableRow
-                  style={styles.actionRow}
-                  haptic="light"
-                  scale={false}
-                  pressTint={false}
-                  onPress={confirmICloudApply}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: Boolean(iCloudBusy) }}
-                  accessibilityLabel={t("settings.icloudApply")}
-                >
-                  <View style={styles.rowGlyph}>
-                    <Icon name="refresh" size={16} color={theme.colors.textSecondary} />
-                  </View>
-                  <View style={styles.rowBody}>
-                    <Text style={styles.rowTitle}>
-                      {iCloudBusy === "apply" ? t("settings.icloudBusy") : t("settings.icloudApply")}
-                    </Text>
-                    <Text style={styles.rowHint}>
-                      {t("settings.icloudStagedHint", {
-                        workspace: stagedBackup.workspaceFiles,
-                        state: stagedBackup.stateFiles,
-                        time: formatSyncTime(stagedBackup.downloadedAt) ?? "",
-                      })}
-                    </Text>
-                  </View>
-                  <View style={styles.rowTrailing}>
-                    <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
-                  </View>
-                </PressableRow>
-              </>
-            ) : null}
-            {(iCloudConfig.downloads ?? []).length > 0 ? (
+            {downloadRecords.length > 0 ? (
               <>
                 <View style={styles.divider} />
                 <View style={styles.icloudRecords}>
-                  {(iCloudConfig.downloads ?? []).slice(0, 5).map((record, index) => (
-                    <View key={`${record.at}-${index}`} style={styles.icloudRecordRow}>
-                      <Text style={styles.icloudRecordTime}>
-                        {formatSyncTime(record.at) ?? record.at}
-                      </Text>
-                      <Text style={styles.icloudRecordMeta}>
-                        {[
-                          record.workspaceFiles || record.stateFiles
-                            ? t("settings.icloudRecordFiles", {
-                                workspace: record.workspaceFiles,
-                                state: record.stateFiles,
-                              })
-                            : "",
-                          record.appliedAt ? t("settings.icloudRecordApplied") : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
+                  {downloadRecords.slice(0, 5).map((record) => (
+                    <View key={record.id} style={styles.icloudRecordRow}>
+                      <View style={styles.icloudRecordBody}>
+                        <Text style={styles.icloudRecordTime}>
+                          {formatSyncTime(record.at) ?? record.at}
+                        </Text>
+                        <Text style={styles.icloudRecordMeta}>
+                          {[
+                            record.workspaceFiles || record.stateFiles
+                              ? t("settings.icloudRecordFiles", {
+                                  workspace: record.workspaceFiles,
+                                  state: record.stateFiles,
+                                })
+                              : "",
+                            record.appliedAt ? t("settings.icloudRecordApplied") : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </View>
+                      {!record.appliedAt && record.staged ? (
+                        <PressableRow
+                          style={[
+                            styles.icloudRecordApply,
+                            iCloudBusy && styles.icloudRecordApplyDisabled,
+                          ]}
+                          haptic="light"
+                          scale={false}
+                          pressTint={false}
+                          onPress={() => confirmICloudApply(record)}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: Boolean(iCloudBusy) }}
+                          accessibilityLabel={t("settings.icloudApplyShort")}
+                        >
+                          <Text style={styles.icloudRecordApplyText}>
+                            {iCloudBusy === "apply" && applyingId === record.id
+                              ? t("settings.icloudBusy")
+                              : t("settings.icloudApplyShort")}
+                          </Text>
+                        </PressableRow>
+                      ) : null}
                     </View>
                   ))}
                 </View>
@@ -1338,7 +1331,27 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: THEME.spacing.sm,
+    paddingVertical: 7,
+  },
+  icloudRecordBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  icloudRecordApply: {
+    paddingHorizontal: 10,
     paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.primary,
+  },
+  icloudRecordApplyDisabled: {
+    opacity: 0.4,
+  },
+  icloudRecordApplyText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: theme.colors.primary,
   },
   icloudRecordTime: {
     fontSize: 12,

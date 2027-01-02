@@ -110,6 +110,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.icloudUpload": "同步到 iCloud",
   "settings.icloudDownload": "从 iCloud 下载",
   "settings.icloudBusy": "处理中…",
+  "settings.icloudApplyShort": "应用",
   "settings.icloudApply": "应用 iCloud 备份",
   "settings.icloudStagedHint": "已下载 {workspace} + {state} 个文件 · {time}",
   "settings.icloudApplyTitle": "应用 iCloud 备份？",

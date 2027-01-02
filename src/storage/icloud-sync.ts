@@ -33,7 +33,12 @@ export interface ICloudSyncRecord {
 }
 
 export interface ICloudDownloadRecord extends ICloudSyncRecord {
+  id: string;
   appliedAt?: string;
+}
+
+export interface ICloudDownloadRecordView extends ICloudDownloadRecord {
+  staged: boolean;
 }
 
 export interface ICloudSyncConfig {
@@ -54,14 +59,18 @@ function normalizeSyncRecords(config: ICloudSyncConfig): ICloudSyncConfig {
   const uploads = config.uploads ?? (config.lastSyncAt
     ? [{ at: config.lastSyncAt, workspaceFiles: 0, stateFiles: 0 }]
     : []);
-  const downloads = config.downloads ?? (config.lastDownloadAt
+  const downloads = (config.downloads ?? (config.lastDownloadAt
     ? [{
+        id: `legacy-${config.lastDownloadAt}`,
         at: config.lastDownloadAt,
         workspaceFiles: 0,
         stateFiles: 0,
         ...(config.lastApplyAt ? { appliedAt: config.lastApplyAt } : {}),
       }]
-    : []);
+    : [])).map((record) => ({
+      ...record,
+      id: record.id || `legacy-${record.at}`,
+    }));
   return { ...config, uploads, downloads };
 }
 
@@ -220,40 +229,38 @@ async function countFiles(uri: string): Promise<number> {
   return count;
 }
 
-export interface ICloudStagedBackup {
-  workspaceFiles: number;
-  stateFiles: number;
-  downloadedAt: string;
-}
-
-function restoreStagingRoot(): string {
+function restoreStagingBase(): string {
   return `${appCacheRoot()}/icloud-restore`;
 }
 
-function restoreStagingMarker(): string {
-  return `${restoreStagingRoot()}/.ready.json`;
+function restoreStagingDir(id: string): string {
+  return `${restoreStagingBase()}/${id}`;
 }
 
-async function readStagedMarker(): Promise<ICloudStagedBackup | null> {
-  try {
-    const raw = await readAsStringAsync(restoreStagingMarker(), { encoding: "utf8" });
-    const parsed = JSON.parse(raw) as Partial<ICloudStagedBackup>;
-    if (typeof parsed?.downloadedAt !== "string") return null;
-    const workspaceInfo = await getInfoAsync(`${restoreStagingRoot()}/Documents`).catch(
-      () => ({ exists: false } as const),
-    );
-    const stateInfo = await getInfoAsync(`${restoreStagingRoot()}/State`).catch(
-      () => ({ exists: false } as const),
-    );
-    if (!workspaceInfo.exists || !stateInfo.exists) return null;
-    return {
-      workspaceFiles: typeof parsed.workspaceFiles === "number" ? parsed.workspaceFiles : 0,
-      stateFiles: typeof parsed.stateFiles === "number" ? parsed.stateFiles : 0,
-      downloadedAt: parsed.downloadedAt,
-    };
-  } catch {
-    return null;
-  }
+async function pathExists(uri: string): Promise<boolean> {
+  const info = await getInfoAsync(uri).catch(() => ({ exists: false } as const));
+  return Boolean(info.exists);
+}
+
+async function isStagedDownload(id: string): Promise<boolean> {
+  return (await pathExists(`${restoreStagingDir(id)}/Documents`))
+    && (await pathExists(`${restoreStagingDir(id)}/State`));
+}
+
+function newDownloadId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Download records paired with whether their staged snapshot is still present. */
+export async function getICloudDownloadRecords(): Promise<ICloudDownloadRecordView[]> {
+  const config = await readICloudSyncConfig();
+  const records = config.downloads ?? [];
+  return Promise.all(
+    records.map(async (record) => ({
+      ...record,
+      staged: !record.appliedAt && await isStagedDownload(record.id),
+    })),
+  );
 }
 
 async function copyLocalWorkspaceToCloud(localRoot: string, cloudRoot: string): Promise<number> {
@@ -578,11 +585,10 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
     report({ phase: "preparing", completed: lastNativeReady, total: lastNativeTotal });
   }
 
-  // Download the whole snapshot into a staging area first; local data is only
-  // touched after every cloud file has arrived, so a failure or cancel leaves
-  // the current workspace untouched.
-  const stagingRoot = `${appCacheRoot()}/icloud-restore`;
-  await deleteAsync(stagingRoot, { idempotent: true });
+  // Download the whole snapshot into a per-record staging area first; local
+  // data is only touched after the user applies this record.
+  const downloadId = newDownloadId();
+  const stagingRoot = restoreStagingDir(downloadId);
   await makeDirectoryAsync(`${stagingRoot}/Documents`, { intermediates: true });
   await makeDirectoryAsync(`${stagingRoot}/State`, { intermediates: true });
   try {
@@ -604,20 +610,20 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
       onFile: advance,
     });
     const completedAt = new Date().toISOString();
-    const marker: ICloudStagedBackup = { workspaceFiles, stateFiles, downloadedAt: completedAt };
-    await writeAsStringAsync(restoreStagingMarker(), JSON.stringify(marker));
     const previous = await readICloudSyncConfig();
+    const record: ICloudDownloadRecord = {
+      id: downloadId,
+      at: completedAt,
+      workspaceFiles,
+      stateFiles,
+    };
     await writeICloudSyncConfig({
       ...previous,
       mode: "manual",
       lastDownloadAt: completedAt,
-      downloads: appendRecord(previous.downloads, {
-        at: completedAt,
-        workspaceFiles,
-        stateFiles,
-      }),
+      downloads: appendRecord(previous.downloads, record),
     });
-    console.log("[icloud] download staged", workspaceFiles, stateFiles);
+    console.log("[icloud] download staged", downloadId, workspaceFiles, stateFiles);
     return { workspaceFiles, stateFiles, completedAt };
   } catch (error) {
     await deleteAsync(stagingRoot, { idempotent: true }).catch(() => {});
@@ -626,24 +632,39 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
 }
 
 /** Returns the fully downloaded snapshot waiting for an explicit apply. */
-export function getICloudStagedBackup(): Promise<ICloudStagedBackup | null> {
-  return readStagedMarker();
+export async function getICloudStagedBackup(): Promise<{ id: string; workspaceFiles: number; stateFiles: number; downloadedAt: string } | null> {
+  const records = await getICloudDownloadRecords();
+  const staged = records.find((record) => record.staged);
+  return staged
+    ? {
+        id: staged.id,
+        workspaceFiles: staged.workspaceFiles,
+        stateFiles: staged.stateFiles,
+        downloadedAt: staged.at,
+      }
+    : null;
 }
 
-/** Applies the staged snapshot to this device, then clears the staging area. */
-export async function applyStagedICloudBackup(): Promise<ICloudStagedBackup & { appliedAt: string }> {
-  const staged = await readStagedMarker();
-  if (!staged) {
-    throw new Error("No downloaded iCloud backup is waiting to be applied.");
+/** Applies one downloaded record to this device, then clears its staged files. */
+export async function applyICloudDownload(
+  id: string,
+): Promise<{ workspaceFiles: number; stateFiles: number; downloadedAt: string; appliedAt: string }> {
+  const config = await readICloudSyncConfig();
+  const record = (config.downloads ?? []).find((entry) => entry.id === id);
+  if (!record) {
+    throw new Error("That iCloud download record no longer exists.");
+  }
+  if (!(await isStagedDownload(id))) {
+    throw new Error("This download record has no staged backup on this device.");
   }
   const { flushPersistedState } = await import("../stores/persist-storage");
   await flushPersistedState();
-  const stagingRoot = restoreStagingRoot();
+  const stagingRoot = restoreStagingDir(id);
   const { workspaceFiles, stateFiles } = await applyStagedSnapshot(stagingRoot, appDataRoot());
   const appliedAt = new Date().toISOString();
   const previous = await readICloudSyncConfig();
-  const downloads = (previous.downloads ?? []).map((record) =>
-    record.at === staged.downloadedAt ? { ...record, appliedAt } : record,
+  const downloads = (previous.downloads ?? []).map((entry) =>
+    entry.id === id ? { ...entry, appliedAt } : entry,
   );
   await writeICloudSyncConfig({
     ...previous,
@@ -652,11 +673,11 @@ export async function applyStagedICloudBackup(): Promise<ICloudStagedBackup & { 
     downloads,
   });
   await deleteAsync(stagingRoot, { idempotent: true }).catch(() => {});
-  console.log("[icloud] staged snapshot applied", workspaceFiles, stateFiles);
+  console.log("[icloud] staged snapshot applied", id, workspaceFiles, stateFiles);
   return {
-    workspaceFiles: workspaceFiles || staged.workspaceFiles,
-    stateFiles: stateFiles || staged.stateFiles,
-    downloadedAt: staged.downloadedAt,
+    workspaceFiles: workspaceFiles || record.workspaceFiles,
+    stateFiles: stateFiles || record.stateFiles,
+    downloadedAt: record.at,
     appliedAt,
   };
 }

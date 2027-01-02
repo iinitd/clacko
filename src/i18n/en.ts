@@ -108,6 +108,7 @@ export const en = {
   "settings.icloudUpload": "Sync to iCloud",
   "settings.icloudDownload": "Download from iCloud",
   "settings.icloudBusy": "Working…",
+  "settings.icloudApplyShort": "Apply",
   "settings.icloudApply": "Apply iCloud backup",
   "settings.icloudStagedHint": "Downloaded {workspace} + {state} files · {time}",
   "settings.icloudApplyTitle": "Apply iCloud backup?",
