@@ -7,12 +7,13 @@ import {
   readAsStringAsync,
   readDirectoryAsync,
   writeAsStringAsync,
-} from "expo-file-system/legacy";
+} from "./synced-fs";
 import {
   ensureICloudFileDownloaded,
   getICloudStatus,
   type ICloudStatus,
 } from "../../modules/clacko-icloud";
+import { setSyncedFsRoots } from "./synced-fs";
 import {
   appDataRoot,
   appWorkspaceRoot,
@@ -139,6 +140,7 @@ export async function initializeStorageRoots(): Promise<void> {
   }
   syncEnabledThisProcess = true;
   activeContainerPath = status.containerUri ? trimSlash(status.containerUri) : null;
+  setSyncedFsRoots([status.containerUri]);
   const workspaceRoot = trimSlash(status.workspaceUri);
   const stateRoot = trimSlash(status.stateUri);
   setSyncedStorageRoots({ workspaceRoot, stateRoot });
@@ -214,6 +216,7 @@ export async function inspectICloudSync(): Promise<ICloudSyncInspection> {
   if (!status.available || !status.workspaceUri || !status.stateUri) {
     return { available: false, status };
   }
+  setSyncedFsRoots([status.containerUri]);
   const localWorkspace = deviceWorkspaceRoot();
   const localData = appDataRoot();
   const cloudWorkspace = trimSlash(status.workspaceUri);
@@ -379,7 +382,8 @@ export async function enableICloudSync(mode: ICloudSyncMigrationMode): Promise<v
 /** Turns sync off for next launch. Local and iCloud data both stay untouched. */
 export async function disableICloudSync(): Promise<void> {
   const status = await getICloudStatus(true);
-  const cloudWorkspace = status.available ? status.workspaceUri ?? null : null;
+  if (status.available) setSyncedFsRoots([status.containerUri]);
+  const cloudWorkspace = status.available ? trimSlash(status.workspaceUri ?? "") || null : null;
   await writeICloudSyncEnabled(false);
   if (cloudWorkspace) {
     await remapPreferencesForRoot(cloudWorkspace, deviceWorkspaceRoot());

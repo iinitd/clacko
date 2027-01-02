@@ -6,7 +6,7 @@ import {
   readAsStringAsync,
   readDirectoryAsync,
   writeAsStringAsync,
-} from "expo-file-system/legacy";
+} from "../../storage/synced-fs";
 import { fromByteArray, toByteArray } from "base64-js";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";

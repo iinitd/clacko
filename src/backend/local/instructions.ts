@@ -1,4 +1,4 @@
-import { getInfoAsync, readAsStringAsync } from "expo-file-system/legacy";
+import { getInfoAsync, readAsStringAsync } from "../../storage/synced-fs";
 import { localRelativeCwd, localSandboxRoot, normalizeLocalCwd } from "./files";
 
 // A project's own conventions are worth more than the base prompt, but a

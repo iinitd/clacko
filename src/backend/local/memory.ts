@@ -4,7 +4,7 @@ import {
   moveAsync,
   readAsStringAsync,
   writeAsStringAsync,
-} from "expo-file-system/legacy";
+} from "../../storage/synced-fs";
 import { appMemoryRoot } from "../../storage/app-paths";
 import { ensureSyncedPathReady } from "../../storage/icloud-sync";
 import { localRelativeCwd, localWorkspaceRoot } from "./files";

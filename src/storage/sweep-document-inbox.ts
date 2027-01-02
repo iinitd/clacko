@@ -5,7 +5,7 @@ import {
   moveAsync,
   readAsStringAsync,
   readDirectoryAsync,
-} from "expo-file-system/legacy";
+} from "./synced-fs";
 import { listLocalDirectory } from "../backend/local/files";
 import { showToast } from "../components/Toast";
 import { openWorkspaceDocument } from "../editor/open-document";

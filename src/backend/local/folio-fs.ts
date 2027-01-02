@@ -4,7 +4,7 @@ import {
   readAsStringAsync,
   readDirectoryAsync,
   writeAsStringAsync,
-} from "expo-file-system/legacy";
+} from "../../storage/synced-fs";
 import { appWorkspaceRoot } from "../../storage/app-paths";
 import { ensureSyncedPathReady } from "../../storage/icloud-sync";
 import type { FolioBackend, FolioContext } from "../../folio/folio-repo";

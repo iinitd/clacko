@@ -36,6 +36,211 @@ public class ClackoICloudModule: Module {
         }
       }
     }
+
+    AsyncFunction("getInfoAsync") { (uri: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.main.async { promise.resolve(self.fileInfo(uri)) }
+      }
+    }
+
+    AsyncFunction("readAsStringAsync") { (uri: String, encoding: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          let url = URL(fileURLWithPath: self.pathFromUri(uri))
+          _ = try self.ensureDownloadedURL(url, timeoutMs: 15_000)
+          let data = try self.readData(url)
+          if encoding == "base64" {
+            DispatchQueue.main.async { promise.resolve(data.base64EncodedString()) }
+          } else if let text = String(data: data, encoding: .utf8) {
+            DispatchQueue.main.async { promise.resolve(text) }
+          } else {
+            DispatchQueue.main.async {
+              promise.reject("E_ICLOUD_FS", "File is not valid UTF-8.")
+            }
+          }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+
+    AsyncFunction("writeAsStringAsync") { (uri: String, content: String, encoding: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          let url = URL(fileURLWithPath: self.pathFromUri(uri))
+          let data: Data
+          if encoding == "base64" {
+            guard let decoded = Data(base64Encoded: content, options: .ignoreUnknownCharacters) else {
+              throw NSError(domain: "ClackoICloud", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid base64 content."])
+            }
+            data = decoded
+          } else {
+            guard let utf8 = content.data(using: .utf8) else {
+              throw NSError(domain: "ClackoICloud", code: 3, userInfo: [NSLocalizedDescriptionKey: "Content is not valid UTF-8."])
+            }
+            data = utf8
+          }
+          try self.writeData(url, data: data)
+          DispatchQueue.main.async { promise.resolve(true) }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+
+    AsyncFunction("readDirectoryAsync") { (uri: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          let path = self.pathFromUri(uri)
+          let names = try FileManager.default.contentsOfDirectory(atPath: path)
+          DispatchQueue.main.async { promise.resolve(names) }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+
+    AsyncFunction("makeDirectoryAsync") { (uri: String, intermediates: Bool, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          let path = self.pathFromUri(uri)
+          try FileManager.default.createDirectory(
+            atPath: path,
+            withIntermediateDirectories: intermediates
+          )
+          DispatchQueue.main.async { promise.resolve(true) }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+
+    AsyncFunction("deleteAsync") { (uri: String, idempotent: Bool, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          let path = self.pathFromUri(uri)
+          let fm = FileManager.default
+          if fm.fileExists(atPath: path) {
+            try fm.removeItem(atPath: path)
+          } else if !idempotent {
+            throw NSError(domain: "ClackoICloud", code: 4, userInfo: [NSLocalizedDescriptionKey: "File does not exist: \(path)"])
+          }
+          DispatchQueue.main.async { promise.resolve(true) }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+
+    AsyncFunction("moveAsync") { (from: String, to: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          try self.relocate(from: from, to: to, move: true)
+          DispatchQueue.main.async { promise.resolve(true) }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+
+    AsyncFunction("copyAsync") { (from: String, to: String, promise: Promise) in
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          try self.relocate(from: from, to: to, move: false)
+          DispatchQueue.main.async { promise.resolve(true) }
+        } catch {
+          DispatchQueue.main.async { promise.reject("E_ICLOUD_FS", error.localizedDescription) }
+        }
+      }
+    }
+  }
+
+  private func pathFromUri(_ value: String) -> String {
+    if value.hasPrefix("file://") {
+      return String(value.dropFirst(7))
+    }
+    return value
+  }
+
+  private func fileInfo(_ uri: String) -> [String: Any] {
+    let path = pathFromUri(uri)
+    let fm = FileManager.default
+    var isDir: ObjCBool = false
+    let exists = fm.fileExists(atPath: path, isDirectory: &isDir)
+    if !exists {
+      return ["exists": false]
+    }
+    let attributes = try? fm.attributesOfItem(atPath: path)
+    var result: [String: Any] = ["exists": true, "isDirectory": isDir.boolValue]
+    if let size = attributes?[.size] as? NSNumber {
+      result["size"] = size.doubleValue
+    }
+    if let modified = attributes?[.modificationDate] as? Date {
+      result["modificationTime"] = modified.timeIntervalSince1970
+    }
+    return result
+  }
+
+  private func readData(_ url: URL) throws -> Data {
+    var coordinatorError: NSError?
+    var data: Data?
+    var innerError: Error?
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { coordinated in
+      do {
+        data = try Data(contentsOf: coordinated)
+      } catch {
+        innerError = error
+      }
+    }
+    if let coordinatorError { throw coordinatorError }
+    if let innerError { throw innerError }
+    guard let data else {
+      throw NSError(domain: "ClackoICloud", code: 5, userInfo: [NSLocalizedDescriptionKey: "Could not read file: \(url.path)"])
+    }
+    return data
+  }
+
+  private func writeData(_ url: URL, data: Data) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if fm.fileExists(atPath: url.path) {
+      var coordinatorError: NSError?
+      var innerError: Error?
+      let coordinator = NSFileCoordinator(filePresenter: nil)
+      coordinator.coordinate(writingItemAt: url, options: [], error: &coordinatorError) { coordinated in
+        do {
+          try data.write(to: coordinated, options: .atomic)
+        } catch {
+          innerError = error
+        }
+      }
+      if let coordinatorError { throw coordinatorError }
+      if let innerError { throw innerError }
+    } else {
+      try data.write(to: url, options: .atomic)
+    }
+  }
+
+  private func relocate(from: String, to: String, move: Bool) throws {
+    let sourcePath = pathFromUri(from)
+    let targetPath = pathFromUri(to)
+    let fm = FileManager.default
+    guard fm.fileExists(atPath: sourcePath) else {
+      throw NSError(domain: "ClackoICloud", code: 6, userInfo: [NSLocalizedDescriptionKey: "Source does not exist: \(sourcePath)"])
+    }
+    if fm.fileExists(atPath: targetPath) {
+      try fm.removeItem(atPath: targetPath)
+    }
+    let parent = (targetPath as NSString).deletingLastPathComponent
+    if !parent.isEmpty {
+      try fm.createDirectory(atPath: parent, withIntermediateDirectories: true)
+    }
+    if move {
+      try fm.moveItem(atPath: sourcePath, toPath: targetPath)
+    } else {
+      try fm.copyItem(atPath: sourcePath, toPath: targetPath)
+    }
   }
 
   private func status() -> [String: Any] {
@@ -57,11 +262,11 @@ public class ClackoICloudModule: Module {
       "available": true,
       "containerIdentifier": identifier,
       "containerPath": container.path,
-      "containerUri": container.absoluteString,
+      "containerUri": "file://" + container.path,
       "workspacePath": documents.path,
-      "workspaceUri": documents.absoluteString,
+      "workspaceUri": "file://" + documents.path,
       "statePath": state.path,
-      "stateUri": state.absoluteString,
+      "stateUri": "file://" + state.path,
     ]
   }
 
@@ -105,6 +310,10 @@ public class ClackoICloudModule: Module {
       return false
     }
     let url = try resolve(relativePath, in: container)
+    return try ensureDownloadedURL(url, timeoutMs: timeoutMs)
+  }
+
+  private func ensureDownloadedURL(_ url: URL, timeoutMs: Double) throws -> Bool {
     let fileManager = FileManager.default
     let deadline = Date().addingTimeInterval(max(0, timeoutMs) / 1000)
     while true {

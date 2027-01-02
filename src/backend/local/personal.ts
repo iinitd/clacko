@@ -5,7 +5,7 @@ import {
   readAsStringAsync,
   readDirectoryAsync,
   writeAsStringAsync,
-} from "expo-file-system/legacy";
+} from "../../storage/synced-fs";
 import type { PolicyAuditEntry, PolicyDocument } from "../../orchestrator/index";
 import { parsePolicyDocument } from "../../orchestrator/index";
 import { appDataRoot, appWorkspaceRoot } from "../../storage/app-paths";

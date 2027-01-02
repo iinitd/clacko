@@ -4,7 +4,7 @@ import {
   getInfoAsync,
   moveAsync,
   readDirectoryAsync,
-} from "expo-file-system/legacy";
+} from "./synced-fs";
 import { appWorkspaceRoot, deviceWorkspaceRoot } from "./app-paths";
 
 /**

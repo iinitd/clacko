@@ -15,7 +15,7 @@ import {
   readAsStringAsync,
   readDirectoryAsync,
   writeAsStringAsync,
-} from "expo-file-system/legacy";
+} from "../../storage/synced-fs";
 import type {
   AgentModelDefinition,
   BackendAgent,
