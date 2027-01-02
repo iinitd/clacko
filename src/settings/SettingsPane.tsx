@@ -18,11 +18,14 @@ import { deleteAsync, readDirectoryAsync } from "expo-file-system/legacy";
 import { appCacheRoot, appDataRoot, appWorkspaceRoot, deviceWorkspaceRoot } from "../storage/app-paths";
 import { getICloudStatus, type ICloudStatus } from "../../modules/clacko-icloud";
 import {
+  applyStagedICloudBackup,
   downloadFromICloud,
+  getICloudStagedBackup,
   getICloudSyncInfo,
   readICloudSyncConfig,
   syncLocalToICloud,
   type ICloudDownloadProgress,
+  type ICloudStagedBackup,
   type ICloudSyncConfig,
 } from "../storage/icloud-sync";
 import * as Clipboard from "expo-clipboard";
@@ -200,15 +203,17 @@ export function SettingsPane() {
   const version = Constants.expoConfig?.version ?? "";
   const [iCloud, setICloud] = useState<ICloudStatus | null>(null);
   const [iCloudConfig, setICloudConfig] = useState<ICloudSyncConfig>({});
-  const [iCloudBusy, setICloudBusy] = useState<"upload" | "download" | null>(null);
+  const [iCloudBusy, setICloudBusy] = useState<"upload" | "download" | "apply" | null>(null);
   const [iCloudProgress, setICloudProgress] = useState<ICloudDownloadProgress | null>(null);
+  const [stagedBackup, setStagedBackup] = useState<ICloudStagedBackup | null>(null);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let cancelled = false;
-    void getICloudSyncInfo().then(({ status, config }) => {
+    void Promise.all([getICloudSyncInfo(), getICloudStagedBackup()]).then(([{ status, config }, staged]) => {
       if (cancelled) return;
       setICloud(status);
       setICloudConfig(config);
+      setStagedBackup(staged);
     });
     return () => {
       cancelled = true;
@@ -268,9 +273,10 @@ export function SettingsPane() {
     console.log("[icloud] download start");
     try {
       const result = await downloadFromICloud((progress) => setICloudProgress(progress));
-      console.log("[icloud] download done", result);
+      console.log("[icloud] download staged", result);
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
+      setStagedBackup(await getICloudStagedBackup());
       Alert.alert(
         t("settings.icloudDownloadDoneTitle"),
         t("settings.icloudDownloadDoneBody", {
@@ -280,6 +286,7 @@ export function SettingsPane() {
       );
     } catch (error) {
       console.log("[icloud] download failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+      setStagedBackup(await getICloudStagedBackup().catch(() => null));
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
@@ -288,6 +295,45 @@ export function SettingsPane() {
       setICloudBusy(null);
       setICloudProgress(null);
     }
+  }
+
+  async function runICloudApply() {
+    if (iCloudBusy) return;
+    setICloudBusy("apply");
+    try {
+      const result = await applyStagedICloudBackup();
+      console.log("[icloud] apply done", result);
+      const next = await readICloudSyncConfig();
+      setICloudConfig(next);
+      setStagedBackup(null);
+      Alert.alert(
+        t("settings.icloudApplyDoneTitle"),
+        t("settings.icloudApplyDoneBody", {
+          workspace: result.workspaceFiles,
+          state: result.stateFiles,
+        }),
+      );
+    } catch (error) {
+      console.log("[icloud] apply failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+      Alert.alert(
+        t("settings.icloudFailedTitle"),
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setICloudBusy(null);
+    }
+  }
+
+  function confirmICloudApply() {
+    if (iCloudBusy || !stagedBackup) return;
+    Alert.alert(t("settings.icloudApplyTitle"), t("settings.icloudApplyBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("settings.icloudApplyConfirm"),
+        style: "destructive",
+        onPress: () => void runICloudApply(),
+      },
+    ]);
   }
 
   function confirmICloudDownload() {
@@ -651,6 +697,40 @@ export function SettingsPane() {
                       : t("settings.icloudBusy")}
                 </Text>
               </View>
+            ) : null}
+            {stagedBackup ? (
+              <>
+                <View style={styles.divider} />
+                <PressableRow
+                  style={styles.actionRow}
+                  haptic="light"
+                  scale={false}
+                  pressTint={false}
+                  onPress={confirmICloudApply}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: Boolean(iCloudBusy) }}
+                  accessibilityLabel={t("settings.icloudApply")}
+                >
+                  <View style={styles.rowGlyph}>
+                    <Icon name="check" size={16} color={theme.colors.textSecondary} />
+                  </View>
+                  <View style={styles.rowBody}>
+                    <Text style={styles.rowTitle}>
+                      {iCloudBusy === "apply" ? t("settings.icloudBusy") : t("settings.icloudApply")}
+                    </Text>
+                    <Text style={styles.rowHint}>
+                      {t("settings.icloudStagedHint", {
+                        workspace: stagedBackup.workspaceFiles,
+                        state: stagedBackup.stateFiles,
+                        time: formatSyncTime(stagedBackup.downloadedAt) ?? "",
+                      })}
+                    </Text>
+                  </View>
+                  <View style={styles.rowTrailing}>
+                    <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
+                  </View>
+                </PressableRow>
+              </>
             ) : null}
           </View>
         </>
