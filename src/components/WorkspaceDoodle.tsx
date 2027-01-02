@@ -14,12 +14,537 @@ export const WORKSPACE_DOODLE_IDS = [
 
 export type WorkspaceDoodleId = (typeof WORKSPACE_DOODLE_IDS)[number];
 
+/** Colored pixel-art variants of the same seven icons. */
+export const PIXEL_DOODLE_IDS = [
+  "pixel-leaf",
+  "pixel-sakura",
+  "pixel-apple",
+  "pixel-ghost",
+  "pixel-robot",
+  "pixel-rocket",
+  "pixel-planet",
+  "pixel-star",
+  "pixel-tree",
+  "pixel-river",
+  "pixel-money",
+  "pixel-notebook",
+  "pixel-city",
+  "pixel-house",
+] as const;
+
+export type PixelDoodleId = (typeof PIXEL_DOODLE_IDS)[number];
+
+export type AvatarDoodleId = WorkspaceDoodleId | PixelDoodleId;
+
+export function isPixelDoodle(name: AvatarDoodleId): name is PixelDoodleId {
+  return name.startsWith("pixel-");
+}
+
+export const PIXEL_DOODLE_SIZE = 16;
+
+/**
+ * 16x16 colored pixel sprites, drawn on the same 24x24 viewBox (1.5 units per
+ * cell). Each letter is a palette entry; "." stays transparent.
+ */
+export const PIXEL_DOODLE_ROWS: Record<PixelDoodleId, readonly string[]> = {
+  "pixel-leaf": [
+    "................",
+    "................",
+    "..........OO....",
+    "........OOHWO...",
+    ".......OHHWVVO..",
+    "......OHHWVVSO..",
+    ".....OHHWVVSSO..",
+    "....OHHWVVSSO...",
+    "....OHWVVSSSO...",
+    "....OWVVSSSO....",
+    "....OVVSSSO.....",
+    "....OWSSOO......",
+    ".....OOO........",
+    "....OO..........",
+    "..OOO...........",
+    "..O.............",
+  ],
+  "pixel-sakura": [
+    "................",
+    "................",
+    "......O..O......",
+    ".....OHOOHO.....",
+    "...OOOHHHHOOO...",
+    "...OHHOHHOWWO...",
+    "...OHHOWWOWWO...",
+    "..OHHWWCCWWWSO..",
+    "..OWWOOCCOOSSO..",
+    "...OOWWWSSSOO...",
+    "...OWWSSSSSSO...",
+    "...OOSSSSSSOO...",
+    ".....OSOOSO.....",
+    ".....OO..OO.....",
+    "................",
+    "................",
+  ],
+  "pixel-apple": [
+    "................",
+    "................",
+    "................",
+    "........TTL.....",
+    "........TTGL....",
+    ".....OOTTTGL....",
+    "...OOHWTTTSGO...",
+    "..OHHHWWWWSSSO..",
+    "..OHHHWWWWSSSO..",
+    "..OWWWWWWWSSSO..",
+    "..OSSSSSSSSSSO..",
+    "..OSSSSSSSSSSO..",
+    "...OSSSSSSSSO...",
+    "....OOOOOOOO....",
+    "................",
+    "................",
+  ],
+  "pixel-ghost": [
+    "................",
+    ".....OOOOOO.....",
+    "...OOWWWWWWOO...",
+    "..OWWWWWWWWWWO..",
+    ".OWWWWWWWWWWWWO.",
+    ".OWWWWWWWWWWWWO.",
+    "OWWWWWWWWWWWWWWO",
+    "OWWWWWWWWWWWWWWO",
+    "OWWWEEWWWWEEWWWO",
+    "OWWWEEWWWWEEWWWO",
+    "OWBBWWWWWWWWBBWO",
+    "OWWWWWWEEWWWWSSO",
+    "OWWWWWWEEWWWWSSO",
+    "OSSSSSSSSSSSSSSO",
+    "OSOOSSSOOSSSOOSO",
+    "OO..OOO..OOO..OO",
+  ],
+  "pixel-robot": [
+    "................",
+    ".......OO.......",
+    "......OYYO......",
+    ".......OO.......",
+    ".......OO.......",
+    "...OOOOOOOOOO...",
+    "..OWWWWWWWWWWO..",
+    ".OWWHHWWWWWWWWO.",
+    ".OWWWWWWWWWWWWO.",
+    ".OWEEWWWWWWEEWO.",
+    ".OWEEWWWWWWEEWO.",
+    ".OWWWWWWWWWWWWO.",
+    ".OWWWWWWWWWSSWO.",
+    "..OWWWWWWWWSSO..",
+    "...OOOOOOOOOO...",
+    "................",
+  ],
+  "pixel-rocket": [
+    "................",
+    ".......OO.......",
+    "......ORRO......",
+    ".....ORRRRO.....",
+    ".....OWWWWO.....",
+    "....OOWBBWOO....",
+    "....OWBHBBWO....",
+    "....OWBBBBWO....",
+    "....OOWBBWOO....",
+    "....OOWWWWOO....",
+    "...OOWWWWWWOO...",
+    "..ORROWSSWORRO..",
+    "...OOWWWWWWOO...",
+    "....OOFYYFOO....",
+    ".....OFYYFO.....",
+    "......OYYO......",
+  ],
+  "pixel-planet": [
+    "................",
+    "..............R.",
+    ".............RYR",
+    "..............R.",
+    "......OOOO......",
+    ".....OHHHHO.....",
+    "....OHHHHHGO....",
+    "...OHHHHWWGGO...",
+    "...OHHWWWWWSO...",
+    "...OWWWGGSSSO...",
+    "....OGGSSSSO....",
+    "....OSSSSSSO....",
+    "..Y..OOSSOO.....",
+    ".YYY...OO.......",
+    "..Y.............",
+    "................",
+  ],
+  "pixel-star": [
+    "................",
+    "................",
+    ".......OO.......",
+    "......OHO.......",
+    "......OHHO......",
+    "...OOOHHHWOOO...",
+    "..OHHHHWWWWWWO..",
+    "...OHWWWWWWWO...",
+    "...OWWWWWWSO....",
+    "....OWWWSSSO....",
+    "....OWSSSSSO....",
+    "....OSSOOSSO....",
+    "....OOO..OOO....",
+    "................",
+    "................",
+    "................",
+  ],
+  "pixel-tree": [
+    "................",
+    ".......OO.......",
+    "......OHHO......",
+    ".....OHWWSO.....",
+    "....OHWWWWSO....",
+    "...OHHWWWWSSO...",
+    "..OHHWWWWWSSSO..",
+    ".OOHHWWWWWWSSSO.",
+    "....OOHWWWSO....",
+    "...OHHWWWWSSO...",
+    "..OHHWWWWWSSSO..",
+    ".OOHHWWWWWWSSSO.",
+    ".OOOOTTTTTTOOOO.",
+    ".....OTTTTO.....",
+    "......OOOO......",
+    "................",
+  ],
+  "pixel-river": [
+    "................",
+    "................",
+    "......OOOO......",
+    "....OOWWWWO.....",
+    "...OWWWSOOOO....",
+    "..OWWWSO...O....",
+    "..OWWSO.........",
+    ".OWWWSO.........",
+    ".OWWWSO.........",
+    ".OWWWSSO........",
+    ".OWWWWSSO....OO.",
+    ".OWWWWWWSOOOOWO.",
+    ".OWWWWWWWWWWWWO.",
+    ".OWWWWWWWWWWWWO.",
+    ".OOOOOOOOOOOOOO.",
+    "................",
+  ],
+  "pixel-money": [
+    "................",
+    "................",
+    "................",
+    "..OOOOOOOOOOOO..",
+    ".OHSSSSSSSSSSHO.",
+    ".OSWWHMMMHHWWSO.",
+    ".OSWWHMHHHHWWSO.",
+    ".OSWWHMMMHHWWSO.",
+    ".OSWWHHHMHHWWSO.",
+    ".OSWWHMMMHHWWSO.",
+    ".OSWWHHHHHHWWSO.",
+    ".OHSSSSSSSSSSHO.",
+    "..OOOOOOOOOOOO..",
+    "................",
+    "................",
+    "................",
+  ],
+  "pixel-notebook": [
+    "................",
+    "................",
+    "...OOOOOOOOOO...",
+    "...ORBBBBBBBO...",
+    "...ORBWWWWWBO...",
+    "...ORBWHHHWBO...",
+    "...ORBWWWWWBO...",
+    "...ORBWHHHWBO...",
+    "...ORBWWWWWBO...",
+    "...ORBWHHHWBO...",
+    "...ORBWWWWWBO...",
+    "...ORBBBBBBBO...",
+    "...ORBBBBBBBO...",
+    "...OOOOOOOOOO...",
+    "................",
+    "................",
+  ],
+  "pixel-city": [
+    ".......R........",
+    ".......OO.......",
+    ".....OHOOSO.....",
+    ".....OWWWSO.....",
+    ".....OYWWYOOOOO.",
+    ".....OYWWYOORPO.",
+    ".OOOOOWWWSOOYYO.",
+    ".OGTOOYWWDOODDO.",
+    ".OYYOOYWWDOORPO.",
+    ".OGTOOWWWSOOYDO.",
+    ".OGTOOYWWYOOYDO.",
+    ".OYYOOYWWYOORPO.",
+    ".OOOOOOOOOOOOOO.",
+    "OOOOOOOOOOOOOOOO",
+    "................",
+    "................",
+  ],
+  "pixel-house": [
+    "................",
+    ".......OO.......",
+    "......ORRO......",
+    ".....OLRRPO.....",
+    "....OLLRRPPO....",
+    "...OLLLRRPPPO...",
+    "..OLLLLRRPPPPO..",
+    ".OOOOOOOOOOOOOO.",
+    "...OHHHHHHHHO...",
+    "...OWHBWWHBWO...",
+    "...OWBBDDBBWO...",
+    "...OWWWDYWWWO...",
+    "...OWWWDDWWWO...",
+    "...OOOOOOOOOO...",
+    "................",
+    "................",
+  ],
+};
+
+/**
+ * Notebook opening frames share the closed book's height (rows 2-13) and grow
+ * outward symmetrically: closed 10 wide -> half-open 12 wide -> open 14 wide.
+ */
+export const NOTEBOOK_PIXEL_MID_ROWS: readonly string[] = [
+  "................",
+  "................",
+  "..OOOOOOOOOOOO..",
+  "..OPPPPPPPPPPO..",
+  "..OBBBBSSWWWWO..",
+  "..OBBBBSSWWWWO..",
+  "..OBBBBSSHHHHO..",
+  "..OBBBBSSWWWWO..",
+  "..OBBBBSSHHHHO..",
+  "..OBBBBSSWWWWO..",
+  "..OBBBBSSHHHHO..",
+  "..OBBBBSSWWWWO..",
+  "..OPPPPPPPPPPO..",
+  "..OOOOOOOOOOOO..",
+  "................",
+  "................",
+];
+
+/** Cover still shrinking on the left edge, left page partially revealed. */
+export const NOTEBOOK_PIXEL_FLIP_ROWS: readonly string[] = [
+  "................",
+  "................",
+  ".OOOOOOOOOOOOOO.",
+  ".OPPPPPPPPPPPPO.",
+  ".OBBWWWSSWWWWWO.",
+  ".OBBWWWSSWWWWWO.",
+  ".OBBHHWSSWHHHWO.",
+  ".OBBWWWSSWWWWWO.",
+  ".OBBHHWSSWHHHWO.",
+  ".OBBWWWSSWWWWWO.",
+  ".OBBHHWSSWHHHWO.",
+  ".OBBWWWSSWWWWWO.",
+  ".OPPPPPPPPPPPPO.",
+  ".OOOOOOOOOOOOOO.",
+  "................",
+  "................",
+];
+
+export const NOTEBOOK_PIXEL_OPEN_ROWS: readonly string[] = [
+  "................",
+  "................",
+  ".OOOOOOOOOOOOOO.",
+  ".OPPPPPPPPPPPPO.",
+  ".OWWWWWSSWWWWWO.",
+  ".OWWWWWSSWWWWWO.",
+  ".OWHHHWSSWHHHWO.",
+  ".OWWWWWSSWWWWWO.",
+  ".OWHHHWSSWHHHWO.",
+  ".OWWWWWSSWWWWWO.",
+  ".OWHHHWSSWHHHWO.",
+  ".OWWWWWSSWWWWWO.",
+  ".OPPPPPPPPPPPPO.",
+  ".OOOOOOOOOOOOOO.",
+  "................",
+  "................",
+];
+
+export const PIXEL_DOODLE_PALETTES: Record<PixelDoodleId, Record<string, string>> = {
+  // O outline, W base, S shade, V vein, H highlight
+  "pixel-leaf": { O: "#1f5a35", W: "#57b85a", S: "#3a8f49", V: "#1f5a35", H: "#8fe07a" },
+  // O outline, W base, S shade, H highlight, C center
+  "pixel-sakura": { O: "#8a3b5c", W: "#ffb7d5", S: "#f28bb8", H: "#ffe1ef", C: "#ffd75e" },
+  // O outline, W base, S shade, H highlight, T stem, G leaf, L leaf outline
+  "pixel-apple": {
+    O: "#6e1f2e",
+    W: "#ec4b4b",
+    S: "#b8323f",
+    H: "#ff9d9d",
+    T: "#7a4b2c",
+    G: "#57b85a",
+    L: "#1f5a35",
+  },
+  // O outline, W base, S shade, E eyes/mouth, B blush
+  "pixel-ghost": { O: "#3d355f", W: "#f6f3ff", S: "#c9c0ee", E: "#2e2848", B: "#f7a8c4" },
+  // O outline, W body, S shade, H highlight, E eyes, Y antenna
+  "pixel-robot": {
+    O: "#2d3a55",
+    W: "#c7d5e8",
+    S: "#8aa3c4",
+    H: "#eef6ff",
+    E: "#2d3a55",
+    Y: "#ffd166",
+  },
+  // O outline, W body, S shade, H highlight, R nose/fins, B window, F flame, Y flame core
+  "pixel-rocket": {
+    O: "#2f3348",
+    W: "#f1f4fb",
+    S: "#c5cde3",
+    H: "#ffffff",
+    R: "#ef5d5d",
+    B: "#52c7f2",
+    F: "#ff8a3d",
+    Y: "#ffd166",
+  },
+  // O outline, W ocean, S shade, H highlight, G land, R/Y stars
+  "pixel-planet": {
+    O: "#1e3a5f",
+    W: "#4aa8e8",
+    S: "#2f7fbf",
+    H: "#a8dcff",
+    G: "#57b85a",
+    R: "#ffd166",
+    Y: "#ffe9a8",
+  },
+  // O outline, W base, S shade, H highlight
+  "pixel-star": { O: "#7a4a12", W: "#ffd75e", S: "#f2a93b", H: "#fff2b0" },
+  // O outline, W leaf, S shade, H highlight, T trunk, K trunk dark
+  "pixel-tree": {
+    O: "#1f5a35",
+    W: "#57b85a",
+    S: "#3a8f49",
+    H: "#8fe07a",
+    T: "#7a4b2c",
+    K: "#5a3520",
+  },
+  // O wave outline, W outer water, S inner curl
+  "pixel-river": {
+    O: "#1f4e79",
+    W: "#55acee",
+    S: "#226699",
+    H: "#a8dcff",
+    F: "#f2fbff",
+  },
+  // O outline, W bill light green, S inner green, H pale center, M symbol
+  "pixel-money": {
+    O: "#1f4a2c",
+    W: "#8ce09a",
+    S: "#3a8f49",
+    H: "#e1fad9",
+    M: "#1f4a2c",
+  },
+  // O outline, B cover, P cover rim, R spine, S page fold, W page, H lines
+  "pixel-notebook": {
+    O: "#2b2a55",
+    B: "#7c6cf0",
+    P: "#5a4bc4",
+    R: "#ff8a8a",
+    S: "#4b3fa8",
+    W: "#f3f0ff",
+    H: "#b8adff",
+  },
+  // O outline, W/S/H blue tower, G/T teal tower, R/P coral tower, Y/D windows
+  "pixel-city": {
+    O: "#2b2a55",
+    W: "#8fa8e8",
+    S: "#6179c4",
+    H: "#cfe0ff",
+    G: "#57c7b8",
+    T: "#3a9c95",
+    R: "#ff8a6a",
+    P: "#d96b52",
+    Y: "#ffd166",
+    D: "#3b4f8f",
+  },
+  // O outline, R/P/L roof, W/H wall, D door, B windows, Y knob
+  "pixel-house": {
+    O: "#3a2b45",
+    R: "#ff7a6b",
+    P: "#c94a5a",
+    L: "#ffb199",
+    W: "#ffe9b8",
+    H: "#fff6dc",
+    D: "#8a5a3c",
+    B: "#6cc8ff",
+    Y: "#ffd166",
+  },
+};
+
+/** Same ghost with closed eyes for the animated blink. */
+export const GHOST_PIXEL_BLINK_ROWS: readonly string[] = [
+  "................",
+  ".....OOOOOO.....",
+  "...OOWWWWWWOO...",
+  "..OWWWWWWWWWWO..",
+  ".OWWWWWWWWWWWWO.",
+  ".OWWWWWWWWWWWWO.",
+  "OWWWWWWWWWWWWWWO",
+  "OWWWWWWWWWWWWWWO",
+  "OWWWWWWWWWWWWWWO",
+  "OWWWEEWWWWEEWWWO",
+  "OWBBWWWWWWWWBBWO",
+  "OWWWWWWEEWWWWSSO",
+  "OWWWWWWEEWWWWSSO",
+  "OSSSSSSSSSSSSSSO",
+  "OSOOSSSOOSSSOOSO",
+  "OO..OOO..OOO..OO",
+];
+
+/** Same-letter pixel runs are drawn as merged rects to keep SVG node count low. */
+function pixelsToRects(rows: readonly string[]) {
+  const cell = 24 / PIXEL_DOODLE_SIZE;
+  const rects: { x: number; y: number; w: number; h: number; ch: string }[] = [];
+  rows.forEach((row, r) => {
+    let start = -1;
+    for (let c = 0; c <= row.length; c += 1) {
+      const ch = row[c];
+      const filled = ch !== undefined && ch !== ".";
+      if (filled && start < 0) start = c;
+      if ((!filled || row[c] !== row[start]) && start >= 0) {
+        rects.push({ x: start * cell, y: r * cell, w: (c - start) * cell, h: cell, ch: row[start] });
+        start = filled ? c : -1;
+      }
+    }
+  });
+  return rects;
+}
+
+/** Pixel-art sprite rendered inside the shared 24x24 doodle viewBox. */
+export function PixelDoodleLayer({
+  rows,
+  palette,
+  color,
+}: {
+  rows: readonly string[];
+  palette?: Record<string, string>;
+  color?: import("react-native").ColorValue;
+}) {
+  return (
+    <>
+      {pixelsToRects(rows).map((rect, index) => (
+        <Rect
+          key={`${rect.x}-${rect.y}-${index}`}
+          x={rect.x}
+          y={rect.y}
+          width={rect.w}
+          height={rect.h}
+          fill={palette?.[rect.ch] ?? color ?? "#000"}
+        />
+      ))}
+    </>
+  );
+}
+
 export function WorkspaceDoodle({
   name,
   size = 18,
   color,
 }: {
-  name: WorkspaceDoodleId;
+  name: AvatarDoodleId;
   size?: number;
   color?: import("react-native").ColorValue;
 }) {
@@ -33,6 +558,18 @@ export function WorkspaceDoodle({
     fill: "none",
   };
   const dot = { fill: tint };
+
+  if (isPixelDoodle(name)) {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        <PixelDoodleLayer
+          rows={PIXEL_DOODLE_ROWS[name]}
+          palette={PIXEL_DOODLE_PALETTES[name]}
+          color={tint}
+        />
+      </Svg>
+    );
+  }
 
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

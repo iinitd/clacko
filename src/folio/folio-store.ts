@@ -96,18 +96,24 @@ export const useFolioStore = create<FolioStore>()((set, get) => ({
   ...EMPTY,
 
   refresh: async (client, cwd) => {
+    const existing = get();
+    if (existing.cwd !== null && existing.cwd !== cwd) {
+      activeGeneration += 1;
+      set({ ...EMPTY });
+    }
+    if (get().cwd !== cwd) set({ cwd });
     try {
       const ctx = clientFolioContext(client, cwd);
       const folios = await listFolios(ctx);
+      if (get().cwd !== cwd) return;
       set({
-        cwd,
         folios,
         loaded: true,
         error: get().activeId ? get().error : null,
       });
     } catch (error) {
+      if (get().cwd !== cwd) return;
       set({
-        cwd,
         loaded: true,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -115,6 +121,10 @@ export const useFolioStore = create<FolioStore>()((set, get) => ({
   },
 
   open: async (cwd, folioId) => {
+    if (get().cwd !== null && get().cwd !== cwd) {
+      activeGeneration += 1;
+      set({ ...EMPTY, cwd });
+    }
     const generation = ++activeGeneration;
     set({
       cwd,
@@ -126,7 +136,11 @@ export const useFolioStore = create<FolioStore>()((set, get) => ({
       error: null,
     });
     const loaded = await loadSnapshot(cwd, folioId);
-    if (generation !== activeGeneration || get().activeId !== folioId) {
+    if (
+      generation !== activeGeneration ||
+      get().activeId !== folioId ||
+      get().cwd !== cwd
+    ) {
       return get().snapshot;
     }
     set({
@@ -146,7 +160,11 @@ export const useFolioStore = create<FolioStore>()((set, get) => ({
     if (!activeId || !cwd || loading) return;
     const generation = ++activeGeneration;
     const loaded = await loadSnapshot(cwd, activeId);
-    if (generation !== activeGeneration || get().activeId !== activeId) return;
+    if (
+      generation !== activeGeneration ||
+      get().activeId !== activeId ||
+      get().cwd !== cwd
+    ) return;
     const current = get().snapshot;
     if (
       current?.fingerprint === loaded.snapshot?.fingerprint &&

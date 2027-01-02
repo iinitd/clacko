@@ -1,18 +1,22 @@
 import { View, type ColorValue } from "react-native";
 import {
+  PIXEL_DOODLE_IDS,
   WORKSPACE_DOODLE_IDS,
   WorkspaceDoodle,
-  type WorkspaceDoodleId,
+  type AvatarDoodleId,
 } from "./WorkspaceDoodle";
 import { AnimatedBotDoodle } from "./BotAvatarAnimated";
 import { useTheme } from "../styles/use-appearance";
 
-/** Bot avatars share the built-in hand-drawn workspace icon set. */
-export const BOT_AVATAR_IDS = WORKSPACE_DOODLE_IDS;
-export type BotAvatarId = WorkspaceDoodleId;
-export const DEFAULT_BOT_AVATAR: BotAvatarId = "robot";
+/**
+ * Bot avatars currently offered in the picker: only the colored pixel set for
+ * now. The original hand-drawn ids stay valid for stored bots and rendering.
+ */
+export const BOT_AVATAR_IDS = PIXEL_DOODLE_IDS;
+export type BotAvatarId = AvatarDoodleId;
+export const DEFAULT_BOT_AVATAR: BotAvatarId = "pixel-robot";
 
-const BOT_AVATAR_SET = new Set<string>(BOT_AVATAR_IDS);
+const BOT_AVATAR_SET = new Set<string>([...WORKSPACE_DOODLE_IDS, ...PIXEL_DOODLE_IDS]);
 
 export function parseBotAvatar(value?: string | null): BotAvatarId | null {
   if (!value) return null;

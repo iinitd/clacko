@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, View, Text, StyleSheet } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { THEME } from "../styles/theme";
@@ -235,7 +235,7 @@ function ToolCodeBlock({ label, code }: { label: string; code: string }) {
   );
 }
 
-function ToolStepBody({ item }: { item: ToolCallItem }) {
+const ToolStepBody = memo(function ToolStepBody({ item }: { item: ToolCallItem }) {
   const styles = useThemedStyles(makeStyles);
   const parts = toolParts(item);
   if (parts.length === 0) {
@@ -271,7 +271,7 @@ function ToolStepBody({ item }: { item: ToolCallItem }) {
       )}
     </View>
   );
-}
+});
 
 // Shared column width for the step label and its body indentation.
 const STEP_LABEL_WIDTH = 84;
@@ -290,7 +290,7 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
   item: ActivityItem;
   first: boolean;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (id: string, nextOpen: boolean) => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -322,7 +322,7 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
         pressed ? styles.stepRowPressed : null,
       ]}
       onPressIn={() => hapticTap("light")}
-      onPress={onToggle}
+      onPress={() => onToggle(item.id, !open)}
       accessibilityRole="button"
       accessibilityLabel={`${isThought ? "Thinking" : toolName}. ${
         open ? t("chat.collapseStep") : t("chat.expandStep")
@@ -352,6 +352,51 @@ const ActivityStepHeader = memo(function ActivityStepHeader({
 });
 
 /**
+ * Throttles the text rendered for the step that is still streaming. Chunks
+ * arrive far faster than the screen can lay out a long paragraph, and every
+ * update relayouts the whole expanded body inside the sheet's scroll view.
+ * The reading surface only needs a handful of updates per second; the final
+ * text is rendered at full fidelity once the step settles.
+ */
+function useThrottledText(text: string, active: boolean, intervalMs = 120): string {
+  const [shown, setShown] = useState(text);
+  const latest = useRef(text);
+  const shownRef = useRef(text);
+  latest.current = text;
+  useEffect(() => {
+    if (!active) return;
+    shownRef.current = latest.current;
+    setShown(latest.current);
+    const timer = setInterval(() => {
+      if (latest.current === shownRef.current) return;
+      shownRef.current = latest.current;
+      setShown(latest.current);
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [active, intervalMs]);
+  return active ? shown : text;
+}
+
+const ThoughtBody = memo(function ThoughtBody({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming: boolean;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  // A non-editable multiline TextInput (SelectableText) lays the text out
+  // twice: once natively and once in the hidden measuring Text. While the
+  // text is still growing that doubles the cost of every chunk, so stream it
+  // as plain Text and switch to SelectableText once it is final.
+  const shown = useThrottledText(text, streaming);
+  if (!streaming) {
+    return <SelectableText text={text} style={styles.stepBody} />;
+  }
+  return <Text style={styles.stepBody}>{shown || "…"}</Text>;
+});
+
+/**
  * The activity run as a sheet: every step labelled and separated, the step the
  * turn is on expanded by default. Shared by the inline activity row and the
  * quiet-mode dots so a hidden process can still be opened on demand.
@@ -365,7 +410,6 @@ export function ActivitySheet({
   items: ActivityItem[];
   onClose: () => void;
 }) {
-  const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   // The sheet opens the step the turn is actually on by default.
   const latest = items[items.length - 1];
@@ -373,6 +417,16 @@ export function ActivitySheet({
   // Steps the reader has opened or closed by hand; everything else follows the
   // automatic rule above.
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
+  const toggleItem = useCallback((id: string, nextOpen: boolean) => {
+    setManualOpen((prev) => ({ ...prev, [id]: nextOpen }));
+  }, []);
+  // Every step contributes a header and a body, so the indices depend only on
+  // the count. A fresh array on every streamed chunk makes the native scroll
+  // view re-apply its sticky headers for no change.
+  const stickyHeaderIndices = useMemo(
+    () => items.map((_, index) => index * 2),
+    [items.length],
+  );
   return (
     <HalfSheet
       visible={visible}
@@ -381,7 +435,7 @@ export function ActivitySheet({
       scrollToEndOnOpen
       // Header and body are separate children, two per step, so the headers
       // sit at the even indices and stay pinned while their body scrolls.
-      stickyHeaderIndices={items.map((_, index) => index * 2)}
+      stickyHeaderIndices={stickyHeaderIndices}
     >
       {items.flatMap((item, index) => {
         const expanded = manualOpen[item.id] ?? item.id === autoOpenId;
@@ -391,16 +445,14 @@ export function ActivitySheet({
             item={item}
             first={index === 0}
             open={expanded}
-            onToggle={() => {
-              setManualOpen((prev) => ({ ...prev, [item.id]: !expanded }));
-            }}
+            onToggle={toggleItem}
           />,
           expanded ? (
             item.kind === "thought" ? (
-              <SelectableText
+              <ThoughtBody
                 key={`${item.id}-body`}
                 text={item.text.trim() || "…"}
-                style={styles.stepBody}
+                streaming={item.status === "loading"}
               />
             ) : (
               <ToolStepBody key={`${item.id}-body`} item={item} />

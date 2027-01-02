@@ -14,6 +14,7 @@ import {
   Pressable,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -659,6 +660,7 @@ function AgentTranscript({
 const PendingPermissionCard = memo(function PendingPermissionCard() {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
+  const { height: windowHeight } = useWindowDimensions();
   const request = useSessionStore((state) => state.pendingPermission);
   const respond = useSessionStore((state) => state.respondToPermission);
   const [answer, setAnswer] = useState("");
@@ -742,6 +744,12 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
       <Text style={styles.permissionTitle} numberOfLines={3}>
         {title}
       </Text>
+      <ScrollView
+        style={{ maxHeight: Math.max(160, Math.min(windowHeight * 0.45, 420)) }}
+        contentContainerStyle={styles.permissionBody}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator
+      >
       {request.description ? (
         <Text style={styles.permissionText}>{request.description}</Text>
       ) : null}
@@ -866,6 +874,7 @@ const PendingPermissionCard = memo(function PendingPermissionCard() {
           ) : null}
         </View>
       ) : null}
+      </ScrollView>
       {structured ? (
         <View style={styles.permissionActions}>
           <TouchableOpacity
@@ -2236,6 +2245,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: theme.colors.textSecondary,
+  },
+  permissionBody: {
+    gap: 6,
   },
   permissionQuestions: {
     gap: 14,

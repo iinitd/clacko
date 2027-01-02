@@ -34,7 +34,8 @@ type Transport =
   | "opencode-direct"
   | "opencode-pair"
   | "codex-direct"
-  | "clacko-direct";
+  | "clacko-direct"
+  | "dsh-direct";
 
 // Tavily web search is wired end to end but stays out of the form until the
 // feature is ready to show.
@@ -47,6 +48,7 @@ const TRANSPORT_TITLE_KEYS = {
   "opencode-pair": "connection.pair",
   "codex-direct": "connection.direct",
   "clacko-direct": "connection.direct",
+  "dsh-direct": "connection.direct",
 } as const;
 
 /**
@@ -80,6 +82,8 @@ export function ConnectionForm({
     codexToken,
     clackoUrl,
     clackoToken,
+    dshUrl,
+    dshToken,
     localSearchApiKey,
     localProviders,
     alias,
@@ -96,6 +100,8 @@ export function ConnectionForm({
     setCodexToken,
     setClackoUrl,
     setClackoToken,
+    setDshUrl,
+    setDshToken,
     setLocalSearchApiKey,
     setLocalProviders,
     updateConnectionFromForm,
@@ -116,6 +122,8 @@ export function ConnectionForm({
       codexToken: state.codexToken,
       clackoUrl: state.clackoUrl,
       clackoToken: state.clackoToken,
+      dshUrl: state.dshUrl,
+      dshToken: state.dshToken,
       localSearchApiKey: state.localSearchApiKey,
       localProviders: state.localProviders,
       alias: state.alias,
@@ -132,6 +140,8 @@ export function ConnectionForm({
       setCodexToken: state.setCodexToken,
       setClackoUrl: state.setClackoUrl,
       setClackoToken: state.setClackoToken,
+      setDshUrl: state.setDshUrl,
+      setDshToken: state.setDshToken,
       setLocalSearchApiKey: state.setLocalSearchApiKey,
       setLocalProviders: state.setLocalProviders,
       updateConnectionFromForm: state.updateConnectionFromForm,
@@ -141,7 +151,7 @@ export function ConnectionForm({
     })),
   );
 
-  const [backend, setBackend] = useState<"opencode" | "paseo" | "codex" | "local" | "clacko">("opencode");
+  const [backend, setBackend] = useState<"opencode" | "paseo" | "codex" | "local" | "clacko" | "dsh">("opencode");
   const [transport, setTransport] = useState<Transport>("opencode-direct");
   const [revealedKeys, setRevealedKeys] = useState<number[]>([]);
   const [connecting, setConnecting] = useState(false);
@@ -199,6 +209,10 @@ export function ConnectionForm({
       if (mode !== "clacko") setMode("clacko");
       return;
     }
+    if (transport.startsWith("dsh")) {
+      if (mode !== "dsh") setMode("dsh");
+      return;
+    }
     if (transport.startsWith("codex")) {
       if (mode !== "codex") setMode("codex");
       return;
@@ -249,6 +263,14 @@ export function ConnectionForm({
       setTransport("clacko-direct");
       return;
     }
+    if (editing.mode === "dsh") {
+      setBackend("dsh");
+      setMode("dsh");
+      setDshUrl(editing.endpoint);
+      setDshToken(editing.token ?? "");
+      setTransport("dsh-direct");
+      return;
+    }
     setBackend("paseo");
     if (editing.mode === "relay") {
       setMode("relay");
@@ -269,7 +291,7 @@ export function ConnectionForm({
     // The name is the handle people recognise the server by in Workspace, so
     // an unnamed connection is refused here rather than saved with a name the
     // user never chose.
-    if (!alias.trim()) {
+    if (backend !== "local" && !alias.trim()) {
       setNameError(t("connection.nameRequired"));
       nameInput.current?.focus();
       return;
@@ -382,6 +404,21 @@ export function ConnectionForm({
         />
       );
     }
+    if (transport === "dsh-direct") {
+      return (
+        <UrlFields
+          value={dshUrl}
+          onChange={setDshUrl}
+          schemes={{ plain: "ws", secure: "wss" }}
+          defaultPort="8770"
+          password={dshToken}
+          onPasswordChange={setDshToken}
+          passwordLabel={t("connection.token")}
+          passwordPlaceholder={t("connection.dshTokenPlaceholder")}
+          insecureHint={t("connection.insecureDsh")}
+        />
+      );
+    }
     return (
       <UrlFields
         value={opencodeUrl}
@@ -405,7 +442,9 @@ export function ConnectionForm({
     provider.enabled !== false && Boolean(provider.apiKey.trim()));
 
   const backendOptions =
-    backend === "clacko"
+    backend === "dsh"
+      ? (["dsh-direct"] as const)
+      : backend === "clacko"
       ? (["clacko-direct"] as const)
       : backend === "codex"
         ? (["codex-direct"] as const)
@@ -413,7 +452,9 @@ export function ConnectionForm({
         ? (["opencode-direct", "opencode-pair"] as const)
         : (["paseo-direct", "paseo-relay"] as const);
   const transportHint =
-    transport === "clacko-direct"
+    transport === "dsh-direct"
+      ? t("connection.dshHint")
+      : transport === "clacko-direct"
       ? t("connection.clackoHint")
       : transport === "codex-direct"
         ? t("connection.codexHint")
@@ -429,43 +470,6 @@ export function ConnectionForm({
     <View style={styles.form}>
       {backend === "local" ? (
         <>
-          <View style={styles.section}>
-            <View style={styles.row}>
-              <Text style={styles.rowLabel}>{t("connection.name")}</Text>
-              <TextInput
-                ref={nameInput}
-                style={[styles.rowInput, nameError ? styles.rowInputInvalid : null]}
-                value={alias}
-                onChangeText={(text) => {
-                  setAlias(text);
-                  if (nameError && text.trim()) setNameError(null);
-                }}
-                placeholder={t("connection.namePlaceholder")}
-                placeholderTextColor={theme.colors.textMuted}
-                autoCapitalize="words"
-                autoCorrect={false}
-              />
-              <Pressable
-                style={({ pressed }) => [styles.diceButton, pressed && styles.diceButtonPressed]}
-                onPress={() => {
-                  hapticTap("light");
-                  setAlias(
-                    randomAlias(
-                      alias,
-                      savedConnections.map((entry) => entry.alias ?? ""),
-                    ),
-                  );
-                  setNameError(null);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={t("connection.namePlaceholder")}
-              >
-                <Icon name="dice" size={18} color={theme.colors.textSecondary} />
-              </Pressable>
-            </View>
-            {nameError ? <Text style={styles.rowError}>{nameError}</Text> : null}
-          </View>
-
           {providerKeys.map((provider, index) => (
             <View key={index} style={styles.keyGroup}>
               <View style={styles.keyGroupHeader}>
@@ -772,9 +776,9 @@ export function ConnectionForm({
               <View style={styles.pillRow}>
                 <Text style={styles.rowLabel}>{t("connection.backend")}</Text>
                 <View style={styles.pillOptions}>
-                  {(["opencode", "paseo", "codex", "clacko"] as const).map((value) => {
+                  {(["opencode", "paseo", "codex", "clacko", "dsh"] as const).map((value) => {
                     const active = backend === value;
-                    const label = value === "opencode" ? "OpenCode" : value === "codex" ? "Codex" : value === "clacko" ? "Clacko CLI" : "Paseo";
+                    const label = value === "opencode" ? "OpenCode" : value === "codex" ? "Codex" : value === "clacko" ? "Clacko CLI" : value === "dsh" ? "DeepSeek" : "Paseo";
                     return (
                       <Pressable
                         key={value}
@@ -787,7 +791,7 @@ export function ConnectionForm({
                           if (active) return;
                           hapticTap("selection");
                           setBackend(value);
-                          setTransport(value === "opencode" ? "opencode-direct" : value === "codex" ? "codex-direct" : value === "clacko" ? "clacko-direct" : "paseo-direct");
+                          setTransport(value === "opencode" ? "opencode-direct" : value === "codex" ? "codex-direct" : value === "clacko" ? "clacko-direct" : value === "dsh" ? "dsh-direct" : "paseo-direct");
                         }}
                         disabled={isBusy}
                         accessibilityRole="button"
@@ -961,8 +965,10 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   pillOptions: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "flex-end",
+    flexWrap: "wrap",
     gap: 6,
-    flexShrink: 0,
+    flexShrink: 1,
   },
   pill: {
     paddingHorizontal: 12,

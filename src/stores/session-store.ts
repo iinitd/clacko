@@ -793,9 +793,13 @@ async function hydrateAgentTimeline(args: {
   // Reapply events newer than the timeline window so a response that was
   // already streaming while history loaded remains lossless.
   let nextUsage = current.usage;
-  // A pending request belongs to the conversation that raised it. The restored
-  // session starts clean and only replay events captured for it may set one.
-  let nextPendingPermission: BackendPermissionRequest | null = null;
+  // Keep a request the user is already looking at: a same-session catch-up
+  // does not include it in the timeline snapshot, so starting from null made
+  // the question card vanish while it was still waiting for an answer.
+  // Session switches clear pendingPermission before hydrating, so only the
+  // current conversation's request survives; captured events may still set or
+  // resolve it below.
+  let nextPendingPermission: BackendPermissionRequest | null = current.pendingPermission;
   for (const { event } of eventsToReplay) {
     if (event.type === "usage") {
       nextUsage = mergeUsage(nextUsage, event.usage);

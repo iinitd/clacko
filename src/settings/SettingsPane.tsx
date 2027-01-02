@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   DevSettings,
@@ -16,6 +16,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { deleteAsync, readDirectoryAsync } from "expo-file-system/legacy";
 import { appCacheRoot, appDataRoot, appWorkspaceRoot } from "../storage/app-paths";
+import { getICloudStatus, type ICloudStatus } from "../../modules/clacko-icloud";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import { Icon } from "../components/Icon";
@@ -189,6 +190,17 @@ export function SettingsPane() {
 
   const filesCustomized = commentPrompt.trim() !== DEFAULT_COMMENT_PROMPT.trim();
   const version = Constants.expoConfig?.version ?? "";
+  const [iCloud, setICloud] = useState<ICloudStatus | null>(null);
+  useEffect(() => {
+    if (!__DEV__) return;
+    let cancelled = false;
+    void getICloudStatus(true).then((status) => {
+      if (!cancelled) setICloud(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <>
@@ -678,6 +690,13 @@ export function SettingsPane() {
       {__DEV__ ? (
         <View style={styles.devSection}>
           <Text style={styles.sectionLabel}>{t("dev.section")}</Text>
+          <Text style={styles.rowHint}>
+            {iCloud === null
+              ? "iCloud: checking…"
+              : iCloud.available
+                ? `iCloud: available · ${iCloud.containerIdentifier ?? ""}`
+                : `iCloud: ${iCloud.reason ?? "unavailable"}`}
+          </Text>
           <PressableRow
             style={styles.devResetButton}
             onPress={() => {

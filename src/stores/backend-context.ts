@@ -1,6 +1,6 @@
 import { usePreferencesStore } from "./preferences-store";
 
-export async function activateBackendContext(key: string, kind: "paseo" | "openclaw" | "opencode" | "codex" | "clacko" | "local"): Promise<void> {
+export async function activateBackendContext(key: string, kind: "paseo" | "openclaw" | "opencode" | "codex" | "clacko" | "dsh" | "local"): Promise<void> {
   if (!usePreferencesStore.persist.hasHydrated()) {
     await new Promise<void>((resolve) => {
       const unsubscribe = usePreferencesStore.persist.onFinishHydration(() => {

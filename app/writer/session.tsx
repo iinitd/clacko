@@ -1,5 +1,6 @@
 import { createPluginContext } from "../../src/content/plugin-context";
 import { hapticTap } from "../../src/components/PressableRow";
+import { CompactSwitch } from "../../src/components/CompactSwitch";
 import { showToast, ToastHost } from "../../src/components/Toast";
 import {
   importFilesToWorkspace,
@@ -8,6 +9,7 @@ import {
 } from "../../src/editor/import-file";
 import { SettingsTabsPane } from "../../src/settings/SettingsTabsPane";
 import { ConnectionForm } from "../../src/settings/ConnectionForm";
+import { ApiKeyForm } from "../../src/settings/ApiKeyForm";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   View,
@@ -40,6 +42,7 @@ import { ActivityStrip } from "../../src/content/ContentActivityBanner";
 import { RestoreFileStrip } from "../../src/content/RestoreFileStrip";
 import type { WriterBackend } from "../../src/backend";
 import { GitFolioView } from "../../src/folio/GitFolioView";
+import { localProviderPreset } from "../../src/backend/local/presets";
 import { SharedComposer } from "../../src/components/SharedComposer";
 import { FileTree, openWorkspaceDocument } from "../../src/editor/FileTree";
 import { DirectoryColumn } from "../../src/editor/DirectoryColumn";
@@ -520,6 +523,11 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   // "Edit connection" first lists what exists; the chosen one opens the form.
   const [pickingConnection, setPickingConnection] = useState(false);
   const [editingConnectionId, setEditingConnectionId] = useState<string | null>(null);
+  // A single model API key on the built-in local connection; null index adds one.
+  const [apiKeyEditor, setApiKeyEditor] = useState<{ index: number | null } | null>(null);
+  // Optimistic switch states so rows respond on tap while connect/reconfigure settles.
+  const [apiKeyToggles, setApiKeyToggles] = useState<Record<number, boolean>>({});
+  const [remoteToggles, setRemoteToggles] = useState<Record<string, boolean>>({});
   const savedConnections = useConnectionStore((state) => state.savedConnections);
   const editingConnection = editingConnectionId
     ? savedConnections.find((entry) => entry.id === editingConnectionId) ?? null
@@ -581,6 +589,9 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
   const canImportFiles = Boolean(importClient?.writeBinaryFile);
   const [filesRefreshToken, setFilesRefreshToken] = useState(0);
   const [addFolioOpen, setAddFolioOpen] = useState(false);
+  useEffect(() => {
+    setFilesFolder("");
+  }, [connectionClient, filesCwd]);
   // Imports from outside the app bump this so the open file sheet re-lists.
   const filesRefreshSignal = useFilesStore((state) => state.refreshSignal);
   const fileActions = useLocalFileActions({
@@ -939,8 +950,12 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
     const builtIn = savedConnections.find(isBuiltInLocalConnection);
     if (!builtIn) return;
     setAddConnectionOpen(false);
-    setPickingConnection(false);
-    setEditingConnectionId(builtIn.id);
+    setEditingConnectionId(null);
+    setPickingConnection(true);
+    const hasKey = (builtIn.localProviders ?? []).some(
+      (provider) => provider.enabled !== false && provider.apiKey.trim(),
+    );
+    setApiKeyEditor(hasKey ? null : { index: null });
     setNavOpen(true);
   }, [settingsRequestToken, savedConnections]);
 
@@ -1176,15 +1191,60 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
       </View>
     </View>
   );
-  const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId);
-  const connectionFormPage = pickingConnection || addConnectionOpen || Boolean(editingConnectionId);
-  const navTitle = editingConnectionId
-    ? t("workspace.editConnection")
-    : addConnectionOpen
-      ? t("workspace.addConnection")
-      : pickingConnection
-        ? t("workspace.manageConnections")
-        : t("common.workspace");
+  const navSubpage = addConnectionOpen || pickingConnection || Boolean(editingConnectionId) || Boolean(apiKeyEditor);
+  const connectionFormPage = pickingConnection || addConnectionOpen || Boolean(editingConnectionId) || Boolean(apiKeyEditor);
+  const localConnection = savedConnections.find(isBuiltInLocalConnection) ?? null;
+  const remoteConnections = savedConnections.filter((entry) => !isBuiltInLocalConnection(entry));
+  const localApiKeys = localConnection?.localProviders ?? [];
+  function toggleApiKey(index: number, enabled: boolean) {
+    const connection =
+      useConnectionStore.getState().savedConnections.find(isBuiltInLocalConnection)
+      ?? localConnection;
+    if (!connection) return;
+    const next = (connection.localProviders ?? []).map((provider, i) =>
+      i === index ? { ...provider, enabled } : provider,
+    );
+    hapticTap("selection");
+    setApiKeyToggles((current) => ({ ...current, [index]: enabled }));
+    const clear = () =>
+      setApiKeyToggles((current) => {
+        if (current[index] !== enabled) return current;
+        const rest = { ...current };
+        delete rest[index];
+        return rest;
+      });
+    useConnectionStore.getState().setLocalProviders(next);
+    void useConnectionStore
+      .getState()
+      .updateConnectionFromForm(connection.id)
+      .catch(() => {})
+      .finally(clear);
+  }
+  function toggleRemoteConnection(id: string, enabled: boolean) {
+    hapticTap("selection");
+    setRemoteToggles((current) => ({ ...current, [id]: enabled }));
+    const clear = () =>
+      setRemoteToggles((current) => {
+        if (current[id] !== enabled) return current;
+        const rest = { ...current };
+        delete rest[id];
+        return rest;
+      });
+    const store = useConnectionStore.getState();
+    const action = enabled ? store.connectSaved(id) : store.disconnect(id);
+    void action.catch(() => {}).finally(clear);
+  }
+  const navTitle = apiKeyEditor
+    ? apiKeyEditor.index === null
+      ? t("workspace.addApiKey")
+      : t("workspace.editApiKey")
+    : editingConnectionId
+      ? t("workspace.editConnection")
+      : addConnectionOpen
+        ? t("workspace.addConnection")
+        : pickingConnection
+          ? t("workspace.manageConnections")
+          : t("common.workspace");
 
 
   return (
@@ -1422,6 +1482,7 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
           setAddConnectionOpen(false);
           setPickingConnection(false);
           setEditingConnectionId(null);
+          setApiKeyEditor(null);
           setNavOpen(false);
           runPendingWorkspaceSwitch();
         }}
@@ -1447,6 +1508,10 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                 <PressableRow
                   style={styles.pageSheetClose}
                   onPress={() => {
+                    if (apiKeyEditor) {
+                      setApiKeyEditor(null);
+                      return;
+                    }
                     if (editingConnectionId) {
                       setEditingConnectionId(null);
                       return;
@@ -1478,7 +1543,21 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
 
             <View style={styles.navBody}>
               {navSubpage ? (
-                editingConnection ? (
+                apiKeyEditor && localConnection ? (
+                  <ScrollView
+                    style={styles.sheetScroll}
+                    contentContainerStyle={styles.connectionFormContent}
+                    keyboardShouldPersistTaps="handled"
+                    automaticallyAdjustKeyboardInsets
+                  >
+                    <ApiKeyForm
+                      key={apiKeyEditor.index ?? "new"}
+                      connection={localConnection}
+                      index={apiKeyEditor.index}
+                      onSaved={() => setApiKeyEditor(null)}
+                    />
+                  </ScrollView>
+                ) : editingConnection ? (
                   <ScrollView
                     style={styles.sheetScroll}
                     contentContainerStyle={styles.connectionFormContent}
@@ -1511,60 +1590,153 @@ function MobileLayout({ screenWidth, topInset }: { screenWidth: number; topInset
                     contentContainerStyle={styles.connectionPickerContent}
                     keyboardShouldPersistTaps="handled"
                   >
-                    <PressableRow
-                      style={[styles.connectionPickerRow, styles.connectionPickerNewRow]}
-                      haptic="light"
-                      scale={false}
-                      onPress={() => setAddConnectionOpen(true)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t("workspace.addConnection")}
-                    >
-                      <View style={styles.connectionPickerBody}>
-                        <Text
-                          style={[styles.connectionPickerName, styles.connectionPickerNewName]}
-                          numberOfLines={1}
-                        >
-                          {t("workspace.addConnection")}
-                        </Text>
+                    {localConnection ? (
+                      <View style={styles.connectionPickerGroup}>
+                        <View style={styles.connectionPickerGroupHeader}>
+                          <Text style={styles.connectionPickerGroupTitle}>
+                            {t("workspace.connectionGroupApiKey")}
+                          </Text>
+                          <PressableRow
+                            style={styles.connectionPickerAddButton}
+                            hitSlop={8}
+                            haptic="light"
+                            scale={false}
+                            onPress={() => setApiKeyEditor({ index: null })}
+                            accessibilityRole="button"
+                            accessibilityLabel={t("workspace.addApiKey")}
+                          >
+                            <Icon name="plus" size={18} color={theme.colors.primary} />
+                          </PressableRow>
+                        </View>
+                        {localApiKeys.length > 0 ? (
+                          <View style={styles.connectionPickerCard}>
+                            {localApiKeys.map((provider, index) => {
+                              const label =
+                                localProviderPreset(provider.preset)?.label
+                                ?? t("connection.apiPresetCustom");
+                              const enabled = apiKeyToggles[index] ?? provider.enabled !== false;
+                              return (
+                                <View key={index}>
+                                  {index > 0 ? (
+                                    <View style={styles.connectionPickerSeparator} />
+                                  ) : null}
+                                  <PressableRow
+                                    style={styles.connectionPickerRow}
+                                    haptic="light"
+                                    scale={false}
+                                    onPress={() => setApiKeyEditor({ index })}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={label}
+                                  >
+                                    <CompactSwitch
+                                      value={enabled}
+                                      onValueChange={(value) => toggleApiKey(index, value)}
+                                      accessibilityLabel={label}
+                                    />
+                                    <View style={styles.connectionPickerBody}>
+                                      <Text
+                                        style={[
+                                          styles.connectionPickerName,
+                                          !enabled && styles.connectionPickerNameOff,
+                                        ]}
+                                        numberOfLines={1}
+                                      >
+                                        {label}
+                                      </Text>
+                                      {provider.baseUrl?.trim() ? (
+                                        <Text style={styles.connectionPickerKind} numberOfLines={1}>
+                                          {provider.baseUrl
+                                            .trim()
+                                            .replace(/^https?:\/\//i, "")
+                                            .replace(/\/.*$/, "")}
+                                        </Text>
+                                      ) : null}
+                                    </View>
+                                    <Icon
+                                      name="chevron-right"
+                                      size={16}
+                                      color={theme.colors.textMuted}
+                                    />
+                                  </PressableRow>
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
                       </View>
-                      <Icon name="plus" size={16} color={theme.colors.primary} />
-                    </PressableRow>
-                    {savedConnections.map((entry) => {
-                      const name = entry.alias?.trim()
-                        || (isBuiltInLocalConnection(entry) ? "Clacko" : entry.label);
-                      const kind = isBuiltInLocalConnection(entry)
-                        ? t("connection.builtIn")
-                        : entry.mode === "opencode"
-                          ? "OpenCode"
-                          : entry.mode === "relay" || entry.mode === "direct"
-                            ? "Paseo"
-                            : entry.label;
-                      return (
+                    ) : null}
+                    <View style={styles.connectionPickerGroup}>
+                      <View style={styles.connectionPickerGroupHeader}>
+                        <Text style={styles.connectionPickerGroupTitle}>
+                          {t("workspace.connectionGroupRemoteAgents")}
+                        </Text>
                         <PressableRow
-                          key={entry.id}
-                          style={styles.connectionPickerRow}
+                          style={styles.connectionPickerAddButton}
+                          hitSlop={8}
                           haptic="light"
                           scale={false}
-                          onPress={() => {
-                            // Keep the list underneath: the form's back arrow
-                            // returns here, not to the workspace page.
-                            setEditingConnectionId(entry.id);
-                          }}
+                          onPress={() => setAddConnectionOpen(true)}
                           accessibilityRole="button"
-                          accessibilityLabel={name}
+                          accessibilityLabel={t("workspace.addConnection")}
                         >
-                          <View style={styles.connectionPickerBody}>
-                            <Text style={styles.connectionPickerName} numberOfLines={1}>
-                              {name}
-                            </Text>
-                            <Text style={styles.connectionPickerKind} numberOfLines={1}>
-                              {kind}
-                            </Text>
-                          </View>
-                          <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
+                          <Icon name="plus" size={18} color={theme.colors.primary} />
                         </PressableRow>
-                      );
-                    })}
+                      </View>
+                      {remoteConnections.length > 0 ? (
+                        <View style={styles.connectionPickerCard}>
+                          {remoteConnections.map((entry, index) => {
+                            const name = entry.alias?.trim() || entry.label;
+                            const kind = entry.label;
+                            const enabled = remoteToggles[entry.id] ?? entry.autoConnect;
+                            return (
+                              <View key={entry.id}>
+                                {index > 0 ? (
+                                  <View style={styles.connectionPickerSeparator} />
+                                ) : null}
+                                <PressableRow
+                                  key={entry.id}
+                                  style={styles.connectionPickerRow}
+                                  haptic="light"
+                                  scale={false}
+                                  onPress={() => {
+                                    // Keep the list underneath: the form's back arrow
+                                    // returns here, not to the workspace page.
+                                    setEditingConnectionId(entry.id);
+                                  }}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={name}
+                                >
+                                  <CompactSwitch
+                                    value={enabled}
+                                    onValueChange={(value) => toggleRemoteConnection(entry.id, value)}
+                                    accessibilityLabel={name}
+                                  />
+                                  <View style={styles.connectionPickerBody}>
+                                    <Text
+                                      style={[
+                                        styles.connectionPickerName,
+                                        !enabled && styles.connectionPickerNameOff,
+                                      ]}
+                                      numberOfLines={1}
+                                    >
+                                      {name}
+                                    </Text>
+                                    <Text style={styles.connectionPickerKind} numberOfLines={1}>
+                                      {kind}
+                                    </Text>
+                                  </View>
+                                  <Icon
+                                    name="chevron-right"
+                                    size={16}
+                                    color={theme.colors.textMuted}
+                                  />
+                                </PressableRow>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </View>
                   </ScrollView>
                 ) : null
               ) : (
@@ -2019,7 +2191,36 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingHorizontal: THEME.spacing.lg,
     paddingTop: THEME.spacing.md,
     paddingBottom: THEME.spacing.xl,
+    gap: 20,
+  },
+  connectionPickerGroup: {
     gap: 8,
+  },
+  connectionPickerGroupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 28,
+    paddingHorizontal: 4,
+  },
+  connectionPickerGroupTitle: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: theme.colors.textSecondary,
+  },
+  connectionPickerAddButton: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+  },
+  connectionPickerCard: {
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.chatAssistantBubble,
+    overflow: "hidden",
   },
   connectionPickerRow: {
     flexDirection: "row",
@@ -2027,20 +2228,14 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     gap: THEME.spacing.md,
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.borderSoft,
-    backgroundColor: theme.colors.chatAssistantBubble,
   },
-  // "New connection" is an action, not a saved server: dashed outline and
-  // accent colour set it apart from the white connection cards.
-  connectionPickerNewRow: {
-    borderStyle: "dashed",
-    borderColor: theme.colors.primary,
-    backgroundColor: "transparent",
+  connectionPickerSeparator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: THEME.spacing.lg,
+    backgroundColor: theme.colors.borderSoft,
   },
-  connectionPickerNewName: {
-    color: theme.colors.primary,
+  connectionPickerNameOff: {
+    color: theme.colors.textMuted,
   },
   connectionPickerBody: {
     flex: 1,

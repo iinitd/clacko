@@ -10,6 +10,7 @@ import {
   connectOpenCodeServer,
   connectCodexServer,
   connectClackoDaemon,
+  connectDshServer,
   getBackendService,
   redeemOpenCodePairLink,
 } from "../backend";
@@ -20,7 +21,7 @@ import { persistStorage } from "./persist-storage";
 import { activateBackendContext, resetBackendViews } from "./backend-context";
 import { setRemoteConnectionSource } from "../backend/local/remote-registry";
 
-export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "codex" | "clacko" | "demo" | "local";
+export type ConnectionMode = "direct" | "relay" | "openclaw" | "opencode" | "codex" | "clacko" | "dsh" | "demo" | "local";
 
 /** The connection state as a list row needs it: live, starting, gone, or broken. */
 export type ConnectionListStatus = "connected" | "connecting" | "offline" | "error";
@@ -125,6 +126,14 @@ function defaultClackoUrl(): string {
   return `${window.location.protocol === "https:" ? "https" : "http"}://${host}:4097`;
 }
 
+function defaultDshUrl(): string {
+  if (Platform.OS !== "web" || typeof window === "undefined") return "ws://localhost:8770";
+  const hostname = window.location.hostname;
+  if (!hostname) return "ws://localhost:8770";
+  const host = hostname.includes(":") ? `[${hostname}]` : hostname;
+  return `${window.location.protocol === "https:" ? "wss" : "ws"}://${host}:8770`;
+}
+
 function endpointContextKey(mode: ConnectionMode, endpoint: string): string {
   if (mode === "demo") return DEMO_CONTEXT_KEY;
   // The built-in Local harness is one workspace. Its model-API base URL is
@@ -133,7 +142,7 @@ function endpointContextKey(mode: ConnectionMode, endpoint: string): string {
   if (mode === "local") return "local:harness";
   if (mode === "relay") return `paseo:relay:${bytesToHex(sha256(utf8ToBytes(endpoint.trim())))}`;
   const url = new URL(endpoint);
-  if (mode === "openclaw" || mode === "codex") {
+  if (mode === "openclaw" || mode === "codex" || mode === "dsh") {
     if (url.protocol === "http:") url.protocol = "ws:";
     if (url.protocol === "https:") url.protocol = "wss:";
   }
@@ -141,7 +150,7 @@ function endpointContextKey(mode: ConnectionMode, endpoint: string): string {
   url.password = "";
   url.hash = "";
   url.search = "";
-  const prefix = mode === "openclaw" ? "openclaw" : mode === "opencode" ? "opencode" : mode === "codex" ? "codex" : mode === "clacko" ? "clacko" : "paseo";
+  const prefix = mode === "openclaw" ? "openclaw" : mode === "opencode" ? "opencode" : mode === "codex" ? "codex" : mode === "clacko" ? "clacko" : mode === "dsh" ? "dsh" : "paseo";
   return `${prefix}:${url.toString()}`;
 }
 
@@ -156,7 +165,7 @@ function connectionLabel(mode: ConnectionMode, endpoint: string): string {
     return host && host !== "harness" ? `Built-in · ${host}` : "Built-in";
   }
   if (mode === "relay") return "Paseo relay";
-  const label = mode === "openclaw" ? "OpenClaw" : mode === "opencode" ? "OpenCode" : mode === "codex" ? "Codex" : mode === "clacko" ? "Clacko CLI" : "Paseo";
+  const label = mode === "openclaw" ? "OpenClaw" : mode === "opencode" ? "OpenCode" : mode === "codex" ? "Codex" : mode === "clacko" ? "Clacko CLI" : mode === "dsh" ? "DeepSeek Harness" : "Paseo";
   return `${label} · ${new URL(endpoint).host}`;
 }
 
@@ -166,13 +175,14 @@ export function isBuiltInLocalConnection(
   return entry.mode === "local" && entry.builtIn === true;
 }
 
-function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "password" | "pairingLink" | "gatewayUrl" | "gatewayToken" | "opencodeUrl" | "opencodeUsername" | "opencodePassword" | "codexUrl" | "codexToken" | "clackoUrl" | "clackoToken" | "localSearchApiKey" | "localProviders" | "alias">, builtIn = false): SavedBackendConnection {
+function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "password" | "pairingLink" | "gatewayUrl" | "gatewayToken" | "opencodeUrl" | "opencodeUsername" | "opencodePassword" | "codexUrl" | "codexToken" | "clackoUrl" | "clackoToken" | "dshUrl" | "dshToken" | "localSearchApiKey" | "localProviders" | "alias">, builtIn = false): SavedBackendConnection {
   const { mode } = state;
   const endpoint = (mode === "local" ? localEndpoint((state.localProviders ?? [])[0]?.baseUrl ?? "")
     : mode === "openclaw" ? state.gatewayUrl
     : mode === "opencode" ? state.opencodeUrl
     : mode === "codex" ? state.codexUrl
     : mode === "clacko" ? state.clackoUrl
+    : mode === "dsh" ? state.dshUrl
     : mode === "relay" ? state.pairingLink
     : state.daemonUrl).trim();
   const alias = state.alias.trim();
@@ -186,6 +196,7 @@ function savedProfile(state: Pick<ConnectionStore, "mode" | "daemonUrl" | "passw
     ...(mode === "openclaw" ? { token: state.gatewayToken } : {}),
     ...(mode === "codex" ? { token: state.codexToken } : {}),
     ...(mode === "clacko" ? { token: state.clackoToken } : {}),
+    ...(mode === "dsh" ? { token: state.dshToken } : {}),
     ...(mode === "opencode" ? {
       password: state.opencodePassword,
       username: state.opencodeUsername,
@@ -228,6 +239,8 @@ interface ConnectionStore {
   codexToken: string;
   clackoUrl: string;
   clackoToken: string;
+  dshUrl: string;
+  dshToken: string;
   localSearchApiKey: string;
   localProviders: LocalProviderKey[];
   alias: string;
@@ -255,6 +268,8 @@ interface ConnectionStore {
   setCodexToken: (token: string) => void;
   setClackoUrl: (url: string) => void;
   setClackoToken: (token: string) => void;
+  setDshUrl: (url: string) => void;
+  setDshToken: (token: string) => void;
   setLocalSearchApiKey: (key: string) => void;
   setLocalProviders: (providers: LocalProviderKey[]) => void;
   setAlias: (alias: string) => void;
@@ -291,6 +306,8 @@ function credentialsEqual(
       return (a.password ?? "") === (b.password ?? "") &&
         (a.username ?? "") === (b.username ?? "");
     case "clacko":
+      return (a.token ?? "") === (b.token ?? "");
+    case "dsh":
       return (a.token ?? "") === (b.token ?? "");
     case "local":
       return JSON.stringify(a.localProviders ?? []) === JSON.stringify(b.localProviders ?? []) &&
@@ -365,6 +382,7 @@ export const useConnectionStore = create<ConnectionStore>()(
                 : connection.client.kind === "opencode" ? "opencode"
                 : connection.client.kind === "codex" ? "codex"
                 : connection.client.kind === "clacko" ? "clacko"
+                : connection.client.kind === "dsh" ? "dsh"
                 : connection.client.kind === "local" ? "local"
                 : "paseo");
             if (!isCurrent()) throw new Error("Backend connection was disconnected during activation");
@@ -493,6 +511,11 @@ export const useConnectionStore = create<ConnectionStore>()(
                 url: profile.endpoint,
                 token: profile.token ?? "",
               });
+            } else if (profile.mode === "dsh") {
+              candidate = await connectDshServer({
+                url: profile.endpoint,
+                token: profile.token ?? "",
+              });
             } else if (profile.mode === "relay") {
               candidate = await connectViaRelay(profile.endpoint);
             } else {
@@ -604,6 +627,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           codexToken: "",
           clackoUrl: defaultClackoUrl(),
           clackoToken: "",
+          dshUrl: defaultDshUrl(),
+          dshToken: "",
           localSearchApiKey: "",
           localProviders: [],
           alias: "",
@@ -627,6 +652,8 @@ export const useConnectionStore = create<ConnectionStore>()(
           setCodexToken: (codexToken) => set((state) => ({ codexToken, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setClackoUrl: (clackoUrl) => set((state) => ({ clackoUrl, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setClackoToken: (clackoToken) => set((state) => ({ clackoToken, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
+          setDshUrl: (dshUrl) => set((state) => ({ dshUrl, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
+          setDshToken: (dshToken) => set((state) => ({ dshToken, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setLocalSearchApiKey: (localSearchApiKey) => set((state) => ({ localSearchApiKey, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setLocalProviders: (localProviders) => set((state) => ({ localProviders, lastConnectedOk: state.savedConnections.some((entry) => entry.autoConnect) })),
           setAlias: (alias) => set({ alias }),
@@ -646,7 +673,7 @@ export const useConnectionStore = create<ConnectionStore>()(
               id,
               autoConnect: true,
             };
-            if (builtIn && !profile.alias?.trim()) profile.alias = "Clacko";
+            if (builtIn) profile.alias = existing?.alias?.trim() || "Clacko";
             // Compare before the row is replaced: afterwards the saved entry is
             // the new profile and a changed key would look unchanged.
             const reconnect = !credentialsEqual(profile, existing);

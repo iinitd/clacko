@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Platform, View, type ColorValue, type ViewStyle } from "react-native";
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from "react-native-svg";
-import type { WorkspaceDoodleId } from "./WorkspaceDoodle";
+import { isPixelDoodle, type AvatarDoodleId, type WorkspaceDoodleId } from "./WorkspaceDoodle";
+import { PixelAnimatedDoodle } from "./PixelBotAvatarAnimated";
 
 const NATIVE = Platform.OS !== "web";
 
@@ -958,11 +959,14 @@ export function AnimatedBotDoodle({
   size,
   color,
 }: {
-  name: WorkspaceDoodleId;
+  name: AvatarDoodleId;
   size: number;
   color: ColorValue;
 }) {
-  switch (name) {
+  if (isPixelDoodle(name)) {
+    return <PixelAnimatedDoodle name={name} size={size} color={color} />;
+  }
+  switch (name as WorkspaceDoodleId) {
     case "leaf":
       return <LeafMotion size={size} color={color} />;
     case "sakura":

@@ -277,9 +277,12 @@ export function WorkspacePane({
   const localEntry = entries.find(
     (entry) => savedConnections.find((saved) => saved.id === entry.connectionId)?.mode === "local",
   );
-  const scrolledSources = sources.filter(
-    ({ source }) => savedConnections.find((saved) => saved.id === source.connectionId)?.mode !== "local",
-  );
+  const scrolledSources = sources.filter(({ source }) => {
+    const saved = savedConnections.find((entry) => entry.id === source.connectionId);
+    // The built-in local connection is rendered above; a remote connection
+    // switched off in Manage connections stays out of the workspace sheet.
+    return Boolean(saved && saved.mode !== "local" && saved.autoConnect);
+  });
 
   async function openPersonal(source: BackendCatalogEntry) {
     if (operationInFlight.current || opening || isSwitchingConnection) return;
@@ -598,9 +601,12 @@ export function WorkspacePane({
           connectionId: source.connectionId,
         });
         if (!opened) {
-          const message = useWriterOpeningStore.getState().error;
-          if (message) setError({ connectionId: source.connectionId, message });
-          showToast(message ?? t("workspace.couldNotOpen"));
+          // The connection's own banner already shows the failure and owns the
+          // reconnect action; a second card for the same error would duplicate
+          // it. The toast still reports why this attempt failed.
+          showToast(
+            useWriterOpeningStore.getState().error ?? t("workspace.couldNotOpen"),
+          );
         }
       } finally {
         operationInFlight.current = false;
@@ -1094,6 +1100,10 @@ export function WorkspacePane({
             ? source.connectionMessage ?? t("workspace.connectionClosed")
             : undefined;
         const groupCard = (() => {
+          // When the connection itself is connecting, offline, or failed, the
+          // banner above is the single status surface: no second error card
+          // underneath it (including during a reconnect).
+          if (bannerStatus !== "connected") return null;
           const card =
             error?.connectionId === source.connectionId
               ? {
@@ -1671,6 +1681,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.colors.backgroundSecondary,
@@ -1750,22 +1761,27 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     gap: 2,
   },
   groupError: {
-    gap: 3,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: THEME.spacing.sm,
     paddingHorizontal: THEME.spacing.md,
-    paddingVertical: THEME.spacing.sm + 2,
+    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: theme.colors.errorSoft,
   },
   groupErrorText: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 12,
     lineHeight: 17,
     color: theme.colors.errorText,
     opacity: 0.85,
   },
   groupErrorAction: {
-    alignSelf: "flex-start",
-    paddingVertical: 3,
-    marginTop: 1,
+    flexShrink: 0,
+    paddingVertical: 2,
+    paddingHorizontal: 2,
+    marginLeft: "auto",
   },
   groupErrorActionText: {
     fontSize: 12,

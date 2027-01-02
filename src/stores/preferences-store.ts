@@ -195,7 +195,7 @@ interface PreferencesStore {
   toggleWorkspaceSource: (connectionId: string) => void;
   activeBackendKey: string | null;
   preferencesByBackend: Record<string, BackendPreferences>;
-  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "codex" | "clacko" | "local") => void;
+  activateBackend: (key: string, kind: "paseo" | "openclaw" | "opencode" | "codex" | "clacko" | "dsh" | "local") => void;
   lastProvider: string | null;
   lastModel: string | null;
   // Thinking controls chosen in the model picker, keyed by model id. The local
