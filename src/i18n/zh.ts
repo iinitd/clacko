@@ -121,6 +121,9 @@ export const zh: Record<MessageKey, string> = {
   "settings.icloudDownloadDoneTitle": "已从 iCloud 下载",
   "settings.icloudDownloadDoneBody": "已恢复 {workspace} 个工作区文件、{state} 个状态文件，并合并连接与偏好。重新打开 Clacko 后生效。",
   "settings.icloudLastSync": "上次同步：{time}",
+  "settings.icloudProgressPreparing": "下载 iCloud 文件 {done}/{total}",
+  "settings.icloudProgressStaging": "下载到暂存区 {done}/{total}",
+  "settings.icloudProgressApplying": "正在恢复到本机…",
   "settings.icloudLastDownload": "上次下载：{time}",
 
   "settings.icloudSyncTitle": "iCloud 同步",

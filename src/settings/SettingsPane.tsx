@@ -22,6 +22,7 @@ import {
   getICloudSyncInfo,
   readICloudSyncConfig,
   syncLocalToICloud,
+  type ICloudDownloadProgress,
   type ICloudSyncConfig,
 } from "../storage/icloud-sync";
 import * as Clipboard from "expo-clipboard";
@@ -200,6 +201,7 @@ export function SettingsPane() {
   const [iCloud, setICloud] = useState<ICloudStatus | null>(null);
   const [iCloudConfig, setICloudConfig] = useState<ICloudSyncConfig>({});
   const [iCloudBusy, setICloudBusy] = useState<"upload" | "download" | null>(null);
+  const [iCloudProgress, setICloudProgress] = useState<ICloudDownloadProgress | null>(null);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let cancelled = false;
@@ -262,9 +264,10 @@ export function SettingsPane() {
   async function runICloudDownload() {
     if (iCloudBusy) return;
     setICloudBusy("download");
+    setICloudProgress({ phase: "preparing", completed: 0, total: 0 });
     console.log("[icloud] download start");
     try {
-      const result = await downloadFromICloud();
+      const result = await downloadFromICloud((progress) => setICloudProgress(progress));
       console.log("[icloud] download done", result);
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
@@ -283,6 +286,7 @@ export function SettingsPane() {
       );
     } finally {
       setICloudBusy(null);
+      setICloudProgress(null);
     }
   }
 
@@ -615,6 +619,39 @@ export function SettingsPane() {
                 <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
               </View>
             </PressableRow>
+            {iCloudBusy === "download" && iCloudProgress ? (
+              <View style={styles.icloudProgressBlock}>
+                <View style={styles.icloudProgressTrack}>
+                  <View
+                    style={[
+                      styles.icloudProgressFill,
+                      {
+                        width: `${Math.round(
+                          iCloudProgress.total > 0
+                            ? Math.min(1, iCloudProgress.completed / iCloudProgress.total) * 100
+                            : 0,
+                        )}%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.rowHint}>
+                  {iCloudProgress.phase === "applying"
+                    ? t("settings.icloudProgressApplying")
+                    : iCloudProgress.total > 0
+                      ? t(
+                          iCloudProgress.phase === "preparing"
+                            ? "settings.icloudProgressPreparing"
+                            : "settings.icloudProgressStaging",
+                          {
+                            done: iCloudProgress.completed,
+                            total: iCloudProgress.total,
+                          },
+                        )
+                      : t("settings.icloudBusy")}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </>
       ) : null}
@@ -1167,6 +1204,22 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontFamily: THEME.fonts.mono,
     fontSize: 11,
     color: theme.colors.textSecondary,
+  },
+  icloudProgressBlock: {
+    gap: 6,
+    paddingHorizontal: THEME.spacing.md,
+    paddingBottom: THEME.spacing.md,
+  },
+  icloudProgressTrack: {
+    height: 4,
+    borderRadius: 999,
+    overflow: "hidden",
+    backgroundColor: theme.colors.borderSoft,
+  },
+  icloudProgressFill: {
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: theme.colors.primary,
   },
   rowHint: {
     fontSize: 12,

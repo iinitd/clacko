@@ -119,6 +119,9 @@ export const en = {
   "settings.icloudDownloadDoneTitle": "Downloaded from iCloud",
   "settings.icloudDownloadDoneBody": "Restored {workspace} workspace files and {state} state files, and merged connections and preferences. Reopen Clacko for it to take effect.",
   "settings.icloudLastSync": "Last sync: {time}",
+  "settings.icloudProgressPreparing": "Downloading iCloud files {done}/{total}",
+  "settings.icloudProgressStaging": "Downloading to staging {done}/{total}",
+  "settings.icloudProgressApplying": "Restoring to this device…",
   "settings.icloudLastDownload": "Last download: {time}",
 
   "settings.icloudSyncTitle": "iCloud sync",

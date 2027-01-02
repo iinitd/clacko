@@ -12,6 +12,7 @@ import {
   ensureICloudFileDownloaded,
   getICloudStatus,
   prepareICloudContainerDownload,
+  subscribeICloudDownloadProgress,
   type ICloudStatus,
 } from "../../modules/clacko-icloud";
 import {
@@ -102,7 +103,7 @@ async function listNames(uri: string): Promise<string[]> {
 async function copyTree(
   source: string,
   destination: string,
-  options: { skipExisting: boolean; root?: boolean },
+  options: { skipExisting: boolean; root?: boolean; onFile?: () => void },
 ): Promise<number> {
   const info = await getInfoAsync(source).catch(() => ({ exists: false } as const));
   if (!info.exists) return 0;
@@ -115,7 +116,7 @@ async function copyTree(
       count += await copyTree(
         `${trimSlash(source)}/${name}`,
         `${trimSlash(destination)}/${name}`,
-        { skipExisting: options.skipExisting },
+        { skipExisting: options.skipExisting, onFile: options.onFile },
       );
     }
     return count;
@@ -131,6 +132,7 @@ async function copyTree(
     if (!parentInfo.exists) await makeDirectoryAsync(parent, { intermediates: true });
   }
   await copyAsync({ from: source, to: destination });
+  options.onFile?.();
   return 1;
 }
 
@@ -426,8 +428,15 @@ export interface ICloudManualSyncResult {
   completedAt: string;
 }
 
+export interface ICloudDownloadProgress {
+  phase: "preparing" | "staging" | "applying";
+  completed: number;
+  total: number;
+}
+
 let uploadInFlight: Promise<ICloudManualSyncResult> | null = null;
 let downloadInFlight: Promise<ICloudManualSyncResult> | null = null;
+let downloadProgressListener: ((progress: ICloudDownloadProgress) => void) | null = null;
 
 /** Replaces the iCloud snapshot with this device's workspace, memory and Local sessions. */
 export function syncLocalToICloud(): Promise<ICloudManualSyncResult> {
@@ -459,10 +468,14 @@ async function runSyncLocalToICloud(): Promise<ICloudManualSyncResult> {
  * Copies the iCloud snapshot into local storage. Same-path files are replaced
  * by the snapshot; files that exist only locally are kept.
  */
-export function downloadFromICloud(): Promise<ICloudManualSyncResult> {
+export function downloadFromICloud(
+  onProgress?: (progress: ICloudDownloadProgress) => void,
+): Promise<ICloudManualSyncResult> {
   if (downloadInFlight) return downloadInFlight;
+  downloadProgressListener = onProgress ?? null;
   downloadInFlight = runDownloadFromICloud().finally(() => {
     downloadInFlight = null;
+    downloadProgressListener = null;
   });
   return downloadInFlight;
 }
@@ -471,9 +484,24 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
   const status = await requireAvailableStatus();
   const cloudWorkspace = trimSlash(status.workspaceUri!);
   const cloudState = trimSlash(status.stateUri!);
-  console.log("[icloud] prepare container download");
-  await prepareICloudContainerDownload(60_000);
-  console.log("[icloud] container download prepared");
+  const totalKnown = (await countFiles(cloudWorkspace)) + (await countFiles(cloudState));
+  const report = (progress: ICloudDownloadProgress) => downloadProgressListener?.(progress);
+  report({ phase: "preparing", completed: 0, total: totalKnown });
+  let lastNativeReady = 0;
+  let lastNativeTotal = totalKnown;
+  const unsubscribe = subscribeICloudDownloadProgress(({ ready, total }) => {
+    lastNativeReady = ready;
+    lastNativeTotal = total > 0 ? total : lastNativeTotal;
+    report({ phase: "preparing", completed: ready, total: lastNativeTotal });
+  });
+  try {
+    console.log("[icloud] prepare container download");
+    await prepareICloudContainerDownload(60_000);
+    console.log("[icloud] container download prepared");
+  } finally {
+    unsubscribe();
+    report({ phase: "preparing", completed: lastNativeReady, total: lastNativeTotal });
+  }
 
   // Download the whole snapshot into a staging area first; local data is only
   // touched after every cloud file has arrived, so a failure or cancel leaves
@@ -484,10 +512,24 @@ async function runDownloadFromICloud(): Promise<ICloudManualSyncResult> {
   await makeDirectoryAsync(`${stagingRoot}/State`, { intermediates: true });
   try {
     console.log("[icloud] staging workspace files");
-    await copyTree(cloudWorkspace, `${stagingRoot}/Documents`, { skipExisting: false, root: true });
+    let staged = 0;
+    const total = totalKnown;
+    const advance = () => {
+      staged += 1;
+      report({ phase: "staging", completed: staged, total });
+    };
+    await copyTree(cloudWorkspace, `${stagingRoot}/Documents`, {
+      skipExisting: false,
+      root: true,
+      onFile: advance,
+    });
     console.log("[icloud] staging state files");
-    await copyTree(cloudState, `${stagingRoot}/State`, { skipExisting: false });
+    await copyTree(cloudState, `${stagingRoot}/State`, {
+      skipExisting: false,
+      onFile: advance,
+    });
     console.log("[icloud] applying staged snapshot");
+    report({ phase: "applying", completed: total, total });
     const { workspaceFiles, stateFiles } = await applyStagedSnapshot(stagingRoot, appDataRoot());
     const completedAt = new Date().toISOString();
     const previous = await readICloudSyncConfig();

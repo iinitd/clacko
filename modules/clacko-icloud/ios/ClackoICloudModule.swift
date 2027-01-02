@@ -13,6 +13,8 @@ public class ClackoICloudModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ClackoICloud")
 
+    Events("onDownloadProgress")
+
     Constant("containerIdentifier") {
       self.containerIdentifier ?? ""
     }
@@ -168,30 +170,45 @@ public class ClackoICloudModule: Module {
     }
     let fm = FileManager.default
     try? fm.startDownloadingUbiquitousItem(at: container)
-    let deadline = Date().addingTimeInterval(max(0, timeoutMs) / 1000)
     let keys: Set<URLResourceKey> = [
       .isUbiquitousItemKey,
       .ubiquitousItemDownloadingStatusKey,
       .isDirectoryKey,
     ]
+    var files: [URL] = []
+    if let enumerator = fm.enumerator(
+      at: container,
+      includingPropertiesForKeys: Array(keys),
+      options: [],
+      errorHandler: nil
+    ) {
+      for case let fileURL as URL in enumerator {
+        let values = try? fileURL.resourceValues(forKeys: keys)
+        if values?.isDirectory == true { continue }
+        files.append(fileURL)
+      }
+    }
+    let total = files.count
+    if total == 0 { return true }
+    let deadline = Date().addingTimeInterval(max(0, timeoutMs) / 1000)
+    var lastReady = -1
     while true {
       var pending = 0
-      if let enumerator = fm.enumerator(
-        at: container,
-        includingPropertiesForKeys: Array(keys),
-        options: [],
-        errorHandler: nil
-      ) {
-        for case let fileURL as URL in enumerator {
-          guard let values = try? fileURL.resourceValues(forKeys: keys) else { continue }
-          if values.isDirectory == true { continue }
-          if values.isUbiquitousItem == true {
-            if let status = values.ubiquitousItemDownloadingStatus,
-               status != .current && status != .downloaded {
-              pending += 1
-              try? fm.startDownloadingUbiquitousItem(at: fileURL)
-            }
+      for fileURL in files {
+        guard let values = try? fileURL.resourceValues(forKeys: keys) else { continue }
+        if values.isUbiquitousItem == true {
+          if let status = values.ubiquitousItemDownloadingStatus,
+             status != .current && status != .downloaded {
+            pending += 1
+            try? fm.startDownloadingUbiquitousItem(at: fileURL)
           }
+        }
+      }
+      let ready = total - pending
+      if ready != lastReady {
+        lastReady = ready
+        DispatchQueue.main.async {
+          self.sendEvent("onDownloadProgress", ["ready": ready, "total": total])
         }
       }
       if pending == 0 { return true }

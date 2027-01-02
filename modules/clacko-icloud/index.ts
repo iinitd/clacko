@@ -31,6 +31,10 @@ interface ClackoICloudNativeModule {
   getStatusAsync(): Promise<ICloudStatus>;
   ensureDownloadedAsync?(relativePath: string, timeoutMs: number): Promise<boolean>;
   downloadAllAsync?(timeoutMs: number): Promise<boolean>;
+  addListener?(
+    eventName: string,
+    listener: (payload: { ready?: number; total?: number }) => void,
+  ): { remove(): void };
   getInfoAsync?(uri: string): Promise<ICloudFileInfo>;
   readAsStringAsync?(uri: string, encoding: string): Promise<string>;
   writeAsStringAsync?(uri: string, content: string, encoding: string): Promise<boolean>;
@@ -119,4 +123,17 @@ export function getICloudFileOps(): ICloudFileOps | null {
 export async function prepareICloudContainerDownload(timeoutMs = 60_000): Promise<boolean> {
   if (!nativeModule?.downloadAllAsync) return false;
   return nativeModule.downloadAllAsync(timeoutMs).catch(() => false);
+}
+
+/** Reports how many container files finished downloading during prepare. */
+export function subscribeICloudDownloadProgress(
+  listener: (progress: { ready: number; total: number }) => void,
+): () => void {
+  if (!nativeModule?.addListener) return () => {};
+  const subscription = nativeModule.addListener("onDownloadProgress", (payload) => {
+    const ready = typeof payload?.ready === "number" ? payload.ready : 0;
+    const total = typeof payload?.total === "number" ? payload.total : 0;
+    listener({ ready, total });
+  });
+  return () => subscription.remove();
 }
