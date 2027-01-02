@@ -277,13 +277,6 @@ export function SettingsPane() {
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
       setStagedBackup(await getICloudStagedBackup());
-      Alert.alert(
-        t("settings.icloudDownloadDoneTitle"),
-        t("settings.icloudDownloadDoneBody", {
-          workspace: result.workspaceFiles,
-          state: result.stateFiles,
-        }),
-      );
     } catch (error) {
       console.log("[icloud] download failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
       setStagedBackup(await getICloudStagedBackup().catch(() => null));
@@ -712,7 +705,7 @@ export function SettingsPane() {
                   accessibilityLabel={t("settings.icloudApply")}
                 >
                   <View style={styles.rowGlyph}>
-                    <Icon name="check" size={16} color={theme.colors.textSecondary} />
+                    <Icon name="refresh" size={16} color={theme.colors.textSecondary} />
                   </View>
                   <View style={styles.rowBody}>
                     <Text style={styles.rowTitle}>
