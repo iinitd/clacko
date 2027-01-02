@@ -109,6 +109,8 @@ public class ClackoICloudModule: Module {
     let deadline = Date().addingTimeInterval(max(0, timeoutMs) / 1000)
     while true {
       if isDownloaded(url) { return true }
+      // A missing path is not a downloading placeholder; do not wait on it.
+      guard fileManager.fileExists(atPath: url.path) else { return false }
       do {
         try fileManager.startDownloadingUbiquitousItem(at: url)
       } catch {

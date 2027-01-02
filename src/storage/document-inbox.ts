@@ -1,4 +1,6 @@
 import {
+  copyAsync,
+  deleteAsync,
   getInfoAsync,
   moveAsync,
   readDirectoryAsync,
@@ -67,8 +69,17 @@ export function importDocumentInbox(): Promise<number> {
           used.add(target);
           imported += 1;
         } catch {
-          // The sender may still be writing the file. Leave it in Inbox so the
-          // next sweep picks it up instead of dropping the document.
+          // Moving between the local container and the iCloud container can be
+          // refused across volumes; copying still delivers the document.
+          try {
+            await copyAsync({ from: `${inbox}/${name}`, to: `${root}/${target}` });
+            await deleteAsync(`${inbox}/${name}`, { idempotent: true }).catch(() => {});
+            used.add(target);
+            imported += 1;
+          } catch {
+            // The sender may still be writing the file. Leave it in Inbox so the
+            // next sweep picks it up instead of dropping the document.
+          }
         }
       }
       return imported;
