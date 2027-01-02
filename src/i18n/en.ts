@@ -129,6 +129,10 @@ export const en = {
   "settings.icloudProgressPreparing": "Downloading iCloud files {done}/{total}",
   "settings.icloudProgressStaging": "Downloading to staging {done}/{total}",
   "settings.icloudProgressApplying": "Restoring to this device…",
+  "settings.icloudUploadHint": "Replace the iCloud snapshot with this device's data",
+  "settings.icloudDownloadHint": "Download to staging, then apply after confirming",
+  "settings.icloudStagedTitle": "Downloaded, waiting to apply",
+  "settings.icloudLastApply": "Last applied: {time}",
   "settings.icloudLastDownload": "Last download: {time}",
 
   "settings.icloudSyncTitle": "iCloud sync",

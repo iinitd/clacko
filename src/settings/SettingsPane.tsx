@@ -586,8 +586,8 @@ export function SettingsPane() {
       {Platform.OS === "ios" ? (
         <>
           <Text style={styles.sectionLabel}>{t("settings.icloud")}</Text>
-          <View style={styles.card}>
-            <View style={styles.actionRow}>
+          <View style={styles.icloudStatusCard}>
+            <View style={styles.icloudStatusHeader}>
               <View style={styles.rowGlyph}>
                 <Icon name="cloud" size={16} color={theme.colors.textSecondary} />
               </View>
@@ -598,6 +598,12 @@ export function SettingsPane() {
                     ? t("settings.icloudUnavailableShort", { reason: iCloud.reason ?? "unavailable" })
                     : t("settings.icloudManualHint")}
                 </Text>
+              </View>
+            </View>
+            {formatSyncTime(iCloudConfig.lastSyncAt) ||
+            formatSyncTime(iCloudConfig.lastDownloadAt) ||
+            formatSyncTime(iCloudConfig.lastApplyAt) ? (
+              <View style={styles.icloudMeta}>
                 {formatSyncTime(iCloudConfig.lastSyncAt) ? (
                   <Text style={styles.rowHint}>
                     {t("settings.icloudLastSync", { time: formatSyncTime(iCloudConfig.lastSyncAt)! })}
@@ -610,9 +616,16 @@ export function SettingsPane() {
                     })}
                   </Text>
                 ) : null}
+                {formatSyncTime(iCloudConfig.lastApplyAt) ? (
+                  <Text style={styles.rowHint}>
+                    {t("settings.icloudLastApply", { time: formatSyncTime(iCloudConfig.lastApplyAt)! })}
+                  </Text>
+                ) : null}
               </View>
-            </View>
-            <View style={styles.divider} />
+            ) : null}
+          </View>
+
+          <View style={[styles.card, styles.icloudActionCard]}>
             <PressableRow
               style={styles.actionRow}
               haptic="light"
@@ -630,6 +643,7 @@ export function SettingsPane() {
                 <Text style={styles.rowTitle}>
                   {iCloudBusy === "upload" ? t("settings.icloudBusy") : t("settings.icloudUpload")}
                 </Text>
+                <Text style={styles.rowHint}>{t("settings.icloudUploadHint")}</Text>
               </View>
               <View style={styles.rowTrailing}>
                 <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
@@ -653,6 +667,7 @@ export function SettingsPane() {
                 <Text style={styles.rowTitle}>
                   {iCloudBusy === "download" ? t("settings.icloudBusy") : t("settings.icloudDownload")}
                 </Text>
+                <Text style={styles.rowHint}>{t("settings.icloudDownloadHint")}</Text>
               </View>
               <View style={styles.rowTrailing}>
                 <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
@@ -691,41 +706,44 @@ export function SettingsPane() {
                 </Text>
               </View>
             ) : null}
-            {stagedBackup ? (
-              <>
-                <View style={styles.divider} />
-                <PressableRow
-                  style={styles.actionRow}
-                  haptic="light"
-                  scale={false}
-                  pressTint={false}
-                  onPress={confirmICloudApply}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: Boolean(iCloudBusy) }}
-                  accessibilityLabel={t("settings.icloudApply")}
-                >
-                  <View style={styles.rowGlyph}>
-                    <Icon name="refresh" size={16} color={theme.colors.textSecondary} />
-                  </View>
-                  <View style={styles.rowBody}>
-                    <Text style={styles.rowTitle}>
-                      {iCloudBusy === "apply" ? t("settings.icloudBusy") : t("settings.icloudApply")}
-                    </Text>
-                    <Text style={styles.rowHint}>
-                      {t("settings.icloudStagedHint", {
-                        workspace: stagedBackup.workspaceFiles,
-                        state: stagedBackup.stateFiles,
-                        time: formatSyncTime(stagedBackup.downloadedAt) ?? "",
-                      })}
-                    </Text>
-                  </View>
-                  <View style={styles.rowTrailing}>
-                    <Icon name="chevron-right" size={16} color={theme.colors.textMuted} />
-                  </View>
-                </PressableRow>
-              </>
-            ) : null}
           </View>
+
+          {stagedBackup ? (
+            <View style={styles.icloudPendingCard}>
+              <View style={styles.icloudStatusHeader}>
+                <View style={styles.rowGlyph}>
+                  <Icon name="cloud" size={16} color={theme.colors.primary} />
+                </View>
+                <View style={styles.rowBody}>
+                  <Text style={styles.rowTitle}>{t("settings.icloudStagedTitle")}</Text>
+                  <Text style={styles.rowHint}>
+                    {t("settings.icloudStagedHint", {
+                      workspace: stagedBackup.workspaceFiles,
+                      state: stagedBackup.stateFiles,
+                      time: formatSyncTime(stagedBackup.downloadedAt) ?? "",
+                    })}
+                  </Text>
+                </View>
+              </View>
+              <PressableRow
+                style={[
+                  styles.icloudApplyButton,
+                  Boolean(iCloudBusy) && styles.icloudApplyButtonDisabled,
+                ]}
+                haptic="light"
+                scale={false}
+                pressTint={false}
+                onPress={confirmICloudApply}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: Boolean(iCloudBusy) }}
+                accessibilityLabel={t("settings.icloudApply")}
+              >
+                <Text style={styles.icloudApplyButtonText}>
+                  {iCloudBusy === "apply" ? t("settings.icloudBusy") : t("settings.icloudApply")}
+                </Text>
+              </PressableRow>
+            </View>
+          ) : null}
         </>
       ) : null}
 
@@ -1293,6 +1311,50 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     height: 4,
     borderRadius: 999,
     backgroundColor: theme.colors.primary,
+  },
+  icloudStatusCard: {
+    gap: THEME.spacing.sm,
+    padding: THEME.spacing.md,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
+  },
+  icloudStatusHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: THEME.spacing.md,
+  },
+  icloudMeta: {
+    marginLeft: 30 + THEME.spacing.md,
+    gap: 2,
+  },
+  icloudActionCard: {
+    marginTop: THEME.spacing.sm,
+  },
+  icloudPendingCard: {
+    gap: THEME.spacing.md,
+    marginTop: THEME.spacing.sm,
+    padding: THEME.spacing.md,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.background,
+  },
+  icloudApplyButton: {
+    minHeight: 42,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.primary,
+  },
+  icloudApplyButtonDisabled: {
+    opacity: 0.5,
+  },
+  icloudApplyButtonText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: theme.colors.onPrimary,
   },
   rowHint: {
     fontSize: 12,

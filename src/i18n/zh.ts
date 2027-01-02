@@ -131,6 +131,10 @@ export const zh: Record<MessageKey, string> = {
   "settings.icloudProgressPreparing": "下载 iCloud 文件 {done}/{total}",
   "settings.icloudProgressStaging": "下载到暂存区 {done}/{total}",
   "settings.icloudProgressApplying": "正在恢复到本机…",
+  "settings.icloudUploadHint": "用本机数据替换 iCloud 快照",
+  "settings.icloudDownloadHint": "下载到暂存区，确认后再应用",
+  "settings.icloudStagedTitle": "已下载，等待应用",
+  "settings.icloudLastApply": "上次应用：{time}",
   "settings.icloudLastDownload": "上次下载：{time}",
 
   "settings.icloudSyncTitle": "iCloud 同步",
