@@ -324,10 +324,12 @@ async function mergeCloudConfigIntoStores(cloudState: string): Promise<void> {
     const cloudActive = typeof cloudStateObj.activeConnectionId === "string"
       ? cloudStateObj.activeConnectionId
       : null;
-    const activeConnectionId = local.activeConnectionId && ids.has(local.activeConnectionId)
-      ? local.activeConnectionId
-      : cloudActive && ids.has(cloudActive)
-        ? cloudActive
+    // A manual download restores the cloud state, so its active connection
+    // wins when valid; otherwise fall back to this device's current choice.
+    const activeConnectionId = cloudActive && ids.has(cloudActive)
+      ? cloudActive
+      : local.activeConnectionId && ids.has(local.activeConnectionId)
+        ? local.activeConnectionId
         : local.activeConnectionId;
     useConnectionStore.setState({
       savedConnections,
