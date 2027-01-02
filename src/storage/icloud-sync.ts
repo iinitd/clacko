@@ -103,7 +103,10 @@ async function copyTree(
   destination: string,
   options: { skipExisting: boolean; root?: boolean },
 ): Promise<number> {
+  const fromCloud = source.includes("iCloud~");
+  if (fromCloud) console.log("[icloud] copyTree stat", source);
   const info = await getInfoAsync(source).catch(() => ({ exists: false } as const));
+  if (fromCloud) console.log("[icloud] copyTree stat done", info.exists, (info as { isDirectory?: boolean }).isDirectory);
   if (!info.exists) return 0;
   if (info.isDirectory) {
     await makeDirectoryAsync(destination, { intermediates: true });
@@ -129,7 +132,9 @@ async function copyTree(
     const parentInfo = await getInfoAsync(parent).catch(() => ({ exists: false } as const));
     if (!parentInfo.exists) await makeDirectoryAsync(parent, { intermediates: true });
   }
+  if (fromCloud) console.log("[icloud] copy file", source, "->", destination);
   await copyAsync({ from: source, to: destination });
+  if (fromCloud) console.log("[icloud] copy file done", source);
   return 1;
 }
 
@@ -429,8 +434,11 @@ export async function downloadFromICloud(): Promise<ICloudManualSyncResult> {
   const status = await requireAvailableStatus();
   const cloudWorkspace = trimSlash(status.workspaceUri!);
   const cloudState = trimSlash(status.stateUri!);
+  console.log("[icloud] copy workspace from cloud", cloudWorkspace);
   const workspaceFiles = await copyCloudWorkspaceToLocal(cloudWorkspace, deviceWorkspaceRoot());
+  console.log("[icloud] workspace files copied", workspaceFiles);
   const stateFiles = await copyCloudStateToLocal(cloudState, appDataRoot());
+  console.log("[icloud] state files copied", stateFiles);
   const completedAt = new Date().toISOString();
   const previous = await readICloudSyncConfig();
   await writeICloudSyncConfig({ ...previous, mode: "manual", lastDownloadAt: completedAt });

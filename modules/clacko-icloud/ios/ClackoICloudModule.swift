@@ -47,7 +47,6 @@ public class ClackoICloudModule: Module {
       DispatchQueue.global(qos: .utility).async {
         do {
           let url = URL(fileURLWithPath: self.pathFromUri(uri))
-          _ = try self.ensureDownloadedURL(url, timeoutMs: 15_000)
           let data = try self.readData(url)
           if encoding == "base64" {
             DispatchQueue.main.async { promise.resolve(data.base64EncodedString()) }
@@ -181,7 +180,20 @@ public class ClackoICloudModule: Module {
     return result
   }
 
+  private func startDownloadIfNeeded(_ url: URL) {
+    if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+       values.isUbiquitousItem == true,
+       let status = values.ubiquitousItemDownloadingStatus,
+       status != .current,
+       status != .downloaded {
+      try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+    }
+  }
+
   private func readData(_ url: URL) throws -> Data {
+    // A coordinated read makes the iCloud file provider materialize the file
+    // (or wait for its download) instead of polling a status that may stall.
+    startDownloadIfNeeded(url)
     var coordinatorError: NSError?
     var data: Data?
     var innerError: Error?
@@ -226,11 +238,11 @@ public class ClackoICloudModule: Module {
     let sourcePath = pathFromUri(from)
     let targetPath = pathFromUri(to)
     let fm = FileManager.default
-    guard fm.fileExists(atPath: sourcePath) else {
+    let fromICloud = sourcePath.contains("/Mobile Documents/") || sourcePath.contains("/iCloud~")
+    // iCloud placeholders can exist without a local file until coordinated
+    // read materializes them, so only require the file to exist for local paths.
+    if !fromICloud && !fm.fileExists(atPath: sourcePath) {
       throw NSError(domain: "ClackoICloud", code: 6, userInfo: [NSLocalizedDescriptionKey: "Source does not exist: \(sourcePath)"])
-    }
-    if sourcePath.contains("/Mobile Documents/") || sourcePath.contains("/iCloud~") {
-      _ = try ensureDownloadedURL(URL(fileURLWithPath: sourcePath), timeoutMs: 15_000)
     }
     if fm.fileExists(atPath: targetPath) {
       try fm.removeItem(atPath: targetPath)
@@ -238,6 +250,27 @@ public class ClackoICloudModule: Module {
     let parent = (targetPath as NSString).deletingLastPathComponent
     if !parent.isEmpty {
       try fm.createDirectory(atPath: parent, withIntermediateDirectories: true)
+    }
+    if fromICloud {
+      let sourceURL = URL(fileURLWithPath: sourcePath)
+      startDownloadIfNeeded(sourceURL)
+      var coordinatorError: NSError?
+      var innerError: Error?
+      let coordinator = NSFileCoordinator(filePresenter: nil)
+      coordinator.coordinate(readingItemAt: sourceURL, options: [], error: &coordinatorError) { coordinated in
+        do {
+          let data = try Data(contentsOf: coordinated)
+          try data.write(to: URL(fileURLWithPath: targetPath), options: .atomic)
+        } catch {
+          innerError = error
+        }
+      }
+      if let coordinatorError { throw coordinatorError }
+      if let innerError { throw innerError }
+      if move {
+        try? fm.removeItem(atPath: sourcePath)
+      }
+      return
     }
     if move {
       try fm.moveItem(atPath: sourcePath, toPath: targetPath)

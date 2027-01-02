@@ -223,8 +223,10 @@ export function SettingsPane() {
   async function runICloudUpload() {
     if (iCloudBusy) return;
     setICloudBusy("upload");
+    console.log("[icloud] upload start");
     try {
       const result = await syncLocalToICloud();
+      console.log("[icloud] upload done", result);
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
       Alert.alert(
@@ -235,6 +237,7 @@ export function SettingsPane() {
         }),
       );
     } catch (error) {
+      console.log("[icloud] upload failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
@@ -259,8 +262,10 @@ export function SettingsPane() {
   async function runICloudDownload() {
     if (iCloudBusy) return;
     setICloudBusy("download");
+    console.log("[icloud] download start");
     try {
       const result = await downloadFromICloud();
+      console.log("[icloud] download done", result);
       const next = await readICloudSyncConfig();
       setICloudConfig(next);
       Alert.alert(
@@ -271,6 +276,7 @@ export function SettingsPane() {
         }),
       );
     } catch (error) {
+      console.log("[icloud] download failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
       Alert.alert(
         t("settings.icloudFailedTitle"),
         error instanceof Error ? error.message : String(error),
