@@ -22,7 +22,6 @@ import {
 import { setSyncedFsRoots } from "./synced-fs";
 
 const SYNC_CONFIG_FILE = "icloud-sync.json";
-const SYNCED_STATE_FOLDERS = ["memory", "sessions", "clacko-core"] as const;
 const IGNORED_ROOT_NAMES = new Set(["Inbox", ".last-import", ".DS_Store"]);
 
 export interface ICloudSyncConfig {
@@ -194,24 +193,185 @@ async function copyCloudWorkspaceToLocal(cloudRoot: string, localRoot: string): 
   return copyTree(cloudRoot, localRoot, { skipExisting: false, root: true });
 }
 
-async function copyLocalStateToCloud(localData: string, cloudState: string): Promise<number> {
+const CONFIG_SKIP = new Set(["icloud-sync.json"]);
+
+async function copyConfigToCloud(localConfig: string, cloudConfig: string): Promise<number> {
   let copied = 0;
-  for (const folder of SYNCED_STATE_FOLDERS) {
-    const source = `${localData}/${folder}`;
-    const destination = `${cloudState}/${folder}`;
-    copied += await copyTree(source, destination, { skipExisting: false });
-    await pruneTree(source, destination);
+  await makeDirectoryAsync(cloudConfig, { intermediates: true });
+  const names = await listNames(localConfig);
+  for (const name of names) {
+    if (CONFIG_SKIP.has(name) || name === ".DS_Store") continue;
+    copied += await copyTree(`${trimSlash(localConfig)}/${name}`, `${trimSlash(cloudConfig)}/${name}`, {
+      skipExisting: false,
+    });
+  }
+  const cloudNames = await listNames(cloudConfig);
+  for (const name of cloudNames) {
+    if (!names.includes(name) || CONFIG_SKIP.has(name)) {
+      await deleteAsync(`${trimSlash(cloudConfig)}/${name}`, { idempotent: true });
+    }
   }
   return copied;
 }
 
+/** Copies all app state except trash (and the device-local sync config). */
+async function copyAppDataToCloud(localData: string, cloudState: string): Promise<number> {
+  await makeDirectoryAsync(cloudState, { intermediates: true });
+  let copied = 0;
+  const names = await listNames(localData);
+  for (const name of names) {
+    if (name === "trash" || name === ".DS_Store") continue;
+    const source = `${trimSlash(localData)}/${name}`;
+    if (name === "config") {
+      copied += await copyConfigToCloud(source, `${trimSlash(cloudState)}/config`);
+      continue;
+    }
+    const destination = `${trimSlash(cloudState)}/${name}`;
+    copied += await copyTree(source, destination, { skipExisting: false });
+    await pruneTree(source, destination);
+  }
+  const cloudNames = await listNames(cloudState);
+  for (const name of cloudNames) {
+    if (name === "trash" || name === "config") {
+      if (name === "trash") await deleteAsync(`${trimSlash(cloudState)}/trash`, { idempotent: true });
+      continue;
+    }
+    if (!names.includes(name)) {
+      await deleteAsync(`${trimSlash(cloudState)}/${name}`, { idempotent: true });
+    }
+  }
+  await deleteAsync(`${trimSlash(cloudState)}/config/icloud-sync.json`, { idempotent: true });
+  return copied;
+}
+
+async function readJson(uri: string): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await readAsStringAsync(uri, { encoding: "utf8" });
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+type ConnectionRecord = {
+  id?: string;
+  password?: string;
+  token?: string;
+  localSearchApiKey?: string;
+  localProviders?: unknown[];
+  [key: string]: unknown;
+};
+
+function mergeConnections(localList: ConnectionRecord[], cloudList: ConnectionRecord[]): ConnectionRecord[] {
+  const cloudById = new Map<string, ConnectionRecord>();
+  for (const entry of cloudList) {
+    if (typeof entry?.id === "string") cloudById.set(entry.id, entry);
+  }
+  const seen = new Set<string>();
+  const merged: ConnectionRecord[] = [];
+  const mergeOne = (local: ConnectionRecord, cloud: ConnectionRecord): ConnectionRecord => {
+    const next: ConnectionRecord = { ...local, ...cloud };
+    // The snapshot wins for shared fields, but never blank out a secret that
+    // exists only on this device.
+    for (const field of ["password", "token", "localSearchApiKey"] as const) {
+      if (typeof next[field] !== "string" || !next[field]) {
+        if (typeof local[field] === "string" && local[field]) next[field] = local[field];
+      }
+    }
+    if (!Array.isArray(next.localProviders) || next.localProviders.length === 0) {
+      if (Array.isArray(local.localProviders) && local.localProviders.length > 0) {
+        next.localProviders = local.localProviders;
+      }
+    }
+    return next;
+  };
+  for (const local of localList) {
+    if (typeof local?.id !== "string") continue;
+    seen.add(local.id);
+    const cloud = cloudById.get(local.id);
+    merged.push(cloud ? mergeOne(local, cloud) : local);
+  }
+  for (const cloud of cloudList) {
+    if (typeof cloud?.id !== "string" || seen.has(cloud.id)) continue;
+    seen.add(cloud.id);
+    merged.push(cloud);
+  }
+  return merged;
+}
+
+/** Merges the cloud config snapshot into the live stores without a full file overwrite. */
+async function mergeCloudConfigIntoStores(cloudState: string): Promise<void> {
+  const configDir = `${trimSlash(cloudState)}/config`;
+  const [cloudConnections, cloudPreferences, cloudWorkspaceSettings] = await Promise.all([
+    readJson(`${configDir}/connections.json`),
+    readJson(`${configDir}/preferences.json`),
+    readJson(`${configDir}/workspace-settings.json`),
+  ]);
+
+  if (cloudConnections && cloudConnections.state && typeof cloudConnections.state === "object") {
+    const cloudStateObj = cloudConnections.state as Record<string, unknown>;
+    const { useConnectionStore } = await import("../stores/connection-store");
+    const local = useConnectionStore.getState();
+    const localList = Array.isArray(local.savedConnections)
+      ? (local.savedConnections as unknown as ConnectionRecord[])
+      : [];
+    const cloudList = Array.isArray(cloudStateObj.savedConnections)
+      ? (cloudStateObj.savedConnections as ConnectionRecord[])
+      : [];
+    const savedConnections = mergeConnections(localList, cloudList) as unknown as typeof local.savedConnections;
+    const ids = new Set(savedConnections.map((entry) => entry.id));
+    const cloudActive = typeof cloudStateObj.activeConnectionId === "string"
+      ? cloudStateObj.activeConnectionId
+      : null;
+    const activeConnectionId = local.activeConnectionId && ids.has(local.activeConnectionId)
+      ? local.activeConnectionId
+      : cloudActive && ids.has(cloudActive)
+        ? cloudActive
+        : local.activeConnectionId;
+    useConnectionStore.setState({
+      savedConnections,
+      activeConnectionId,
+      ...(typeof cloudStateObj.demoEnabled === "boolean"
+        ? { demoEnabled: cloudStateObj.demoEnabled }
+        : {}),
+      ...(typeof cloudStateObj.lastConnectedOk === "boolean"
+        ? { lastConnectedOk: cloudStateObj.lastConnectedOk }
+        : {}),
+    });
+  }
+
+  if (cloudPreferences && cloudPreferences.state && typeof cloudPreferences.state === "object") {
+    const { usePreferencesStore } = await import("../stores/preferences-store");
+    const next = { ...(cloudPreferences.state as Record<string, unknown>) };
+    delete next.hasHydrated;
+    usePreferencesStore.setState(next as unknown as Parameters<typeof usePreferencesStore.setState>[0]);
+  }
+
+  if (
+    cloudWorkspaceSettings &&
+    cloudWorkspaceSettings.state &&
+    typeof cloudWorkspaceSettings.state === "object"
+  ) {
+    const { useWorkspaceStore } = await import("../stores/workspace-store");
+    const next = { ...(cloudWorkspaceSettings.state as Record<string, unknown>) };
+    useWorkspaceStore.setState(next as unknown as Parameters<typeof useWorkspaceStore.setState>[0]);
+  }
+
+  const { flushPersistedState } = await import("../stores/persist-storage");
+  await flushPersistedState();
+}
+
 async function copyCloudStateToLocal(cloudState: string, localData: string): Promise<number> {
   let copied = 0;
-  for (const folder of SYNCED_STATE_FOLDERS) {
-    copied += await copyTree(`${cloudState}/${folder}`, `${localData}/${folder}`, {
+  const names = await listNames(cloudState);
+  for (const name of names) {
+    if (name === "trash" || name === "config" || name === ".DS_Store") continue;
+    copied += await copyTree(`${trimSlash(cloudState)}/${name}`, `${trimSlash(localData)}/${name}`, {
       skipExisting: false,
     });
   }
+  await mergeCloudConfigIntoStores(cloudState);
   return copied;
 }
 
@@ -249,8 +409,10 @@ export async function syncLocalToICloud(): Promise<ICloudManualSyncResult> {
   await makeDirectoryAsync(cloudWorkspace, { intermediates: true });
   await makeDirectoryAsync(cloudState, { intermediates: true });
 
+  const { flushPersistedState } = await import("../stores/persist-storage");
+  await flushPersistedState();
   const workspaceFiles = await copyLocalWorkspaceToCloud(deviceWorkspaceRoot(), cloudWorkspace);
-  const stateFiles = await copyLocalStateToCloud(appDataRoot(), cloudState);
+  const stateFiles = await copyAppDataToCloud(appDataRoot(), cloudState);
   const completedAt = new Date().toISOString();
   const previous = await readICloudSyncConfig();
   await writeICloudSyncConfig({ ...previous, mode: "manual", lastSyncAt: completedAt });
