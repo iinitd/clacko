@@ -721,33 +721,35 @@ export function SettingsPane() {
                                   state: record.stateFiles,
                                 })
                               : "",
-                            record.appliedAt ? t("settings.icloudRecordApplied") : "",
+                            record.lastAppliedAt
+                              ? t("settings.icloudRecordLastApplied", {
+                                  time: formatSyncTime(record.lastAppliedAt) ?? record.lastAppliedAt,
+                                })
+                              : "",
                           ]
                             .filter(Boolean)
                             .join(" · ")}
                         </Text>
                       </View>
-                      {record.staged ? (
-                        <PressableRow
-                          style={[
-                            styles.icloudRecordApply,
-                            iCloudBusy && styles.icloudRecordApplyDisabled,
-                          ]}
-                          haptic="light"
-                          scale={false}
-                          pressTint={false}
-                          onPress={() => confirmICloudApply(record)}
-                          accessibilityRole="button"
-                          accessibilityState={{ disabled: Boolean(iCloudBusy) }}
-                          accessibilityLabel={t("settings.icloudApplyShort")}
-                        >
-                          <Text style={styles.icloudRecordApplyText}>
-                            {iCloudBusy === "apply" && applyingId === record.id
-                              ? t("settings.icloudBusy")
-                              : t("settings.icloudApplyShort")}
-                          </Text>
-                        </PressableRow>
-                      ) : null}
+                      <PressableRow
+                        style={[
+                          styles.icloudRecordApply,
+                          iCloudBusy && styles.icloudRecordApplyDisabled,
+                        ]}
+                        haptic="light"
+                        scale={false}
+                        pressTint={false}
+                        onPress={() => confirmICloudApply(record)}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: Boolean(iCloudBusy) }}
+                        accessibilityLabel={t("settings.icloudApplyShort")}
+                      >
+                        <Text style={styles.icloudRecordApplyText}>
+                          {iCloudBusy === "apply" && applyingId === record.id
+                            ? t("settings.icloudBusy")
+                            : t("settings.icloudApplyShort")}
+                        </Text>
+                      </PressableRow>
                     </View>
                   ))}
                 </View>

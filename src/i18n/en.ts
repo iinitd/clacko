@@ -134,6 +134,7 @@ export const en = {
   "settings.icloudDownloadHint": "Download to staging, then apply after confirming",
   "settings.icloudStagedTitle": "Downloaded, waiting to apply",
   "settings.icloudRecordFiles": "{workspace} + {state} files",
+  "settings.icloudRecordLastApplied": "Last applied: {time}",
   "settings.icloudRecordApplied": "Applied",
   "settings.icloudLastApply": "Last applied: {time}",
   "settings.icloudLastDownload": "Last download: {time}",

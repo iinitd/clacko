@@ -136,6 +136,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.icloudDownloadHint": "下载到暂存区，确认后再应用",
   "settings.icloudStagedTitle": "已下载，等待应用",
   "settings.icloudRecordFiles": "{workspace} + {state} 个文件",
+  "settings.icloudRecordLastApplied": "最近应用：{time}",
   "settings.icloudRecordApplied": "已应用",
   "settings.icloudLastApply": "上次应用：{time}",
   "settings.icloudLastDownload": "上次下载：{time}",
