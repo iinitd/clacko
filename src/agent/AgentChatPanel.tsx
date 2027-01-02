@@ -44,7 +44,7 @@ import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { ActivityRow, ActivitySheet, ChatMessageItem } from "./ChatMessageItem";
 import { GeneratedHtmlCard } from "./GeneratedHtmlCard";
 import { ActivityDot, TypingDots } from "../components/TypingDots";
-import { MessageAvatar } from "../components/MessageAvatar";
+import { BotAvatar } from "../components/BotAvatar";
 import { ChatInput } from "./ChatInput";
 import { PromptDialog } from "../components/PromptDialog";
 import { RingSpinner } from "../components/RingSpinner";
@@ -54,7 +54,7 @@ import {
   type ProviderModelSelection,
 } from "./ModelSwitcher";
 import { SessionUsageRow } from "./SessionUsageRow";
-import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { Icon } from "../components/Icon";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { showToast } from "../components/Toast";
@@ -255,21 +255,14 @@ const LoadingRow = memo(function LoadingRow() {
 const DisplayRowItem = memo(function DisplayRowItem({
   row,
   streaming,
-  botAvatar,
-  showAssistantAvatar,
-  showUserAvatar,
   onRetry,
   onOpenActivity,
 }: {
   row: DisplayRow;
   streaming: boolean;
-  botAvatar?: string | null;
-  showAssistantAvatar?: boolean;
-  showUserAvatar?: boolean;
   onRetry?: (text: string) => void;
   onOpenActivity?: () => void;
 }) {
-  const styles = useThemedStyles(makeStyles);
   if (row.type === "activity") {
     return <ActivityRow items={row.items} streaming={streaming} />;
   }
@@ -280,37 +273,17 @@ const DisplayRowItem = memo(function DisplayRowItem({
     return <LoadingRow />;
   }
   if (row.type === "html") {
-    if (!showAssistantAvatar) return <GeneratedHtmlCard input={row.item.input} />;
-    return (
-      <View style={styles.botCardRow}>
-        <MessageAvatar role="assistant" avatar={botAvatar} />
-        <View style={styles.botCardBody}>
-          <GeneratedHtmlCard input={row.item.input} embedded />
-        </View>
-      </View>
-    );
+    return <GeneratedHtmlCard input={row.item.input} />;
   }
-  return (
-    <ChatMessageItem
-      item={row.item}
-      avatar={botAvatar}
-      showAssistantAvatar={showAssistantAvatar}
-      showUserAvatar={showUserAvatar}
-      onRetry={onRetry}
-    />
-  );
+  return <ChatMessageItem item={row.item} onRetry={onRetry} />;
 });
 
 function AgentTranscript({
   active = true,
-  botAvatar,
-  showAssistantAvatar,
-  showUserAvatar,
+  floatingHeader = false,
 }: {
   active?: boolean;
-  botAvatar?: string | null;
-  showAssistantAvatar?: boolean;
-  showUserAvatar?: boolean;
+  floatingHeader?: boolean;
 }) {
   const styles = useThemedStyles(makeStyles);
   const theme = useTheme();
@@ -540,16 +513,13 @@ function AgentTranscript({
       <DisplayRowItem
         row={item}
         streaming={isStreaming && index === 0}
-        botAvatar={botAvatar}
-        showAssistantAvatar={showAssistantAvatar}
-        showUserAvatar={showUserAvatar}
         // Only the newest row may retry: an older interruption has newer turns
         // after it, and rerunning it out of order would rewrite the context.
         onRetry={!isStreaming && index === 0 ? retryInterruptedTurn : undefined}
         onOpenActivity={() => setActivityOpen(true)}
       />
     ),
-    [botAvatar, isStreaming, retryInterruptedTurn, showAssistantAvatar, showUserAvatar],
+    [isStreaming, retryInterruptedTurn],
   );
 
   return (
@@ -595,7 +565,10 @@ function AgentTranscript({
           <RingSpinner size={14} tone="muted" />
         </View>
       ) : null}
-      contentContainerStyle={styles.messageListContent}
+      contentContainerStyle={[
+        styles.messageListContent,
+        floatingHeader ? styles.messageListContentFloating : null,
+      ]}
       initialNumToRender={18}
       maxToRenderPerBatch={12}
       updateCellsBatchingPeriod={32}
@@ -1716,6 +1689,58 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           <ModelSwitcher />
         </View>
       ) : onRequestClose ? (
+        isPersonal ? (
+          <View pointerEvents="box-none" style={styles.personalHeaderLayer}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.personalHeaderMask,
+                infoOpen ? styles.personalHeaderMaskSolid : null,
+              ]}
+            >
+              {infoOpen ? null : (
+                <Svg width="100%" height="100%" preserveAspectRatio="none">
+                  <Defs>
+                    <LinearGradient id="personalHeaderFade" x1="0" y1="0" x2="0" y2="1">
+                      <Stop offset="0" stopColor={theme.colors.background} stopOpacity={1} />
+                      <Stop offset="0.52" stopColor={theme.colors.background} stopOpacity={1} />
+                      <Stop offset="0.78" stopColor={theme.colors.background} stopOpacity={0.55} />
+                      <Stop offset="1" stopColor={theme.colors.background} stopOpacity={0} />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect x="0" y="0" width="100%" height="100%" fill="url(#personalHeaderFade)" />
+                </Svg>
+              )}
+            </View>
+            <View pointerEvents="box-none" style={styles.personalHeaderRow}>
+              <TouchableOpacity
+                style={styles.personalCapsule}
+                activeOpacity={localNeedsSetup ? 1 : 0.75}
+                disabled={localNeedsSetup}
+                accessibilityRole={localNeedsSetup ? undefined : "button"}
+                accessibilityLabel={t("chat.sessionInfo")}
+                accessibilityState={{ expanded: infoOpen }}
+                onPress={() => {
+                  hapticTap("light");
+                  setSwitcherOpen(false);
+                  setInfoOpen((v) => !v);
+                }}
+              >
+                <View style={styles.personalCapsuleAvatar}>
+                  <BotAvatar
+                    avatar={activeBotAvatar}
+                    size={28}
+                    color={theme.colors.text}
+                    animated={active}
+                  />
+                </View>
+                <Text style={styles.personalCapsuleName} numberOfLines={1}>
+                  {sessionTitle}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
         <>
           <View style={styles.mobileHeader}>
             {/* Sessions live in the body like the file browser: minimize on the
@@ -1784,6 +1809,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             <View style={styles.mobileHeaderSide} />
           </View>
         </>
+        )
       ) : null}
 
       {(showHeader || onRequestClose) && (infoOpen || infoMounted) ? (
@@ -2201,9 +2227,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         <>
           <AgentTranscript
             active={active}
-            botAvatar={isPersonal ? activeBotAvatar : null}
-            showAssistantAvatar={isPersonal}
-            showUserAvatar={isPersonal}
+            floatingHeader={isPersonal && !showHeader && Boolean(onRequestClose)}
           />
           <PendingPermissionCard />
         </>
@@ -2362,6 +2386,64 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   },
   // A white tool surface over the muted transcript, matching the hierarchy of
   // the Files drawer without copying its exact content layout.
+  personalHeaderLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    // Below the info panel (20) and backdrop (19) so opening the bot info
+    // never puts the fade mask over the panel; still above the transcript.
+    zIndex: 19,
+    alignItems: "center",
+  },
+  personalHeaderMask: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 136,
+  },
+  personalHeaderMaskSolid: {
+    backgroundColor: theme.colors.background,
+  },
+  personalHeaderRow: {
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingTop: 8,
+  },
+  personalCapsule: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 42,
+    maxWidth: 230,
+    paddingLeft: 6,
+    paddingRight: 15,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.colors.surfaceTranslucent,
+    shadowColor: theme.colors.shadow,
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  personalCapsuleAvatar: {
+    position: "relative",
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  personalCapsuleName: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: "600",
+    letterSpacing: 0.1,
+    color: theme.colors.text,
+  },
   mobileHeader: {
     height: 52,
     zIndex: 21,
@@ -2836,19 +2918,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
   statusTapCatcherContent: {
     height: 4000,
   },
-  botCardRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    alignSelf: "stretch",
-    gap: 8,
-    marginVertical: 5,
-  },
-  botCardBody: {
-    width: "76%",
-    maxWidth: "76%",
-    flexShrink: 1,
-    minWidth: 0,
-  },
   messageList: {
     flex: 1,
   },
@@ -2901,5 +2970,9 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 6,
     paddingHorizontal: 6,
+  },
+  // Clear the floating bot capsule and its fade mask at the visual top.
+  messageListContentFloating: {
+    paddingBottom: 64,
   },
 });

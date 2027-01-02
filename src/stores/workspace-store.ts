@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { persistStorage } from "./persist-storage";
 import { normalizeWorkspaceCwd } from "./workspace-session-key";
 import { APP_DATA_SCHEMA_VERSION } from "../storage/schema";
+import { PERSISTED_WORKSPACE_KEYS } from "../storage/cleanup-storage";
 import { usePreferencesStore } from "./preferences-store";
 
 /** Per-workspace settings live here, keyed by connection and normalized cwd. */
@@ -60,6 +61,21 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
       name: "clacko-workspace-settings",
       storage: persistStorage,
       version: APP_DATA_SCHEMA_VERSION,
+      partialize: (state) => {
+        const persisted: Record<string, unknown> = {};
+        for (const key of PERSISTED_WORKSPACE_KEYS) {
+          persisted[key] = state[key as keyof WorkspaceStore];
+        }
+        return persisted as unknown as WorkspaceStore;
+      },
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<WorkspaceStore>;
+        return {
+          ...current,
+          workspaces: saved.workspaces ?? {},
+          bots: saved.bots ?? {},
+        };
+      },
     },
   ),
 );

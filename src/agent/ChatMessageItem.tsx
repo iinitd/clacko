@@ -6,7 +6,6 @@ import { useI18n } from "../i18n";
 import { PressableRow, hapticTap } from "../components/PressableRow";
 import { HalfSheet } from "../components/HalfSheet";
 import { ActivityDot } from "../components/TypingDots";
-import { MessageAvatar } from "../components/MessageAvatar";
 import { Icon } from "../components/Icon";
 import { MarkdownText, markdownPlainText } from "../components/MarkdownText";
 import { SelectableText } from "../components/SelectableText";
@@ -19,9 +18,6 @@ import { useTheme, useThemedStyles, type ThemeDefinition } from "../styles/use-a
 
 interface Props {
   item: StreamItem;
-  avatar?: string | null;
-  showAssistantAvatar?: boolean;
-  showUserAvatar?: boolean;
   onRetry?: (text: string) => void;
 }
 
@@ -548,45 +544,27 @@ export const ActivityRow = memo(function ActivityRow({
 const AssistantBubble = memo(function AssistantBubble({
   text,
   timestamp,
-  avatar,
-  showAvatar = false,
 }: {
   text: string;
   timestamp?: string;
-  avatar?: string | null;
-  showAvatar?: boolean;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const cwd = useSessionStore((state) => state.cwd);
   const [open, setOpen] = useState(false);
   const plain = useMemo(() => markdownPlainText(text), [text]);
-  const bubble = (
-    <Pressable
-      style={[
-        styles.message,
-        styles.assistantMessage,
-        showAvatar ? styles.assistantMessageWithAvatar : null,
-      ]}
-      delayLongPress={250}
-      onLongPress={() => {
-        hapticLongPress();
-        setOpen(true);
-      }}
-    >
-      <MarkdownText text={text} cwd={cwd} />
-    </Pressable>
-  );
   return (
     <>
-      {showAvatar ? (
-        <View style={styles.assistantRow}>
-          <MessageAvatar role="assistant" avatar={avatar} />
-          {bubble}
-        </View>
-      ) : (
-        bubble
-      )}
+      <Pressable
+        style={[styles.message, styles.assistantMessage]}
+        delayLongPress={250}
+        onLongPress={() => {
+          hapticLongPress();
+          setOpen(true);
+        }}
+      >
+        <MarkdownText text={text} cwd={cwd} />
+      </Pressable>
       <SelectableSheet
         visible={open}
         text={plain}
@@ -601,12 +579,10 @@ const UserBubble = memo(function UserBubble({
   text,
   images,
   timestamp,
-  showAvatar = false,
 }: {
   text: string;
   images?: string[];
   timestamp?: string;
-  showAvatar?: boolean;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
@@ -615,11 +591,7 @@ const UserBubble = memo(function UserBubble({
   const hasText = text.trim().length > 0;
   const bubble = (
     <Pressable
-      style={[
-        styles.message,
-        styles.userMessage,
-        showAvatar && styles.userMessageWithAvatar,
-      ]}
+      style={[styles.message, styles.userMessage]}
       delayLongPress={250}
       onLongPress={
         hasText
@@ -656,14 +628,7 @@ const UserBubble = memo(function UserBubble({
   );
   return (
     <>
-      {showAvatar ? (
-        <View style={styles.userRow}>
-          {bubble}
-          <MessageAvatar role="user" />
-        </View>
-      ) : (
-        bubble
-      )}
+      {bubble}
       <SelectableSheet
         visible={open}
         text={text}
@@ -710,9 +675,6 @@ const InterruptedNotice = memo(function InterruptedNotice({
 
 export const ChatMessageItem = memo(function ChatMessageItem({
   item,
-  avatar,
-  showAssistantAvatar,
-  showUserAvatar,
   onRetry,
 }: Props) {
   const styles = useThemedStyles(makeStyles);
@@ -724,7 +686,6 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           text={item.text}
           images={item.images}
           timestamp={item.timestamp}
-          showAvatar={showUserAvatar}
         />
       ) : null;
     case "assistant_message":
@@ -732,8 +693,6 @@ export const ChatMessageItem = memo(function ChatMessageItem({
         <AssistantBubble
           text={item.text || "..."}
           timestamp={item.timestamp}
-          avatar={avatar}
-          showAvatar={Boolean(showAssistantAvatar)}
         />
       );
     case "thought":
@@ -777,21 +736,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     alignSelf: "flex-end",
     backgroundColor: theme.colors.chatUserBubble,
   },
-  userRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "flex-end",
-    alignSelf: "stretch",
-    gap: 8,
-    marginVertical: 5,
-  },
-  userMessageWithAvatar: {
-    alignSelf: "flex-start",
-    flexShrink: 1,
-    maxWidth: "76%",
-    minWidth: 0,
-    marginVertical: 0,
-  },
   userImages: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -809,13 +753,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
   },
-  assistantRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    alignSelf: "stretch",
-    gap: 8,
-    marginVertical: 5,
-  },
   assistantMessage: {
     // Stretch rather than shrink-wrap: rich content (tables, code, lists)
     // measures unreliably when the bubble's width depends on its own text, and
@@ -824,12 +761,6 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     backgroundColor: theme.colors.chatAssistantBubble,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
-  },
-  assistantMessageWithAvatar: {
-    width: "76%",
-    maxWidth: "76%",
-    minWidth: 0,
-    marginVertical: 0,
   },
   assistantText: {
     color: theme.colors.text,

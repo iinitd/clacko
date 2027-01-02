@@ -22,6 +22,11 @@ import {
   setSyncedStorageRoots,
 } from "./app-paths";
 import { setSyncedFsRoots } from "./synced-fs";
+import {
+  cleanupLegacyStorage,
+  PERSISTED_PREFERENCE_KEYS,
+  PERSISTED_WORKSPACE_KEYS,
+} from "./cleanup-storage";
 
 const SYNC_CONFIG_FILE = "icloud-sync.json";
 const IGNORED_ROOT_NAMES = new Set(["Inbox", ".last-import", ".DS_Store"]);
@@ -459,8 +464,11 @@ async function mergeConfigSnapshotIntoStores(configDir: string): Promise<void> {
 
   if (cloudPreferences && cloudPreferences.state && typeof cloudPreferences.state === "object") {
     const { usePreferencesStore } = await import("../stores/preferences-store");
-    const next = { ...(cloudPreferences.state as Record<string, unknown>) };
-    delete next.hasHydrated;
+    const allowed = new Set<string>(PERSISTED_PREFERENCE_KEYS);
+    const next: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(cloudPreferences.state as Record<string, unknown>)) {
+      if (allowed.has(key)) next[key] = value;
+    }
     usePreferencesStore.setState(next as unknown as Parameters<typeof usePreferencesStore.setState>[0]);
   }
 
@@ -470,7 +478,11 @@ async function mergeConfigSnapshotIntoStores(configDir: string): Promise<void> {
     typeof cloudWorkspaceSettings.state === "object"
   ) {
     const { useWorkspaceStore } = await import("../stores/workspace-store");
-    const next = { ...(cloudWorkspaceSettings.state as Record<string, unknown>) };
+    const allowed = new Set<string>(PERSISTED_WORKSPACE_KEYS);
+    const next: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(cloudWorkspaceSettings.state as Record<string, unknown>)) {
+      if (allowed.has(key)) next[key] = value;
+    }
     useWorkspaceStore.setState(next as unknown as Parameters<typeof useWorkspaceStore.setState>[0]);
   }
 
@@ -865,6 +877,7 @@ export async function initializeStorageRoots(): Promise<void> {
     const status = await getICloudStatus(true);
     await migrateLegacyLiveSync(status);
   }
+  await cleanupLegacyStorage().catch(() => {});
 }
 
 /** Kept for diagnostics: whether this process registered an iCloud container. */

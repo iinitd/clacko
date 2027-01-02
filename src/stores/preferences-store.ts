@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { persistStorage } from "./persist-storage";
 import { normalizeWorkspaceCwd } from "./workspace-session-key";
 import { APP_DATA_SCHEMA_VERSION } from "../storage/schema";
+import { PERSISTED_PREFERENCE_KEYS } from "../storage/cleanup-storage";
 
 // Builds a stable key for per-document state (currently scroll offset) that is
 // unique across workspaces and document paths.
@@ -503,24 +504,38 @@ export const usePreferencesStore = create<PreferencesStore>()(
       version: APP_DATA_SCHEMA_VERSION,
       // The old file had no explicit version; this only lifts the envelope.
       migrate: (persisted) => persisted as PreferencesStore,
+      partialize: (state) => {
+        const persisted: Record<string, unknown> = {};
+        for (const key of PERSISTED_PREFERENCE_KEYS) {
+          persisted[key] = state[key];
+        }
+        return persisted as unknown as PreferencesStore;
+      },
       // Typography gained fields after the first release. A stored object that
       // predates one would otherwise read as undefined and fall back to the
       // book's own value, so fill missing fields from the defaults instead of
       // replacing the whole slice.
       merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<PreferencesStore>;
+        const rawSaved = (persisted ?? {}) as Record<string, unknown>;
+        const saved = {} as Record<string, unknown>;
+        for (const key of PERSISTED_PREFERENCE_KEYS) {
+          if (key in rawSaved) saved[key] = rawSaved[key];
+        }
+        const typedSaved = saved as unknown as Partial<PreferencesStore>;
         return {
           ...current,
-          ...saved,
+          ...typedSaved,
           // Grid is the new default for the folder views; an install that never
           // toggled the old list default moves to grid, a deliberate choice
           // stays as the user left it.
-          sidebarView: saved.sidebarViewChosen ? saved.sidebarView ?? "grid" : "grid",
-          sidebarViewChosen: Boolean(saved.sidebarViewChosen),
-          firstLaunchAt: typeof saved.firstLaunchAt === "string"
-            ? saved.firstLaunchAt
-            : inferFirstLaunchAt(saved),
-          epubTypography: { ...DEFAULT_EPUB_TYPOGRAPHY, ...(saved.epubTypography ?? {}) },
+          sidebarView: typedSaved.sidebarViewChosen
+            ? typedSaved.sidebarView ?? "grid"
+            : "grid",
+          sidebarViewChosen: Boolean(typedSaved.sidebarViewChosen),
+          firstLaunchAt: typeof typedSaved.firstLaunchAt === "string"
+            ? typedSaved.firstLaunchAt
+            : inferFirstLaunchAt(typedSaved),
+          epubTypography: { ...DEFAULT_EPUB_TYPOGRAPHY, ...(typedSaved.epubTypography ?? {}) },
         };
       },
       onRehydrateStorage: () => (state) => {
