@@ -202,15 +202,6 @@ export async function ensureLocalWorkspace(): Promise<string> {
     JSON.stringify({ ...APP_DATA_MANIFEST, updatedAt: new Date().toISOString() }, null, 2),
   );
 
-  const memoryUri = `${appMemoryRoot()}/MEMORY.md`;
-  const memoryInfo = await getInfoAsync(memoryUri).catch(() => ({ exists: false } as const));
-  if (!memoryInfo.exists) {
-    await writeAsStringAsync(
-      memoryUri,
-      `# Memory\n\nDurable notes for the local workspace. This file stays outside the workspace, so the agent cannot read or edit it through file tools.\n`,
-    );
-  }
-
   await ensureWorkspaceReadme(root);
   return root;
 }

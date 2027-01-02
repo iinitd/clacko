@@ -257,6 +257,7 @@ export const en = {
   "workspace.personal": "Personal",
   "bot.title": "Bots",
   "bot.avatar": "Avatar",
+  "bot.name": "Name",
   "bot.newPlaceholder": "New bot name",
   "bot.create": "New bot",
   "bot.loading": "Loading bots…",

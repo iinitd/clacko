@@ -259,6 +259,7 @@ export const zh: Record<MessageKey, string> = {
   "workspace.personal": "个人",
   "bot.title": "Bot",
   "bot.avatar": "头像",
+  "bot.name": "名字",
   "bot.newPlaceholder": "新 Bot 名称",
   "bot.create": "新建 Bot",
   "bot.loading": "正在加载 Bot…",

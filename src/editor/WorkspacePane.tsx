@@ -31,7 +31,6 @@ import { showToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import { RingSpinner } from "../components/RingSpinner";
 import { BotCreateDialog } from "../components/BotCreateDialog";
-import { BotEditDialog } from "../components/BotEditDialog";
 import { BotAvatar, type BotAvatarId } from "../components/BotAvatar";
 import { BotLoadingRing } from "../components/BotLoadingRing";
 import type { BackendBot } from "../backend";
@@ -238,10 +237,6 @@ export function WorkspacePane({
   const [bots, setBots] = useState<BackendBot[]>([]);
   const botsFromClient = useRef(false);
   const [newBotConnectionId, setNewBotConnectionId] = useState<string | null>(null);
-  const [editingBot, setEditingBot] = useState<{
-    connectionId: string;
-    bot: BackendBot;
-  } | null>(null);
   const [menuRowKey, setMenuRowKey] = useState<string | null>(null);
   const operationInFlight = useRef(false);
   const operationGeneration = useRef(0);
@@ -355,7 +350,7 @@ export function WorkspacePane({
     return () => {
       cancelled = true;
     };
-  }, [connections]);
+  }, [connections, entries]);
 
   useEffect(() => {
     if (!botsFromClient.current) return;
@@ -394,10 +389,6 @@ export function WorkspacePane({
     await proceed();
   }
 
-  async function openBotEditor(connectionId: string, bot: BackendBot) {
-    setEditingBot({ connectionId, bot });
-  }
-
   async function createBot(
     connectionId: string,
     rawName: string,
@@ -422,88 +413,6 @@ export function WorkspacePane({
     } catch (error) {
       operationInFlight.current = false;
       showToast(error instanceof Error ? error.message : t("bot.createFailed"));
-    }
-  }
-
-  async function updateBot(
-    connectionId: string,
-    botId: string,
-    rawName: string,
-    avatar: BotAvatarId,
-  ) {
-    const name = rawName.trim();
-    if (!name || operationInFlight.current || opening || isSwitchingConnection) return;
-    if (
-      bots.some(
-        (bot) =>
-          bot.id !== botId &&
-          bot.name.trim().toLowerCase() === name.toLowerCase(),
-      )
-    ) {
-      showToast(t("bot.nameExists", { name }));
-      return;
-    }
-    const local = connections.find((entry) => entry.id === connectionId);
-    const client = local?.client;
-    if (!client?.updateBot) {
-      showToast(t("bot.updateFailed"));
-      return;
-    }
-    operationInFlight.current = true;
-    const generation = ++operationGeneration.current;
-    try {
-      const updated = await client.updateBot(botId, { name, avatar });
-      if (generation !== operationGeneration.current) return;
-      setBots((current) =>
-        current.map((bot) => (bot.id === botId ? { ...bot, ...updated } : bot)),
-      );
-      void useBackendCatalogStore
-        .getState()
-        .refresh(connectionId, { workspaces: false });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : t("bot.updateFailed"));
-    } finally {
-      if (generation === operationGeneration.current) {
-        operationInFlight.current = false;
-      }
-    }
-  }
-
-  async function archiveBot(connectionId: string, bot: BackendBot) {
-    if (operationInFlight.current || opening || isSwitchingConnection) return;
-    if (bots.filter((entry) => entry.id !== bot.id).length === 0) {
-      showToast(t("bot.archiveLast"));
-      return;
-    }
-    const local = connections.find((entry) => entry.id === connectionId);
-    const client = local?.client;
-    if (!client?.archiveBot) {
-      showToast(t("bot.archiveFailed"));
-      return;
-    }
-    operationInFlight.current = true;
-    const generation = ++operationGeneration.current;
-    try {
-      await client.archiveBot(bot.id);
-      if (generation !== operationGeneration.current) return;
-      const remaining = bots.filter((entry) => entry.id !== bot.id);
-      setBots(remaining);
-      void useBackendCatalogStore
-        .getState()
-        .refresh(connectionId, { workspaces: false });
-      const wasActive =
-        connectionId === activeConnectionId &&
-        sessionKind === "personal" &&
-        activeBotId === bot.id;
-      operationInFlight.current = false;
-      if (wasActive && remaining[0]) {
-        await openBot(connectionId, remaining[0], { closeSheet: false });
-      }
-    } catch (error) {
-      if (generation === operationGeneration.current) {
-        operationInFlight.current = false;
-      }
-      showToast(error instanceof Error ? error.message : t("bot.archiveFailed"));
     }
   }
 
@@ -944,11 +853,6 @@ export function WorkspacePane({
                 key={bot.id}
                 style={[styles.botTile, active && styles.botTileActive]}
                 onPress={() => void openBot(localEntry.connectionId, bot)}
-                onLongPress={() => {
-                  hapticTap("warning");
-                  void openBotEditor(localEntry.connectionId, bot);
-                }}
-                delayLongPress={350}
                 haptic="light"
                 scale={0.95}
                 pressTint={false}
@@ -1394,30 +1298,6 @@ export function WorkspacePane({
       }}
     />
 
-    <BotEditDialog
-      visible={editingBot !== null}
-      initialName={editingBot?.bot.name ?? ""}
-      initialAvatar={editingBot?.bot.avatar}
-      archiveDisabled={bots.length <= 1}
-      onCancel={() => setEditingBot(null)}
-      onSubmit={(name, avatar) => {
-        const target = editingBot;
-        setEditingBot(null);
-        if (target) {
-          void updateBot(
-            target.connectionId,
-            target.bot.id,
-            name,
-            avatar,
-          );
-        }
-      }}
-      onArchive={() => {
-        const target = editingBot;
-        setEditingBot(null);
-        if (target) void archiveBot(target.connectionId, target.bot);
-      }}
-    />
 
     </>
   );

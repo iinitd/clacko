@@ -204,6 +204,7 @@ export function HalfSheet({
               contentContainerStyle={styles.content}
               stickyHeaderIndices={stickyHeaderIndices}
               keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
               onContentSizeChange={
                 fitContent
                   ? (_contentWidth, contentHeightNext) => {

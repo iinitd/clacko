@@ -44,9 +44,11 @@ import { normalizeWorkspaceCwd } from "../stores/workspace-session-key";
 import { ActivityRow, ActivitySheet, ChatMessageItem } from "./ChatMessageItem";
 import { GeneratedHtmlCard } from "./GeneratedHtmlCard";
 import { ActivityDot, TypingDots } from "../components/TypingDots";
-import { BotAvatar } from "../components/BotAvatar";
+import { BotAvatar, type BotAvatarId } from "../components/BotAvatar";
+import { BotEditFields } from "../components/BotEditFields";
 import { ChatInput } from "./ChatInput";
 import { PromptDialog } from "../components/PromptDialog";
+import { HalfSheet } from "../components/HalfSheet";
 import { RingSpinner } from "../components/RingSpinner";
 import {
   ModelSwitcher,
@@ -1358,10 +1360,13 @@ export const AgentChatPanel = memo(function AgentChatPanel({
   }, [isPersonal]);
   const [activeBotAvatar, setActiveBotAvatar] = useState<string | null>(null);
   const [activeBotName, setActiveBotName] = useState<string | null>(null);
+  const [activeBotCount, setActiveBotCount] = useState(0);
+  const [botEditBusy, setBotEditBusy] = useState(false);
   useEffect(() => {
     if (!isPersonal || !activeBotId || !client?.listBots) {
       setActiveBotAvatar(null);
       setActiveBotName(null);
+      setActiveBotCount(0);
       return;
     }
     let cancelled = false;
@@ -1372,6 +1377,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         const bot = bots.find((entry) => entry.id === activeBotId);
         setActiveBotAvatar(bot ? bot.avatar ?? "robot" : null);
         setActiveBotName(bot?.name ?? null);
+        setActiveBotCount(bots.length);
       })
       .catch(() => {});
     return () => {
@@ -1628,6 +1634,297 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       .refresh(activeConnectionId, { workspaces: false });
   }
 
+  async function saveActiveBot(rawName: string, avatar: BotAvatarId) {
+    const name = rawName.trim();
+    if (!name || !activeBotId || botEditBusy) return;
+    if (!client?.listBots || !client.updateBot) {
+      showToast(t("bot.updateFailed"));
+      return;
+    }
+    setBotEditBusy(true);
+    try {
+      const bots = await client.listBots();
+      if (
+        bots.some(
+          (bot) =>
+            bot.id !== activeBotId &&
+            bot.name.trim().toLowerCase() === name.toLowerCase(),
+        )
+      ) {
+        showToast(t("bot.nameExists", { name }));
+        return;
+      }
+      const updated = await client.updateBot(activeBotId, { name, avatar });
+      setActiveBotName(updated.name);
+      setActiveBotAvatar(updated.avatar ?? "robot");
+      setActiveBotCount((count) => Math.max(count, bots.length));
+      if (activeConnectionId) {
+        void useBackendCatalogStore
+          .getState()
+          .refresh(activeConnectionId, { workspaces: false });
+      }
+      setInfoOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("bot.updateFailed"));
+    } finally {
+      setBotEditBusy(false);
+    }
+  }
+
+  function confirmArchiveActiveBot() {
+    if (!activeBotId || botEditBusy) return;
+    if (activeBotCount <= 1) {
+      showToast(t("bot.archiveLast"));
+      return;
+    }
+    Alert.alert(
+      t("bot.archiveTitle"),
+      t("bot.archiveBody", { name: activeBotName ?? sessionTitle }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("bot.archive"),
+          style: "destructive",
+          onPress: () => {
+            void archiveActiveBot();
+          },
+        },
+      ],
+    );
+  }
+
+  async function archiveActiveBot() {
+    if (!activeBotId || !activeConnectionId || botEditBusy) return;
+    if (!client?.listBots || !client.archiveBot) {
+      showToast(t("bot.archiveFailed"));
+      return;
+    }
+    setBotEditBusy(true);
+    try {
+      const bots = await client.listBots();
+      const remaining = bots.filter((bot) => bot.id !== activeBotId);
+      if (remaining.length === 0) {
+        showToast(t("bot.archiveLast"));
+        return;
+      }
+      await client.archiveBot(activeBotId);
+      setActiveBotCount(remaining.length);
+      void useBackendCatalogStore
+        .getState()
+        .refresh(activeConnectionId, { workspaces: false });
+      setInfoOpen(false);
+      if (remaining[0]) {
+        await useWriterOpeningStore.getState().open({
+          connectionId: activeConnectionId,
+          kind: "personal",
+          botId: remaining[0].id,
+        });
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("bot.archiveFailed"));
+    } finally {
+      setBotEditBusy(false);
+    }
+  }
+
+  const botEditSection = isPersonal ? (
+    <BotEditFields
+      initialName={activeBotName ?? sessionTitle}
+      initialAvatar={activeBotAvatar}
+      archiveDisabled={activeBotCount <= 1}
+      busy={botEditBusy}
+      onSave={(name, avatar) => {
+        void saveActiveBot(name, avatar);
+      }}
+      onArchive={confirmArchiveActiveBot}
+    />
+  ) : null;
+
+  const infoBodyContent = (
+    <View style={styles.infoBody}>
+      {currentSession && !isPersonal ? (
+        <TouchableOpacity
+          style={styles.switcherModelRow}
+          activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.renameSession")}
+          disabled={!renameSupported}
+          onPress={() => {
+            hapticTap("light");
+            setRenameTarget(currentSession);
+          }}
+        >
+          <Text style={styles.switcherModelLabel}>{t("chat.name")}</Text>
+          <View style={[styles.infoNamePill, !renameSupported && styles.infoNamePillDisabled]}>
+            <Text style={styles.infoNameText} numberOfLines={1}>
+              {sessionTitle}
+            </Text>
+            <Text style={styles.infoNameChevron}>▾</Text>
+          </View>
+        </TouchableOpacity>
+      ) : null}
+      {provider ? (
+        <>
+          <TouchableOpacity
+            style={styles.switcherModelRow}
+            activeOpacity={canSwitchProvider ? 0.6 : 1}
+            accessibilityRole={canSwitchProvider ? "button" : undefined}
+            accessibilityLabel={t("model.provider")}
+            accessibilityState={canSwitchProvider ? { expanded: providerOpen } : undefined}
+            disabled={!canSwitchProvider}
+            onPress={() => {
+              if (!canSwitchProvider) return;
+              hapticTap("light");
+              setProviderOpen((open) => !open);
+            }}
+          >
+            <Text style={styles.switcherModelLabel}>{t("model.provider")}</Text>
+            {canSwitchProvider ? (
+              <View style={styles.infoNamePill}>
+                <Text style={styles.infoNameText} numberOfLines={1}>
+                  {currentProviderLabel}
+                </Text>
+                <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
+              </View>
+            ) : (
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {currentProviderLabel}
+              </Text>
+            )}
+          </TouchableOpacity>
+          {providerOpen ? (
+            <View style={styles.providerList}>
+              {availableProviders.map((entry) => {
+                const active = entry.provider === provider;
+                const label =
+                  entry.label === "Built-in"
+                    ? t("connection.builtIn")
+                    : entry.label === "Custom"
+                      ? t("connection.apiPresetCustom")
+                      : entry.label;
+                return (
+                  <PressableRow
+                    key={entry.provider}
+                    style={styles.providerRow}
+                    onPress={() => {
+                      void chooseProvider(entry.provider);
+                    }}
+                    scale={false}
+                    haptic="selection"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={label}
+                  >
+                    <Text
+                      style={[
+                        styles.providerRowText,
+                        active && styles.providerRowTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                    {active ? <Icon name="check" size={15} color={theme.colors.text} /> : null}
+                  </PressableRow>
+                );
+              })}
+            </View>
+          ) : null}
+        </>
+      ) : null}
+      <View style={styles.switcherModelRow}>
+        <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
+        <ModelSwitcher />
+      </View>
+      {model ? (
+        <View style={styles.switcherModelRow}>
+          <Text style={styles.switcherModelLabel}>{t("chat.reasoning")}</Text>
+          {reasoningMeta?.supported ? (
+            <View style={styles.reasoningChips}>
+              {reasoningMeta.toggle !== false ? (
+                <ThinkingChip
+                  label={t("chat.reasoningOff")}
+                  active={reasoningChoice.enabled !== true}
+                  onPress={() => {
+                    hapticTap("selection");
+                    setModelReasoning(model, { enabled: false });
+                  }}
+                />
+              ) : null}
+              {reasoningEfforts.length === 0 ? (
+                <ThinkingChip
+                  label={t("chat.reasoningOn")}
+                  active={reasoningChoice.enabled === true}
+                  onPress={() => {
+                    hapticTap("selection");
+                    setModelReasoning(model, { enabled: true });
+                  }}
+                />
+              ) : null}
+              {reasoningEfforts.map((effort) => (
+                <ThinkingChip
+                  key={effort}
+                  label={effortLabel(effort)}
+                  active={
+                    reasoningChoice.enabled === true &&
+                    (reasoningChoice.effort ?? reasoningEfforts[0]) === effort
+                  }
+                  onPress={() => {
+                    hapticTap("selection");
+                    setModelReasoning(model, { enabled: true, effort });
+                  }}
+                />
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.infoValue}>
+              {t("chat.reasoningUnsupported")}
+            </Text>
+          )}
+        </View>
+      ) : null}
+      {isPersonal ? (
+        <View style={styles.switcherModelRow}>
+          <Text style={styles.switcherModelLabel}>{t("chat.hideProcess")}</Text>
+          <Switch
+            value={quietProcess}
+            onValueChange={(quiet) => {
+              if (!activeConnectionId || !activeBotId) return;
+              hapticTap("selection");
+              useWorkspaceStore.getState().setBotQuietProcess(
+                activeConnectionId,
+                activeBotId,
+                quiet,
+              );
+            }}
+            trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
+            thumbColor={theme.colors.onPrimary}
+            accessibilityLabel={t("chat.hideProcess")}
+          />
+        </View>
+      ) : null}
+      <SessionUsageRow />
+      {currentSession && !isPersonal ? (
+        <View style={styles.infoActions}>
+          <TouchableOpacity
+            style={[styles.infoAction, styles.infoActionDanger]}
+            activeOpacity={0.6}
+            accessibilityRole="button"
+            onPress={() => {
+              hapticTap("light");
+              setInfoOpen(false);
+              confirmDelete(currentSession);
+            }}
+          >
+            <Icon name="archive" size={12} color={theme.colors.errorText} />
+            <Text style={[styles.infoActionText, styles.infoActionDestructive]}>
+              {t("chat.archive")}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+    </View>
+  );
+
   const Wrapper = avoidKeyboard ? KeyboardAvoidingView : View;
   const wrapperProps = avoidKeyboard
     ? { behavior: Platform.OS === "ios" ? ("padding" as const) : undefined }
@@ -1691,26 +1988,18 @@ export const AgentChatPanel = memo(function AgentChatPanel({
       ) : onRequestClose ? (
         isPersonal ? (
           <View pointerEvents="box-none" style={styles.personalHeaderLayer}>
-            <View
-              pointerEvents="none"
-              style={[
-                styles.personalHeaderMask,
-                infoOpen ? styles.personalHeaderMaskSolid : null,
-              ]}
-            >
-              {infoOpen ? null : (
-                <Svg width="100%" height="100%" preserveAspectRatio="none">
-                  <Defs>
-                    <LinearGradient id="personalHeaderFade" x1="0" y1="0" x2="0" y2="1">
-                      <Stop offset="0" stopColor={theme.colors.background} stopOpacity={1} />
-                      <Stop offset="0.52" stopColor={theme.colors.background} stopOpacity={1} />
-                      <Stop offset="0.78" stopColor={theme.colors.background} stopOpacity={0.55} />
-                      <Stop offset="1" stopColor={theme.colors.background} stopOpacity={0} />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect x="0" y="0" width="100%" height="100%" fill="url(#personalHeaderFade)" />
-                </Svg>
-              )}
+            <View pointerEvents="none" style={styles.personalHeaderMask}>
+              <Svg width="100%" height="100%" preserveAspectRatio="none">
+                <Defs>
+                  <LinearGradient id="personalHeaderFade" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={theme.colors.background} stopOpacity={1} />
+                    <Stop offset="0.36" stopColor={theme.colors.background} stopOpacity={1} />
+                    <Stop offset="0.7" stopColor={theme.colors.background} stopOpacity={0.5} />
+                    <Stop offset="1" stopColor={theme.colors.background} stopOpacity={0} />
+                  </LinearGradient>
+                </Defs>
+                <Rect x="0" y="0" width="100%" height="100%" fill="url(#personalHeaderFade)" />
+              </Svg>
             </View>
             <View pointerEvents="box-none" style={styles.personalHeaderRow}>
               <TouchableOpacity
@@ -1812,7 +2101,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
         )
       ) : null}
 
-      {(showHeader || onRequestClose) && (infoOpen || infoMounted) ? (
+      {(showHeader || onRequestClose) && (infoOpen || infoMounted) && !(isPersonal && !showHeader) ? (
         <Animated.View
           pointerEvents={infoOpen ? "auto" : "none"}
           style={[
@@ -1985,7 +2274,7 @@ export const AgentChatPanel = memo(function AgentChatPanel({
           </ScrollView>
         </View>
       ) : null}
-      {(showHeader || onRequestClose) && infoMounted ? (
+      {(showHeader || onRequestClose) && infoMounted && !(isPersonal && !showHeader) ? (
         <Animated.View
           pointerEvents={infoOpen ? "auto" : "none"}
           style={[
@@ -2004,189 +2293,20 @@ export const AgentChatPanel = memo(function AgentChatPanel({
             },
           ]}
         >
-          <View style={styles.infoBody}>
-            {currentSession && !isPersonal ? (
-              <TouchableOpacity
-                style={styles.switcherModelRow}
-                activeOpacity={0.6}
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.renameSession")}
-                disabled={!renameSupported}
-                onPress={() => {
-                  hapticTap("light");
-                  setRenameTarget(currentSession);
-                }}
-              >
-                <Text style={styles.switcherModelLabel}>{t("chat.name")}</Text>
-                <View style={[styles.infoNamePill, !renameSupported && styles.infoNamePillDisabled]}>
-                  <Text style={styles.infoNameText} numberOfLines={1}>
-                    {sessionTitle}
-                  </Text>
-                  <Text style={styles.infoNameChevron}>▾</Text>
-                </View>
-              </TouchableOpacity>
-            ) : null}
-            {provider ? (
-              <>
-                <TouchableOpacity
-                  style={styles.switcherModelRow}
-                  activeOpacity={canSwitchProvider ? 0.6 : 1}
-                  accessibilityRole={canSwitchProvider ? "button" : undefined}
-                  accessibilityLabel={t("model.provider")}
-                  accessibilityState={canSwitchProvider ? { expanded: providerOpen } : undefined}
-                  disabled={!canSwitchProvider}
-                  onPress={() => {
-                    if (!canSwitchProvider) return;
-                    hapticTap("light");
-                    setProviderOpen((open) => !open);
-                  }}
-                >
-                  <Text style={styles.switcherModelLabel}>{t("model.provider")}</Text>
-                  {canSwitchProvider ? (
-                    <View style={styles.infoNamePill}>
-                      <Text style={styles.infoNameText} numberOfLines={1}>
-                        {currentProviderLabel}
-                      </Text>
-                      <Text style={styles.infoNameChevron}>{providerOpen ? "▴" : "▾"}</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.infoValue} numberOfLines={1}>
-                      {currentProviderLabel}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-                {providerOpen ? (
-                  <View style={styles.providerList}>
-                    {availableProviders.map((entry) => {
-                      const active = entry.provider === provider;
-                      const label =
-                        entry.label === "Built-in"
-                          ? t("connection.builtIn")
-                          : entry.label === "Custom"
-                            ? t("connection.apiPresetCustom")
-                            : entry.label;
-                      return (
-                        <PressableRow
-                          key={entry.provider}
-                          style={styles.providerRow}
-                          onPress={() => {
-                            void chooseProvider(entry.provider);
-                          }}
-                          scale={false}
-                          haptic="selection"
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          accessibilityLabel={label}
-                        >
-                          <Text
-                            style={[
-                              styles.providerRowText,
-                              active && styles.providerRowTextActive,
-                            ]}
-                          >
-                            {label}
-                          </Text>
-                          {active ? <Icon name="check" size={15} color={theme.colors.text} /> : null}
-                        </PressableRow>
-                      );
-                    })}
-                  </View>
-                ) : null}
-              </>
-            ) : null}
-            <View style={styles.switcherModelRow}>
-              <Text style={styles.switcherModelLabel}>{t("chat.model")}</Text>
-              <ModelSwitcher />
-            </View>
-            {model ? (
-              <View style={styles.switcherModelRow}>
-                <Text style={styles.switcherModelLabel}>{t("chat.reasoning")}</Text>
-                {reasoningMeta?.supported ? (
-                  <View style={styles.reasoningChips}>
-                    {reasoningMeta.toggle !== false ? (
-                      <ThinkingChip
-                        label={t("chat.reasoningOff")}
-                        active={reasoningChoice.enabled !== true}
-                        onPress={() => {
-                          hapticTap("selection");
-                          setModelReasoning(model, { enabled: false });
-                        }}
-                      />
-                    ) : null}
-                    {reasoningEfforts.length === 0 ? (
-                      <ThinkingChip
-                        label={t("chat.reasoningOn")}
-                        active={reasoningChoice.enabled === true}
-                        onPress={() => {
-                          hapticTap("selection");
-                          setModelReasoning(model, { enabled: true });
-                        }}
-                      />
-                    ) : null}
-                    {reasoningEfforts.map((effort) => (
-                      <ThinkingChip
-                        key={effort}
-                        label={effortLabel(effort)}
-                        active={
-                          reasoningChoice.enabled === true &&
-                          (reasoningChoice.effort ?? reasoningEfforts[0]) === effort
-                        }
-                        onPress={() => {
-                          hapticTap("selection");
-                          setModelReasoning(model, { enabled: true, effort });
-                        }}
-                      />
-                    ))}
-                  </View>
-                ) : (
-                  <Text style={styles.infoValue}>
-                    {t("chat.reasoningUnsupported")}
-                  </Text>
-                )}
-              </View>
-            ) : null}
-            {isPersonal ? (
-              <View style={styles.switcherModelRow}>
-                <Text style={styles.switcherModelLabel}>{t("chat.hideProcess")}</Text>
-                <Switch
-                  value={quietProcess}
-                  onValueChange={(quiet) => {
-                    if (!activeConnectionId || !activeBotId) return;
-                    hapticTap("selection");
-                    useWorkspaceStore.getState().setBotQuietProcess(
-                      activeConnectionId,
-                      activeBotId,
-                      quiet,
-                    );
-                  }}
-                  trackColor={{ true: theme.colors.primary, false: theme.colors.border }}
-                  thumbColor={theme.colors.onPrimary}
-                  accessibilityLabel={t("chat.hideProcess")}
-                />
-              </View>
-            ) : null}
-            <SessionUsageRow />
-            {currentSession && !isPersonal ? (
-              <View style={styles.infoActions}>
-                <TouchableOpacity
-                  style={[styles.infoAction, styles.infoActionDanger]}
-                  activeOpacity={0.6}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    hapticTap("light");
-                    setInfoOpen(false);
-                    confirmDelete(currentSession);
-                  }}
-                >
-                  <Icon name="archive" size={12} color={theme.colors.errorText} />
-                  <Text style={[styles.infoActionText, styles.infoActionDestructive]}>
-                    {t("chat.archive")}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-          </View>
+          {botEditSection}
+          {infoBodyContent}
         </Animated.View>
+      ) : null}
+      {(showHeader || onRequestClose) && isPersonal && !showHeader ? (
+        <HalfSheet
+          visible={infoOpen}
+          title={sessionTitle}
+          onClose={() => setInfoOpen(false)}
+          heightRatio={0.75}
+        >
+          {botEditSection}
+          {infoBodyContent}
+        </HalfSheet>
       ) : null}
 
       <ProviderModelPickerModal
@@ -2401,10 +2521,7 @@ const makeStyles = (theme: ThemeDefinition) => StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 136,
-  },
-  personalHeaderMaskSolid: {
-    backgroundColor: theme.colors.background,
+    height: 112,
   },
   personalHeaderRow: {
     alignSelf: "stretch",
